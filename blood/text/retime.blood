@@ -94,6 +94,7 @@ priv fn flush(s: project.Scene, t: project.Track, frame: project.Size, joints: V
         let new = old.clone()
         new.params.set("content", .Text(joined(some)))
         set_spoken(mut new, some, from, to)
+        for i in first..last + 1 { if is_written(t.clips[owner[i]]) { new.params.set(WRITTEN, .Flag(true)) } }
         if !kept.contains(owner[first]) {
             kept.push(owner[first])
             // One that had just these words is left alone.
@@ -148,6 +149,7 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let v = feature.Values.new()
     let fixes = fixes_asked(ask)?
+    let is_persons = field_flag(ask, "person")? ?? false
     if fixes.is_empty() {
         let id = one_text(ask, s)?
         let c = s.clip(id) ?? fail stop(no_text(s, id))
@@ -157,6 +159,7 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         if given.trim().is_empty() && ask.get("words").is_none() && !feature.has(ask, "word") { fail stop("Send \"text\" with all the words of this text, or \"heard\" and \"written\" for one word, as {\"heard\":\"rok star\",\"written\":\"Rockstar\"}.") }
         if given.trim().is_empty() && !feature.has(ask, "word") { given = words_text(c) }
         let new = c.to_owned()
+        if is_persons && is_caption(c) { new.params.set(WRITTEN, .Flag(true)) }
         if feature.has(ask, "word") {
             let nth = field_number(ask, "word")? ?? 0.0
             let all = std.text.split_whitespace(words_text(c))
@@ -195,6 +198,7 @@ priv fn fix_words(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
         let n = fix_all(mut new, fixes)
         if n == 0 { continue }
         count += n
+        if is_persons && is_caption(c) { new.params.set(WRITTEN, .Flag(true)) }
         stay_low(c, mut new, frame_of(p, s))
         if is_older_run(c) { new.params.set("content", .Text(told_once(words_text(new)))) }
         edits.append_move(caption_edits(s, c, new))
@@ -494,6 +498,7 @@ priv fn merge_captions(ask: std.json.DocNode, p: project.Project) -> feature.Rep
     let new = c.to_owned()
     new.params.set("content", .Text(joined(words)))
     set_spoken(mut new, words, c.start, d.end())
+    if is_written(d) { new.params.set(WRITTEN, .Flag(true)) }
     stay_low(c, mut new, frame_of(p, s))
     let edits = caption_edits(s, c, new)
     edits.append_move(taken_off(p, s, [next.clone()]))

@@ -86,6 +86,11 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     free_only(s, ids, talk)?
     if rest_after(key, "word:") is .Some(which) { return mark_one(p, s, c, which) }
     if rest_after(key, "place:") is .Some(spot) { return persons_step(p, "Place", stood(p, s, others_of(s, ids), spot)) }
+    if key == "apart" {
+        let (those, _picked) = own_looks(s, ids)
+        if those.is_empty() { return .Unknown }
+        return persons_step(p, "Own look", set_apart(s, those))
+    }
     if key == "solid" { return solid_step(p, s, ids, !is_solid(c)) }
     let look = project.Params.new()
     match key {

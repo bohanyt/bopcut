@@ -94,6 +94,15 @@ test "the same words are not captioned twice, but new captions can take the plac
     assert send_with(mut d, "caption", r#"{"clip":"take","replace":true}"#, TALK).starts_with("A person set caption on the clip \"cap-1\".")
 }
 
+test "captions that a person makes anew keep the words the person put right, as often as they are made" {
+    let c = captioned()
+    assert send(mut c, "fix", r#"{"clip":"cap-1","text":"Hai semuanya, apa","person":true}"#).starts_with("ok")
+    for k in [3u64, 2, 6] {
+        assert send_with(mut c, "caption", "{\"clip\":\"take\",\"count\":$k,\"replace\":true,\"person\":true}", TALK).starts_with("ok")
+        assert texts(c.project).contains("Hai semuanya,") && !texts(c.project).contains("Halo") && texts(c.project).contains("Oke.")
+    }
+}
+
 test "two people in one recording: each gets captions of a color, from when they speak" {
     let c = tall()
     let first = send_with(mut c, "caption", r##"{"clip":"take","said":[[0,3]],"color":"#7ec8e3"}"##, TALK)

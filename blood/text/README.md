@@ -62,6 +62,10 @@ A clip that plays backwards has no words: it is neither heard nor captioned.
 
 **Words without full stops**, as some recognisers write and some people paste: twelve or more with less than one end of a sentence in forty. Then a pause of 0.3 s ends a caption, and the words between two pauses are shared out evenly, 3, 2 and 2 rather than 3, 3 and 1.
 
+**Made again by a person.** "Make captions again" keeps what the person wrote: a caption with a word that was put right, added or taken out has `text.written`, and its words stand in the new ones in place of what was heard at that time. Captions on another track than the usual one go back there, each with the look of the nearest one it takes the place of. An agent's `"replace":true` is refused where a person wrote, as before.
+
+**Apart from the others.** A look counts for all captions of a track. The button "Give this speaker an own look" (several recordings speak), or the same for several selected captions, puts them on a track of their own right above.
+
 **Names.** `text.names` keeps a list in `Project.data`, and the Text tab has a field for it: a comma between two names, or a semicolon where a name has a comma itself. In a message each entry is one name. Every new caption writes them like that, whatever was heard as "bali" or "dewi lestari"; signs around a word stay. Words without any capital also get the names that stand inside the sentences of the other texts of the project. Before the engine listens, `text.hear` hands it both as `names`: on 100 Indonesian sentences 148 of 170 names were right with a list of 30 and 105 without, and 85 instead of 83 of 100 words.
 
 **Captions from speech.** Three messages that change nothing hold the rules; the engine (`web/speech/`) only measures and runs the model.

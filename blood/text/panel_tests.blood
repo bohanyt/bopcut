@@ -83,6 +83,20 @@ test "a look goes to all captions, or to one alone" {
     assert send(mut c, "style", r##"{"clip":"cap-1","color":"#ffffff"}"##).starts_with("A person set ")
 }
 
+test "captions that are set apart have a look of their own, also when all are made anew" {
+    let c = captioned()
+    let two = "\"place\":\"settings\",\"clips\":[\"cap-2\",\"cap-3\"],\"at\":0,\"lang\":\"en\""
+    assert shown(c, "{$two}").contains("|button apart=|") && !shown(c, r#"{"place":"settings","clips":["cap-1"],"at":0,"lang":"en"}"#).contains("apart")
+    assert send(mut c, "press", "{$two,\"key\":\"apart\"}").starts_with("ok")
+    assert c.project.scenes[0].tracks.overlay[0].name == "Captions 2" && c.project.scenes[0].tracks.overlay[0].clips.len() == 2
+    assert pressed(mut c, "cap-3", "style:Box").starts_with("ok")
+    assert setting(c.project, "cap-2", "background.enabled") == "true" && setting(c.project, "cap-1", "background.enabled") != "true"
+    assert send_with(mut c, "caption", r#"{"clip":"take","replace":true,"person":true}"#, TALK).starts_with("ok")
+    let rows = c.project.scenes[0].tracks.overlay
+    assert rows[0].clips.len() == 2 && rows[1].clips.len() == 1
+    assert rows[0].clips.all({ one => one.params.flag("background.enabled") == .Some(true) }) && rows[1].clips.all({ one => one.params.flag("background.enabled") != .Some(true) })
+}
+
 test "a style, its place and its words are a press each" {
     let c = captioned()
     assert pressed(mut c, "cap-1", "style:Box").starts_with("ok") && setting(c.project, "cap-3", "background.enabled") == "true" && setting(c.project, "cap-1", "stroke.inner.width") == "null"

@@ -3,7 +3,10 @@
 namespace text
 
 /// A caption to be made. Its times, and those of its words, are seconds of the timeline.
-priv struct Cue { words: Vec<project.Word>, text: str, from: f64, to: f64, of: Option<str> = .None, lane: u64 = 0 }
+priv struct Cue { words: Vec<project.Word>, text: str, from: f64, to: f64, of: Option<str> = .None, lane: u64 = 0, is_written: bool = false, home: Option<Home> = .None }
+
+/// The track and the look a caption has apart from the others, as those of a second speaker.
+priv struct Home { track: str, look: project.Params }
 
 /// Words that captions are made of together: all of a recording, or a phrase.
 priv struct Speech { file: str, phrases: bool, words: Vec<project.Word> }
@@ -152,6 +155,9 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
             runs.push(Speech { file: one.file.clone(), phrases, words })
         }
     }
+    // Made anew by the person, what they wrote in the captions stays.
+    let is_persons = field_flag(ask, "person")? ?? false
+    let persons: Vec<Written> = if (field_flag(ask, "replace")? ?? false) && is_persons { written_here(s) } else { [] }
     let cues: Vec<Cue> = []
     if voices.is_empty() {
         let joints = joints_of(s)
@@ -180,7 +186,7 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
         for v in voices {
             for run in runs {
                 if !run.file.is_empty() && run.file != file_of(v) { continue }
-                cues.append_move(cues_in(voice_said(v, run.words), count, run.phrases, [], .Some(owner_of(v)), voice_end(v)))
+                cues.append_move(cues_in(as_written_by(persons, owner_of(v), voice_said(v, run.words)), count, run.phrases, [], .Some(owner_of(v)), voice_end(v)))
             }
         }
     }
@@ -242,6 +248,8 @@ priv fn make_captions(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     tell_font(ask, mut v, caption_params(frame, asked))?
     tell_size(ask, p, mut v, asked.own)
     let edits = taken_off(p, s, gone)
+    for i in 0..cues.len() { cues[i].is_written = persons.any({ w => cues[i].of == Option.Some(w.of.clone()) && cues[i].from < w.to && cues[i].to > w.from }) }
+    if anew && is_persons && !voices.is_empty() { for i in 0..cues.len() { cues[i].home = home_of(s, gone, cues[i], name, frame) } }
     edits.append_move(place_cues(p, s, name, cues, asked, gone, .Some(anew))?)
     step(ask, p, "Make captions", move edits, v)?
 }
@@ -488,13 +496,15 @@ priv fn replaced(ask: std.json.DocNode, s: project.Scene, old: Vec<str>) -> Vec<
 /// The look of the first of the captions that go, with what the message itself asks for. One that stood where captions
 /// stand has no place to keep. The color and size of words that matter are on the captions that have such words.
 priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: project.Size) -> Asked {
-    for id in gone {
+    // One that was changed by itself says nothing of the others.
+    let those: Vec<str> = []
+    for alone in [false, true] { for id in gone { if s.clip(id) is .Some(c) { if is_caption(c) && is_alone(c) == alone { those.push(id.clone()) } } } }
+    for id in those {
         let c = s.clip(id) ?? continue
-        if !is_caption(c) { continue }
         let look = project.Params.new()
         let is_low = stands_low(c, frame)
         for e in c.params.entries_view() {
-            if e.key == "content" || e.key == WORN || (e.key == DOWN && is_low) { continue }
+            if e.key == "content" || e.key == WORN || e.key == WRITTEN || e.key == ALONE || (e.key == DOWN && is_low) { continue }
             look.set(e.key, e.value.clone())
         }
         for other in gone {
@@ -507,6 +517,64 @@ priv fn look_kept(s: project.Scene, gone: Vec<str>, move asked: Asked, frame: pr
         return Asked { name: c.params.text(WORN) ?? "", look, own: asked.own.clone() }
     }
     asked
+}
+
+/// Set on a caption in which a person put words right, added some or took some out.
+priv const WRITTEN: str = "text.written"
+
+priv fn is_written(c: project.Clip) -> bool { c.params.flag(WRITTEN) ?? false }
+
+/// Where a caption that is made anew belongs when the one whose place it takes was not on the track `name`: there, with
+/// its look. It is the nearest one of the same recording.
+priv fn home_of(s: project.Scene, gone: Vec<str>, cue: Cue, name: str, frame: project.Size) -> Option<Home> {
+    let at = (cue.from + cue.to) / 2.0
+    let near: Option<(f64, str)> = .None
+    for id in gone {
+        let c = s.clip(id) ?? continue
+        if c.links.caption_of != cue.of { continue }
+        let away = std.f64.max(std.f64.max(c.start.to_seconds() - at, at - c.end().to_seconds()), 0.0)
+        if if near is .Some(best) { away < best.0 } else { true } { near = .Some((away, id.clone())) }
+    }
+    let (_far, id) = near?
+    let track = s.track(s.track_of(id)?)?
+    if track.kind != .Text || track.locked || track.name == name || track.id == name { return .None }
+    let on = [one.clone() for one in gone if s.track_of(one) == s.track_of(id)]
+    let kept = look_kept(s, on, Asked { name: "", look: project.Params.new(), own: project.Params.new() }, frame)
+    .Some(Home { track: track.id.clone(), look: caption_params(frame, kept) })
+}
+
+/// Words a person wrote in a caption, in seconds of the timeline, and the clip that says them.
+priv struct Written { of: str, from: f64, to: f64, words: Vec<project.Word> }
+
+/// What a person wrote in the captions of the scene: a word put right, one that was not heard, one taken out.
+priv fn written_here(s: project.Scene) -> Vec<Written> {
+    let out: Vec<Written> = []
+    for id in in_time(s, { c => is_caption(c) && is_written(c) }) {
+        let c = s.clip(id) ?? continue
+        let of = c.links.caption_of ?? continue
+        let words = shown_words(c)
+        if words.is_empty() { continue }
+        out.push(Written { of: of.clone(), from: words[0].start, to: words[words.len() - 1].end, words: move words })
+    }
+    out
+}
+
+/// The words that `of` says, with what a person wrote in the place of those that were heard at that time.
+priv fn as_written_by(persons: Vec<Written>, of: str, heard: Vec<project.Word>) -> Vec<project.Word> {
+    let out = heard.clone()
+    for one in persons {
+        if one.of != of { continue }
+        let first = out.find_index({ w => in_it(one, w) }) ?? continue
+        out.retain({ w => !in_it(one, w) })
+        for i in 0..one.words.len() { out.insert(first + i, one.words[i].clone()) catch { NotFound => {} } }
+    }
+    out
+}
+
+/// Whether a word is said in the time of what was written.
+priv fn in_it(one: Written, w: project.Word) -> bool {
+    let middle = (w.start + w.end) / 2.0
+    middle >= one.from && middle < one.to
 }
 
 /// The words that mattered in the captions that go matter in the new ones: those that were marked wherever they were said.
@@ -547,6 +615,7 @@ priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cu
     let used = names_used(p)
     let next: u64 = 1
     let lanes: u64 = 1
+    let at_home: Vec<Cue> = []
     for cue in cues { lanes = std.num.max(lanes, cue.lane + 1) }
     let top: Option<str> = if s.tracks.overlay.get_view(0) is .Some(t) { .Some(t.id.clone()) } else { .None }
     for lane in 0..lanes {
@@ -565,9 +634,14 @@ priv fn place_cues(p: project.Project, s: project.Scene, name: str, cues: Vec<Cu
             edits.push(.In { scene: s.id.clone(), edit: .InsertTrack { track: Box.new(move new), to: project.TrackSpot { layer: .Overlay, before: top.clone() } } })
         }
         for cue in cues {
+            if cue.home.is_some() { if lane == 0 { at_home.push(cue.clone()) }; continue }
             if cue.lane != lane { continue }
             edits.push(project.Edit.insert_clip(s.id, track, cue_clip(cue, shared, frame, next_name(mut used, "cap-", mut next)), .None))
         }
+    }
+    for cue in at_home {
+        let home = cue.home.clone() ?? continue
+        edits.push(project.Edit.insert_clip(s.id, home.track, cue_clip(cue, home.look, frame, next_name(mut used, "cap-", mut next)), .None))
     }
     edits
 }
@@ -588,7 +662,7 @@ priv fn need_room(t: project.Track, title: str, cues: Vec<Cue>, lane: u64, gone:
     spans.sort_by({ a, b => a.0.cmp(b.0) })
     let k: u64 = 0
     for cue in cues {
-        if cue.lane != lane { continue }
+        if cue.lane != lane || cue.home.is_some() { continue }
         let from = ticks_of(cue.from)
         while k < spans.len() && spans[k].1 <= from { k += 1 }
         if k < spans.len() && spans[k].0 < ticks_of(cue.to) {
@@ -610,8 +684,9 @@ priv fn cue_clip(cue: Cue, shared: project.Params, frame: project.Size, id: str)
     let start = tempo.Time.seconds(cue.from)
     let c = project.Clip { id: id.clone(), content: .Text(.None), name: short(cue.text), start, agent_id: .Some(id.clone()) }
     c.links.caption_of = cue.of.clone()
-    c.params.set("content", .Text(cue.text.clone()))
+        c.params.set("content", .Text(cue.text.clone()))
     for e in shared.entries_view() { c.params.set(e.key, e.value.clone()) }
+    if cue.is_written { c.params.set(WRITTEN, .Flag(true)) }
     set_spoken(mut c, cue.words, start, tempo.Time.seconds(cue.to))
     if c.params.get_view(DOWN).is_none() { c.params.set(DOWN, .Number(low_place(c, frame))) }
     c
@@ -667,6 +742,7 @@ priv fn caption_edits(s: project.Scene, old: project.Clip, new: project.Clip) ->
         out.push(project.Edit.set_param(s.id, old.id, "content", .Some(.Text(words_text(new)))))
         if old.name == short(words_text(old)) { out.push(project.Edit.set_clip(s.id, old.id, .Name(short(words_text(new))))) }
     }
+    if is_written(new) && !is_written(old) { out.push(project.Edit.set_param(s.id, old.id, WRITTEN, .Some(.Flag(true)))) }
     for a in new.animations {
         let .One(channel) = a.channels else { continue }
         if a.path == "content" && !old.animations.any({ x => x.path == "content" && x.channels is .One(own) && own == channel }) { out.push(project.Edit.set_clip(s.id, old.id, .Animation(project.AnimationChange { path: "content", channels: .Some(.One(channel.clone())) }))) }
