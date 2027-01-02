@@ -67,7 +67,7 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
     let ripple: Ripple = match t.pick(3) { 0 => .Off, 1 => .Main, _ => .All }
     let how = closing(ripple)
     let clips = any_clips(mut t, s)
-    match t.pick(38) {
+    match t.pick(41) {
         0 => {
             let from = any_time(mut t, 15)
             let content: project.Content = match t.pick(4) { 0 => .Video("m"), 1 => .Text(.None), 2 => .Sound("m"), _ => .Graphic("star") }
@@ -103,12 +103,19 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
         34 => if clips.is_empty() { [] } else { slow_down(s, how, mut ids, clips[0], any_time(mut t, 15))? },
         35 => nudge(s, how, mut ids, clips, t.pick(12).to_i64() - 6)?,
         36 => add_all(s, how, mut ids, [project.Clip { id: "", content: .Video("m"), duration: sec(1.0) }, project.Clip { id: "", content: .Sound("m"), duration: sec(2.0) }], any_time(mut t, 15))?,
+        37 => split_at_all(s, how, mut ids, clips, [any_time(mut t, 15) for _ in 0..1 + t.pick(4)])?,
+        38 | 39 => {
+            let content: project.Content = match t.pick(4) { 0 => .Video("m"), 1 => .Image("m"), 2 => .Sound("m"), _ => .Text(.None) }
+            let clip = project.Clip { id: "", content, start: any_time(mut t, 15), duration: any_time(mut t, 4).add(how.frame()) }
+            let_go(s, how, mut ids, move clip, if t.pick(4) == 0 { "" } else { any_track(mut t, s) })?
+        }
         _ => if clips.is_empty() { [] } else { add_speed_point(s, how, mut ids, clips[0], any_time(mut t, 15))? },
     }
 }
 
 test "any actions leave the timeline in order, and undo gives the first file" (seed: u64, mut t: std.Tape) {
     let p = project_of(busy())
+    if t.pick(4) == 0 { p.scenes[0].space = .Some("3d") }
     let first = project.save(p)
     check_whole(p.scenes[0])
     let writer = project.Client.alone(move p)

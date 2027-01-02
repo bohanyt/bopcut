@@ -889,9 +889,12 @@ priv fn first_take(c: project.Clip) -> str {
 
 /// Keeps the ties of what lies so now that they can't be read any more, and lets go of what is of no use. Called when the
 /// scene is as the take leaves it. That is so for every line: a take of one can change how a clip lies to another one.
-priv fn remember(mut b: Bench, go: Along, rest: Rest) fails { No } {
+priv fn remember(mut b: Bench, was: Along, rest: Rest) fails { No } {
+    let go = was.clone()
+    // Where only the lines went, all the rest is where it was: a take of the first length finds it there.
+    if !rest.done { go.places = [] }
     if b.waits { b.went = .Some(go.clone()) }
-    if b.waits || go.still || !rest.done { return }
+    if b.waits || go.still { return }
     let s = b.p.scenes[0].clone()
     let now = left_by(go, s)
     let kept: Vec<Vec<str>> = [[] for _ in now.seen]
@@ -1031,17 +1034,48 @@ priv fn keep_for(go: Along, now: Left, k: u64, before: Talk, over: tempo.Time, m
     }
     t.film = film_of(t, now.seen, ties)
     let frame = t.grid.frame()
+    let lost: Vec<bool> = [false for _ in now.seen]
     for i in 0..now.seen.len() {
         let x = now.seen[i]
         if i == k || now.old[i] == NOWHERE || x.led || x.id == t.mine || t.parts.contains(x.id) { continue }
         let read = read_ties(t, x)
-        let is_lost = if x.line { !is_same_tie(ties[i].from, read.from, frame) } else { !is_same_tied(ties[i], read, frame) || is_late(ties[i].from, read.from) || (x.sound && ties[i].to.long != tempo.Time.ZERO && ties[i].to.long != read.to.long) }
+        let sings_on = x.sound && ties[i].to.long != tempo.Time.ZERO && ties[i].to.long != read.to.long
+        lost[i] = is_read_otherwise(x, ties[i], read, frame) || (!x.line && (is_late(ties[i].from, read.from) || sings_on))
+    }
+    read_again(now, t, from, ties, k, mut lost)
+    for i in 0..now.seen.len() {
+        let x = now.seen[i]
+        if i == k || now.old[i] == NOWHERE || x.led || x.id == t.mine || t.parts.contains(x.id) { continue }
         let keys: Vec<(Tie, tempo.Time)> = []
         if now.keys[i] is .Some(all) { if ties[i].from.side == .Stay || (x.sound && ties[i].from.side == .In) { keys = lost_keys(before, t, go.seen[now.old[i]], x, all, line_by, is_said) } }
-        if !is_lost && keys.is_empty() { continue }
+        if !lost[i] && keys.is_empty() { continue }
         kept[i].push(known_json(Known { line: t.line.clone(), begins: from, tied: tied_at(ties[i], from.neg()), keys: [(tie_at(one.0, from.neg()), one.1) for one in keys] }))
     }
     lost_notes(go, now.scene, before, t, line_by, is_said)
+}
+
+priv fn is_read_otherwise(x: Seen, tied: Tied, read: Tied, frame: tempo.Time) -> bool { if x.line { !is_same_tie(tied.from, read.from, frame) } else { !is_same_tied(tied, read, frame) } }
+
+/// Reads all ties as the next take of this line will, with what is kept so far. What one clip is taken for can change what
+/// another one is, as a picture that seems to follow the last line: what is another one then is lost too.
+priv fn read_again(now: Left, t: Talk, from: tempo.Time, ties: Vec<Tied>, k: u64, mut lost: Vec<bool>) {
+    let more = true
+    while more {
+        more = false
+        let talk = if lost.any({ x => x }) {
+            let seen = now.seen.clone()
+            for i in 0..seen.len() { if lost[i] { seen[i].was = .Some(Recalled { clip: seen[i].id.clone(), start: seen[i].from, length: seen[i].to.sub(seen[i].from), lines: [Known { line: t.line.clone(), begins: from, tied: tied_at(ties[i], from.neg()) }] }) } }
+            talk_of(seen, t.grid, t.line, t.mine, from, t.was, t.was, t.stop, t.parts, [])
+        } else { talk_of(now.seen, t.grid, t.line, t.mine, from, t.was, t.was, t.stop, t.parts, []) }
+        for i in 0..now.seen.len() {
+            let x = now.seen[i]
+            if lost[i] || i == k || now.old[i] == NOWHERE || x.led || x.id == t.mine || t.parts.contains(x.id) { continue }
+            if is_read_otherwise(x, ties[i], talk.ties[i], t.grid.frame()) {
+                lost[i] = true
+                more = true
+            }
+        }
+    }
 }
 
 priv fn lost_notes(go: Along, s: project.Scene, before: Talk, t: Talk, line_by: tempo.Time, is_said: bool) -> Option<project.Value> {

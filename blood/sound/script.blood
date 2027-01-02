@@ -450,6 +450,8 @@ priv fn swap_back(mut b: Bench, ask: std.json.DocNode, id: str, all: Vec<Take>, 
     let key = voice_key(all[i])
     let captions = captions_of(s, [id.clone()])
     captions.retain({ x => !is_locked(s, x.clip.id) && kept_caption(x.clip, key, c.start).is_some() })
+    // The voice has those that were there last, when they went with the take and were not moved to another one.
+    if owns_of(c).any({ one => one.media == all[i].media && !one.captions.is_empty() }) { captions = [] }
     let gone: u64 = 0
     if captions.is_empty() { gone = drop_captions(mut b, [id.clone()])? } else {
         let others: Vec<str> = [x.clip.id.clone() for x in captions_of(s, [id.clone()]) if !is_locked(s, x.clip.id) && !captions.any({ own => own.clip.id == x.clip.id })]
@@ -505,7 +507,10 @@ priv fn left_at(way: Along, now: Moment) -> Left {
     for i in 0..way.seen.len() { places.insert(way.seen[i].id.clone(), i) }
     let old: Vec<u64> = [places.get_cloned(x.id) ?? NOWHERE for x in now.seen]
     let keys: Vec<Option<KeysLeft>> = [if old[i] == NOWHERE { .None } else { keys_left(way, now.scene, now.seen[i]) } for i in 0..old.len()]
-    Left { scene: now.scene.clone(), seen: now.seen.clone(), old, keys }
+    // What is kept on the clips by now says nothing of whether it still has to be.
+    let seen = now.seen.clone()
+    for x in mut seen { x.was = .None }
+    Left { scene: now.scene.clone(), seen, old, keys }
 }
 
 /// Writes onto the clips what can't be read from where they lie. When `all` lines were looked at, the rest is let go.

@@ -37,7 +37,7 @@ Where clips are in the picture, and what the handles in the preview do. Each mes
 
 `drag`, `resize` and `turn` take what a clip is grouped with along, unless `"alone":true`. `"snap":8` lets them stop at the frame and its middle from 8 pixels away (degrees for `turn`), `"safe":true` or a box of shares adds the safe part of the frame, and `"others":true` other clips. The answer's `lines` are what to draw.
 
-**Captions stand as one.** `captions.blood`. With `"captions":true`, as the editor sends it, `drag`, `resize` and `turn` of one caption take the others of its track along, and so does the tab: the same way, the same number of times as large, with their lower edges still in one line. Not along go one that a person changes by itself (`text.alone`), and those that are locked, hidden or have keyframes for their place. Several that are selected go alone.
+**Captions stand as one.** `captions.blood`. With `"captions":true`, as the editor sends it, `drag`, `resize` and `turn` of one caption take the others of its track along, and so does the tab: the same way, the same number of times as large, with their lower edges still in one line. Not along go one that a person changes by itself (`text.alone`), and those that are locked, hidden or have keyframes for their place. Several that are selected go alone, also when only one of them has to change or the others are locked.
 
 **A drag in a host.** Send every step of the drag with the project as it was when the drag began, and the whole way of the pointer. The edits of the answer replace those of the step before. An answer without edits (`Says`) means that nothing moves: the clips are back where they were.
 

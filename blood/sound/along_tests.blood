@@ -694,6 +694,17 @@ test "a person's take leaves no mark on another line of an agent, so that it can
     assert send(mut c, "take", r#"{"media":"v","length":4,"name":"Take v","again":"l2"}"#).starts_with("ok ") && spans(c.project, "voice") == "l1 0-3, l2 3-7, l3 7-9"
 }
 
+test "where what lies over a line could not go along, the former take does not push it away" {
+    let c = talked([(8.0, 12.0)], [video_from("film", 8.0, 8.0, 40.0)], [])
+    let part = video_from("part", 8.0, 0.5, 30.0)
+    part.links = project.Links { transition_of: .Some("film") }
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "over", kind: .Video, clips: [move part, picture_from("logo", 10.0, 4.0)] })
+    let before = over_lines(c.project)
+    let said = line_again(mut c, "l1", "w", "0.9")
+    assert said.contains("\"stays\"") && over_lines(c.project) == before
+    assert send(mut c, "choose_take", r#"{"clip":"l1","take":1,"person":true}"#).starts_with("ok ") && over_lines(c.project) == before
+}
+
 test "the sound that was taken out of a video goes its way" {
     let v = video_from("v", 2.0, 2.0, 30.0)
     v.source_audio = false

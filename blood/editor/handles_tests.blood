@@ -70,3 +70,17 @@ test "a drag in the picture is one step, and goes back when it is given up" {
     p.hold_in_picture("dance", "{\"dx\":1}", true)
     assert p.app.note == "" && p.across("c1") == 0.0
 }
+
+test "a caption that is dragged with another one selected leaves the rest of its track" {
+    let said = "\"type\":\"text\",\"params\":{\"content\":\"hey\"},\"caption\":{\"words\":[{\"text\":\"hey\",\"start\":2,\"end\":3}]}"
+    let row: Vec<str> = [clip_json(1, "one", said, 0, 2000), clip_json(2, "two", said, 2000, 2000), clip_json(3, "three", said, 4000, 2000)]
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", row)], track_json("m", "", "video", []), [])]))
+    p.tell("{\"kind\":\"known\",\"field\":\"sizes\",\"json\":${std.json.encode("{\"c1\":[300,80],\"c2\":[300,80]}")}}")
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c1\"],\"more\":false}")
+    p.hold_in_picture("drag", "{\"dx\":40,\"dy\":0}", false)
+    assert p.app.note == ""
+    assert p.across("c1") == 40.0 && p.across("c2") == 40.0 && p.across("c3") == 40.0
+    p.tell("{\"kind\":\"pickIn\",\"clips\":[\"c2\"],\"more\":true}")
+    p.hold_in_picture("drag", "{\"dx\":20,\"dy\":0}", false)
+    assert p.across("c1") == 60.0 && p.across("c2") == 40.0 && p.across("c3") == 40.0
+}

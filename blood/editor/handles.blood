@@ -52,7 +52,7 @@ fn Editor.hold_picture(mut s: Editor, does: str, fields: str, held: bool) {
         s.sliding = true
     }
     let name = if deep { "model.drag" } else { "place.${how}" }
-    let first = "\"do\":\"${name}\",${s.about_held(ids, name)},${fields[1..fields.len() - 1]}${if deep { "" } else { ",\"captions\":true" }},\"person\":true,\"mode\":\"forced\""
+    let first = "\"do\":\"${name}\",${s.about_held(ids, name)},${fields[1..fields.len() - 1]}${if deep || s.picked.len() > 1 { "" } else { ",\"captions\":true" }},\"person\":true,\"mode\":\"forced\""
     s.make(first, "") catch { no => { s.note = no.why.clone(); return } }
     if s.made.is_empty() { return }
     let answer = first_line(s.made[s.made.len() - 1].answer)
