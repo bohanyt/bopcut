@@ -35,7 +35,9 @@ GPUCanvasContext.prototype.configure = function (settings) {
 	return configure.call(this, { ...settings, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
 };
 const canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 360 });
-/** The number the video carries and how many green points of a caption there are, in what the canvas shows now. */
+/** Where the picture of the check of cutouts has the number of the video, in its height: there all of it is kept. */
+const BAND = 0.63;
+/** The number the video carries, `of` the one in that band, and how many green points of a caption there are, in what the canvas shows now. */
 async function seen() {
 	const texture = canvas.getContext("webgpu").getCurrentTexture();
 	const { width, height, format } = texture;
@@ -46,8 +48,12 @@ async function seen() {
 	device.queue.submit([encoder.finish()]);
 	await buffer.mapAsync(GPUMapMode.READ);
 	const data = new Uint8Array(buffer.getMappedRange());
-	let n = 0;
-	for (let i = 0; i < BARS; i++) if (data[Math.floor(height * 0.3) * row + Math.floor(((i + 0.5) / BARS) * width) * 4] > 128) n += 1 << i;
+	const numberAt = (share) => {
+		let n = 0;
+		for (let i = 0; i < BARS; i++) if (data[Math.floor(height * share) * row + Math.floor(((i + 0.5) / BARS) * width) * 4] > 128) n += 1 << i;
+		return n;
+	};
+	const [n, of] = [numberAt(0.3), numberAt(BAND)];
 	const [red, blue] = format.startsWith("bgra") ? [2, 0] : [0, 2];
 	let green = 0;
 	for (let y = Math.floor(height * 0.75); y < height; y++) for (let x = 0; x < width; x++) if (data[y * row + x * 4 + 1] > 150 && data[y * row + x * 4 + red] < 110 && data[y * row + x * 4 + blue] < 110) green++;
@@ -55,7 +61,7 @@ async function seen() {
 	const corner = Math.floor(height * 0.95) * row + Math.floor(width * 0.02) * 4;
 	const isLight = data[corner + red] > 150 && data[corner + 1] < 110 && data[corner + blue] < 110;
 	buffer.destroy();
-	return { n, green, isLight };
+	return { n, of, green, isLight };
 }
 
 let show = null;
@@ -357,12 +363,12 @@ report.stills = (times) =>
 			return out;
 		})(),
 	);
-/** Plays, and reads the number of each picture: `[second, number]`. */
+/** Plays, and reads the numbers of each picture: `[second, number, the one in the band]`. */
 report.numbers = ({ from, seconds }) =>
 	limited(
 		(async () => {
 			const looks = [];
-			listen = ({ kind, seconds: at }) => kind === "picture" && looks.push(seen().then(({ n }) => [at, n]));
+			listen = ({ kind, seconds: at }) => kind === "picture" && looks.push(seen().then(({ n, of }) => [at, n, of]));
 			await show.play(from);
 			await pause(seconds * 1000);
 			show.stop();

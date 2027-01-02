@@ -7,10 +7,10 @@
 const SECOND = 120000;
 /** Seconds by which times of two files may differ and still be the same. */
 const SAME = 0.002;
-/** While it plays, a cutout this much late or early is better than a picture that stands still. */
-const NEAR = 0.15;
 /** A video this far behind is on its way to another place of its file: its cutout goes there at once. */
 const FAR = 0.5;
+/** So many seconds of the video a picture waits for its cutout while it plays: one that is not there by then is damaged, or never comes. */
+const PATIENCE = 1;
 
 /** The cutout among the effects of a layer of the reader, or nothing. */
 export const cutoutOf = (read) => read.look?.effects.find((effect) => effect.kind === "cutout") ?? null;
@@ -26,6 +26,11 @@ export class Cutouts {
 	 * `{ still }` for a cutout that is one picture, `{ isWhole }`.
 	 */
 	#pairs = new Map();
+	/**
+	 * While it plays: the picture of a clip whose cutout is not there yet, `{ kept, from, to, name, shift }`. The video goes on
+	 * meanwhile, and a cutout that always came for a picture of before would never go with one: so this one is waited for.
+	 */
+	#early = new Map();
 	#counts = new Map();
 	#pass = 0;
 
@@ -44,6 +49,7 @@ export class Cutouts {
 				if (pair.source) letGo(pair);
 				this.#pairs.delete(key);
 			}
+		for (const [key, one] of this.#early) if (one.pass < this.#pass - 1) this.#drop(key);
 	}
 
 	/**
@@ -62,27 +68,69 @@ export class Cutouts {
 			if (source && !this.#exact) this.#showed(key, { pass: this.#pass, still: { name, copy: null } });
 			return source && { source, mask };
 		}
+		// How far the clock of the cutout is ahead of that of the video.
+		const shift = time - (read.time ?? 0) / SECOND;
+		const hasTime = typeof source?.from === "number";
 		// How far the frame that shows began before the moment that is wanted.
-		const early = typeof source?.from === "number" ? source.from - (read.time ?? 0) / SECOND : 0;
+		const early = hasTime ? source.from + shift - time : 0;
 		const isBehind = !this.#exact && early < 0 && early > -FAR;
-		const mask = this.#videos.frame(`${read.clip}|cutout`, name, Math.max(0, time + (isBehind ? early : 0)) * SECOND, true);
+		const waits = this.#waiting(key, name, shift, hasTime ? source.from : null);
+		const mask = this.#videos.frame(`${read.clip}|cutout`, name, Math.max(0, waits ? waits.from + shift : time + (isBehind ? early : 0)) * SECOND, true);
 		if (!mask && this.#videos.isBroken(name)) return this.#without(key, name, source);
-		if (this.#exact || typeof source?.from !== "number") return mask ? source && { source, mask } : this.#before(key, source);
+		if (this.#exact || !hasTime) return mask ? source && { source, mask } : this.#before(key, source);
 
 		if (mask) {
-			const late = early - (mask.from - time);
 			// Until it is known when the next frame begins, only one that begins with the picture is surely its own.
 			mask.isEndWanted = true;
-			// Before a cutout begins its first picture is held.
-			const isOne = (late >= -SAME || mask.isFirst) && (mask.to === null ? late <= SAME : early < mask.to - time - SAME);
-			if (isOne || (this.#videos.pace === "play" && Math.abs(late) < NEAR)) {
-				let pair = this.#pairs.get(key);
-				if (!pair?.source) this.#showed(key, (pair = { pass: 0, source: newKept(), mask: newKept() }));
-				keep(pair.source, source);
-				keep(pair.mask, mask);
-			}
+			// And only a picture that lasts until a cutout begins has the first picture of it.
+			if (source.from + shift < mask.from - SAME) source.isEndWanted = true;
+		}
+		if (waits && mask && isOne(waits, mask, shift, time)) {
+			this.#keep(key, waits.kept, mask);
+			// The video may show it still: then it is the same picture, and not sent once more.
+			Object.assign(this.#pairs.get(key).source, { of: waits.of, was: waits.was });
+			this.#drop(key);
+		} else if (!waits || (mask && mask.from > waits.from + shift + SAME)) {
+			// What was waited for is over when the cutout is further already.
+			this.#drop(key);
+			if (mask && isOne(source, mask, shift, time)) this.#keep(key, source, mask);
+			else if (isBehindOf(mask, source.from + shift) && this.#videos.pace === "play" && early > -FAR && source.from + shift >= -SAME) this.#wait(key, name, shift, source);
 		}
 		return this.#before(key, source);
+	}
+
+	/** The picture that waits for its cutout, as long as that can still come. */
+	#waiting(key, name, shift, from) {
+		const one = this.#early.get(key);
+		if (!one) return null;
+		const isOver = one.name !== name || Math.abs(one.shift - shift) > SAME || this.#videos.pace !== "play" || (from !== null && (from < one.from - SAME || from > one.from + PATIENCE));
+		if (isOver) {
+			this.#drop(key);
+			return null;
+		}
+		one.pass = this.#pass;
+		return one;
+	}
+
+	#wait(key, name, shift, source) {
+		const kept = newKept();
+		// A canvas shows the next picture of the video soon.
+		if (isFrame(source.image)) keep(kept, source);
+		else kept.image = copied(source)?.image ?? null;
+		if (kept.image) this.#early.set(key, { pass: this.#pass, kept, of: source.slot, was: source.version, from: source.from, to: source.to ?? null, name, shift });
+	}
+
+	#drop(key) {
+		const one = this.#early.get(key);
+		if (one && isFrame(one.kept.image)) one.kept.image.close();
+		this.#early.delete(key);
+	}
+
+	#keep(key, source, mask) {
+		let pair = this.#pairs.get(key);
+		if (!pair?.source) this.#showed(key, (pair = { pass: 0, source: newKept(), mask: newKept() }));
+		keep(pair.source, source);
+		keep(pair.mask, mask);
 	}
 
 	/** A layer without a cutout is shown: it stays like that until one that it gets is read. */
@@ -139,12 +187,29 @@ export class Cutouts {
 	close() {
 		for (const pair of this.#pairs.values()) if (pair.source) letGo(pair);
 		this.#pairs.clear();
+		for (const key of [...this.#early.keys()]) this.#drop(key);
 	}
 
 	#without(key, name, source) {
 		if (!this.notes.some((note) => note.name === name)) this.notes.push({ name, problem: "The cutout of a clip cannot be read, so its background shows." });
 		return this.#asWhole(key, source);
 	}
+}
+
+/** Whether the cutout has come only to a moment before this one of its clock, or is not there at all. */
+const isBehindOf = (mask, at) => !mask || mask.from <= at + SAME;
+
+/**
+ * Whether a picture, `{ from, to }` by the clock of the video, and a frame of the cutout are of one moment. `time` is the one
+ * that is wanted, by the clock of the cutout.
+ */
+function isOne(picture, mask, shift, time) {
+	const at = picture.from + shift;
+	const late = at - mask.from;
+	if (mask.to === null ? late > SAME : at >= mask.to - SAME) return false;
+	if (late >= -SAME) return true;
+	// Before a cutout begins its first picture is held. Not for a picture that is only late: that one was the last of another cutout.
+	return !!mask.isFirst && (time <= mask.from + SAME || (typeof picture.to === "number" && picture.to + shift > mask.from + SAME));
 }
 
 function newKept() {
