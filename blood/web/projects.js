@@ -509,7 +509,8 @@ export async function post(name, fields, goesOn) {
 	const answer = seat ? seat.message(name, filled, after) : projectHost().message(name, filled, after, "forced");
 	wake();
 	if (!answer.ok) throw refusal(answer.why);
-	giveBack(name, answer.got);
+	// Who asks for what is kept next has it in the answer.
+	await giveBack(name, answer.got);
 	return answer.got;
 }
 

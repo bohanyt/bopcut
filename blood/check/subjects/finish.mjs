@@ -163,6 +163,8 @@ export default async function (page, check, { steps }) {
 		// The window came back a moment before: what was asked then is answered last, and with the older list.
 		let held = 0;
 		await tab.route("**/given/*", async (route) => {
+			// And the template takes a while to be kept: the list is asked for after that.
+			if (route.request().postData()?.includes('"keep_template"')) await new Promise((done) => setTimeout(done, 500));
 			if (held || !route.request().postData()?.includes('"text.panel"')) return route.continue();
 			held = 1;
 			const response = await route.fetch();
