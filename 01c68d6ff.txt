@@ -18,5 +18,6 @@ green subject daily-film 112s
 green host modules 238s
 green subject cameras 62s
 green server on the stand-in 92s
+green host 25s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-voice
