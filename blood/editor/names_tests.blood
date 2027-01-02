@@ -34,6 +34,15 @@ test "a main track nobody named is called so in the language of the person" {
     assert editor.track_name(track) == "Gameplay"
 }
 
+test "a track for transitions is called so only while nothing else is on it" {
+    let p = open_with(nested("s"))
+    let track = p.app.work.project.scenes[1].tracks.main.clone()
+    track.name = "Transitions"
+    assert editor.track_name(track) == "Video"
+    for i in 0..track.clips.len() { track.clips[i].links.transition_of = .Some("next") }
+    assert editor.track_name(track) == "Transitions"
+}
+
 test "the kinds of clips have names in plain words" {
     assert editor.kind_name(.Graphic("camera3d")) == "Camera" && editor.kind_name(.Graphic("rounded-rectangle")) == "Rounded rectangle"
     assert editor.kind_name(.Other("hologram")) == "Hologram" && editor.kind_name(.Other("")) == "Something"

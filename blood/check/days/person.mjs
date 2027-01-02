@@ -90,7 +90,8 @@ export function person(page, { tongue, pictures }) {
 	/** Something of the page by its selector, pressed in its middle where a hand would. */
 	async function pressAt(selector, how) {
 		const one = page.locator(selector).first();
-		await one.scrollIntoViewIfNeeded({ timeout: 5000 });
+		// A panel that is drawn anew meanwhile has another one in its place.
+		await one.scrollIntoViewIfNeeded({ timeout: 5000 }).catch((error) => (/not attached/.test(error.message) ? wait(200).then(() => one.scrollIntoViewIfNeeded({ timeout: 5000 })) : Promise.reject(error)));
 		const { x, y, width, height } = await one.boundingBox();
 		await page.mouse.click(x + width / 2, y + height / 2, how);
 	}
@@ -122,12 +123,12 @@ export function person(page, { tongue, pictures }) {
 					if (!one.ariaLabel.startsWith(`${clip.name}, `)) continue;
 					const span = /, ([\d:.]+) \D+ ([\d:.]+)/.exec(one.ariaLabel);
 					const { x, y, width, height } = one.getBoundingClientRect();
-					// The label has tenths, cut off.
-					const off = span ? Math.abs(at(span[1]) + 0.05 - clip.from) : 1e9;
+					// The label has tenths, cut off. Two very short ones can begin in the same one: then they end apart.
+					const off = span ? Math.max(Math.abs(at(span[1]) + 0.05 - clip.from), Math.abs(at(span[2]) + 0.05 - clip.to)) : 1e9;
 					if (!best || off < best.off) best = { x, y, width, height, off, says: one.ariaLabel };
 				}
 				return best;
-			}, { name: clip.name, from: clip.startTime / S });
+			}, { name: clip.name, from: clip.startTime / S, to: (clip.startTime + clip.duration) / S });
 			// Its middle has to be seen: below the ruler and above the lower edge.
 			const middle = found ? found.y + found.height / 2 : 0;
 			const hides = !found || found.off >= 0.06 ? null : middle < bar.y + bar.height + 46 ? -60 : middle > page.viewportSize().height - 26 ? 60 : 0;
@@ -140,7 +141,8 @@ export function person(page, { tongue, pictures }) {
 			if (found && found.off < 0.06 && found.width >= 14) {
 				const from = await page.evaluate(() => document.querySelector("#bar").getBoundingClientRect().x + 146);
 				const [left, right] = [Math.max(found.x, from), Math.min(found.x + found.width, page.viewportSize().width)];
-				const place = [left + Math.min(40, (right - left) / 2), found.y + found.height / 2];
+				// Its keyframes stand in its upper half, and where they are shown in lanes below it: a press on one is about that.
+				const place = [left + Math.min(40, (right - left) / 2), found.y + Math.min(found.height, 56) * 0.7];
 				await page.mouse.click(...place, how);
 				await wait(80);
 				return { ...found, place };
@@ -222,7 +224,7 @@ export function person(page, { tongue, pictures }) {
 		for (let i = 0, k = 0; i < from.length; i += 4) for (let c = 0; c < 3; c++) rgb[k++] = from[i + c];
 		return { width: got.width, height: got.height, data: rgb };
 	}
-	return { page, t, tongue, wait, key, note, until, text, project, scene, clips, main, report, becomes, placeOf, press, pressAt, go, inView, pick, drag, dropFiles, openTab, whole, still };
+	return { sceneIn: (text) => sceneOf(JSON.parse(text)), page, t, tongue, wait, key, note, until, text, project, scene, clips, main, report, becomes, placeOf, press, pressAt, go, inView, pick, drag, dropFiles, openTab, whole, still };
 }
 
 /** How far two pictures of one size are apart: the average, and the share of pixels that are clearly off, in percent. */

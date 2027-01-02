@@ -133,6 +133,23 @@ test "layers keep their order" {
     assert done(p, make_compound(p, "s", steady(), mut fresh(), ["w", "a"], .None, "")?)?.scenes[0].tracks.main.clips.len() == 2
 }
 
+test "captions above a picture that stays out stay too, and go with the compound clip" {
+    let p = project_of(scene_of("text t: w 1-3, u 5-6\ngraphic g: box 1-5\nmain m: z 0-1, a 1-4, b 4-8"))
+    p.scenes[0].tracks.overlay[0].clips[0].links.caption_of = .Some("a")
+    p.scenes[0].tracks.overlay[0].clips[1].links.caption_of = .Some("b")
+    let made = done(p, make_compound(p, "s", steady(), mut fresh(), ["a", "b"], .None, "")?)?
+    let at = made.scenes[0].tracks.main.clips.find_index({ c => c.content is .Compound { .. } }) ?? 0
+    let id = made.scenes[0].tracks.main.clips[at].id.clone()
+    assert look(made.scenes[0]) == "text t: w 1-3, u 5-6\ngraphic g: box 1-5\nmain m: z 0-1, $id 1-8"
+    assert made.scenes[0].clip("w") is .Some(w) && w.links.caption_of == .Some(id.clone())
+    let moved = after(made.scenes[0], move_clips(made.scenes[0], steady(), mut fresh(), [id.clone()], sec(2.0), .None)?)?
+    assert look(moved) == "text t: w 3-5, u 7-8\ngraphic g: box 1-5\nmain m: z 0-1, $id 3-10"
+    // Without a picture between them they go into it as ever.
+    p.scenes[0].tracks.overlay.remove(1)?
+    let whole = done(p, make_compound(p, "s", steady(), mut fresh(), ["a", "b"], .None, "")?)?
+    assert whole.scenes[0].tracks.overlay.is_empty() && whole.scenes[1].clip("w").is_some()
+}
+
 test "a compound clip never comes under switches that were not for all of it" {
     let p = project_of(scene_of("main m: a 0-5, b 5-8\naudio x: s 0-5"))
     p.scenes[0].tracks.main.muted = true

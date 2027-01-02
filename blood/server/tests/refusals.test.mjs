@@ -81,4 +81,6 @@ test("a reason inside a reason, what is filled in, and a line nobody knows", () 
 	assert.equal(indonesianOf("The disk is full. Your changes stay in this window and are written as soon as that works again."), "Disk penuh. Perubahanmu tetap ada di jendela ini dan disimpan begitu bisa lagi.");
 	assert.equal(indonesianOf('"{2}.heic": It is larger than 60 MB.'), '"{2}.heic": Lebih besar dari 60 MB.');
 	assert.equal(indonesianOf("Something else happened."), null);
+	assert.equal(indonesianOf('there is no clip "c4"'), "Itu sudah tidak ada.");
+	assert.equal(indonesianOf('clip "c4" would lie on clip "c5" of its track'), "Sekarang ada klip lain di situ.");
 });

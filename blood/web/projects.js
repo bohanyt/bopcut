@@ -718,7 +718,7 @@ function hear(from, { kind, why: english, label, got }) {
 	const about = ABOUT_STEP[kind];
 	const deleted = about && deletedBy(english);
 	if (deleted) return void send({ kind: "note", text: deleted });
-	send({ kind: "note", text: about ? `"${label}" ${say(...about)}. ${why}` : why });
+	send({ kind: "note", text: about ? `${say(`"${label}"`, "Langkahmu")} ${say(...about)}. ${why}` : why });
 }
 
 function setTrouble(line) {
