@@ -340,3 +340,17 @@ test "the button for the lanes opens them for a plain press that does not move, 
     p.right_at(x, y)
     assert p.app.menu.is_some()
 }
+
+test "the name of a clip ends before its button for keyframes" {
+    let p = open()
+    let name = clip(1, 2).child("title").child("name")
+    p.press(clip(1, 2))
+    p.app.rename("A stream that starts late and goes on for long")
+    p.redraw()
+    let before = p.rect(name)
+    p.sets("opacity", "[[0,0],[1,1]]")
+    let turn = p.rect(marks_of(1).child("own").child("turns").child("row").child("turn c2"))
+    assert before.x + before.w > turn.x
+    let after = p.rect(name)
+    assert after.w > 40.0 && after.x + after.w <= turn.x
+}

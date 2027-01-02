@@ -199,7 +199,7 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
         // On a picture the signs stand with the name on its ground, which has some room of its own.
         let inside = if on_picture && sheets == 0.0 { edge + 4.0 } else { edge }
         let signs = signs_w(s, c, w, inside)
-        let room = w - 2.0 * edge - (if on_picture { 8.0 } else if is_short { 6.0 } else { 0.0 }) - sheets - signs
+        let room = w - 2.0 * edge - (if on_picture { 8.0 } else if is_short { 6.0 } else { 0.0 }) - sheets - signs - turn_w(s, c, w)
         let name = if plays.is_empty() { s.clip_title(c) } else { "${s.clip_title(c)}  $plays" }
         v.spacer("edge", px(edge), .Fill)
         if sheets > 0.0 { draw_compound_name(s, c, name, room + signs, w, edge, mut v); return }
@@ -227,6 +227,11 @@ priv fn draw_name_over(s: Editor, t: project.Track, c: project.Clip, w: f32, h: 
             if say(s, mut v, "name", name, look, room) > 0.0 { v.decorative() }
         }
     }
+}
+
+/// How much of a clip `w` wide the button for its keyframes takes at the right (`draw_turns`): its name ends before that.
+priv fn turn_w(s: Editor, c: project.Clip, w: f32) -> f32 {
+    if s.fingers || w < TURN_ROOM || c.animations.is_empty() || animation.lanes_in(c).is_empty() { 0.0 } else { TURN_W + GRIP_PT - 2.0 }
 }
 
 /// About how wide some letters are. Only what was drawn once is measured, and for the rest `Editor.wide` takes the most
@@ -359,7 +364,7 @@ fn draw_title(s: Editor, t: project.Track, c: project.Clip, w: f32, h: f32, play
         tell(mut v, s.clip_told(t, c, plays), w)
         v.spacer("edge", px(2.0), .Fill)
         if c.content is .Compound { .. } { draw_compound_name(s, c, name, w - 33.0, w, 2.0, mut v); return }
-        let free = w - draw_clip_signs(s, c, w, 2.0, mut v)
+        let free = w - draw_clip_signs(s, c, w, 2.0, mut v) - turn_w(s, c, w)
         if space_sign(c) is .Some(kind) && free > 52.0 {
             v.spacer("before sign", px(2.0), .Fill)
             draw_space_sign(mut v, kind, 13.0, rgb(th.clip_text.ink))
