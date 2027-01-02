@@ -123,13 +123,17 @@ const key = (name) => page.keyboard.press(name);
 /** Several tabs stand in one place, and the keys that cut are other ones in the own style. */
 const isOwn = process.env.STYLE === "bopcut";
 const [SPLIT, CUT_RIGHT] = isOwn ? ["s", "e"] : ["Control+Shift+b", "w"];
-const PLACES = { Scenes: ["AI", "AI"], Captions: ["Text", "Teks"], Transitions: ["Effects", "Efek"], Shapes: isOwn ? ["Media", "Media"] : ["Stickers", "Stiker"], Text: ["Text", "Teks"], Media: ["Media", "Media"] };
+const PLACES = { Scenes: ["AI", "AI"], Captions: ["Text", "Teks"], Transitions: ["Effects", "Efek"], Shapes: ["Media", "Media"], Text: ["Text", "Teks"], Media: ["Media", "Media"] };
+/** CapCut's style has these as tabs of their own. */
+const AS_CAPCUT = { Captions: ["Captions", "Caption"], Shapes: ["Stickers", "Stiker"] };
 /** Opens a tab of the bin. */
 async function openTab(english, indonesian = english) {
-	// The other style has these as tabs of their own, and its files have no parts beside them.
-	if (!isOwn && ["Transitions", "Captions", "Media"].includes(english)) return press(t(english, indonesian), "#tabs");
-	await press(t(...PLACES[english]), "#tabs");
+	// Two styles have the transitions as a tab of their own.
+	if (!isOwn && english === "Transitions") return press(t(english, indonesian), "#tabs");
+	await press(t(...((!isOwn && AS_CAPCUT[english]) || PLACES[english])), "#tabs");
 	await page.waitForTimeout(150);
+	// A place with one part has no names over it.
+	if (!isOwn && !(await page.locator("#bin-places").isVisible())) return;
 	await press(t(english, indonesian), "#bin-places");
 }
 

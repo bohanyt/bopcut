@@ -45,6 +45,8 @@ export function briefHandler(agents, { prefix = "/brief" } = {}) {
 			else if (!(await agents.rooms.list()).includes(project)) refuse(response, 404, "gone", "There is no such project.");
 			else if (request.method === "GET") say(response, 200, { ok: true, ...briefOf(agents, project) });
 			else if (request.method !== "PUT") refuse(response, 405, "call", "Send GET, PUT.", { allow: "GET, PUT" });
+			// What is written here counts as the person's own words: a browser always says which page it is.
+			else if (!request.headers.origin) refuse(response, 403, "call", 'Only the person writes here, in the editor. An AI adds sources with {"do":"brief.add"}.');
 			else if (await agents.rooms.isNewer(project)) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
 			else {
 				const wish = await messageOf(request, response);
