@@ -18,5 +18,6 @@ green subject agents 64s
 green subject daily-film 117s
 green host modules 227s
 green subject both 33s
+green subject cameras 63s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
