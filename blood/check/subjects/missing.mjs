@@ -1,6 +1,9 @@
 // Files of a project that are not where they were: the card that says so as it opens, the clips and the bin that show it,
 // and giving them back, one file or a folder, on a computer and on a phone. All of the files are really there, on the
 // disk of the server of the steps or in the hand of the person.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
 import { project, scene, track } from "../lib/project.mjs";
@@ -113,6 +116,35 @@ export default async function (first, check, { steps }) {
 		equal(await text(), before, "the project");
 		const words = await tab.evaluate(async (id) => (await (await fetch(`../media/${id}`)).json()).files.find((one) => one.id === "humming").words, id);
 		equal(words, 1, "its words");
+	});
+
+	await check("where the computer has no window for folders, missing files are not looked for by bringing in others, and the button of the bin opens the browser's", async () => {
+		steps.noWindow();
+		let windows = 0;
+		const count = () => windows++;
+		tab.on("filechooser", count);
+		await tab.evaluate(() => document.querySelector('#bin [data-key="relink"]').click());
+		await window.locator("button", { hasText: "Open folder" }).click();
+		await news("This computer has no window to choose a folder");
+		equal(windows, 0, "windows of the browser");
+		await tab.keyboard.press("Escape");
+		await window.waitFor({ state: "detached" });
+		tab.off("filechooser", count);
+		const given = fs.mkdtempSync(path.join(os.tmpdir(), "given-"));
+		try {
+			fs.mkdirSync(`${given}/Trip/.hidden`, { recursive: true });
+			for (const name of ["Trip/notes.txt", "Trip/.hidden/a.wav"]) fs.writeFileSync(`${given}/${name}`, "x");
+			const was = await bin();
+			const chooser = tab.waitForEvent("filechooser");
+			await tab.evaluate(() => document.querySelector('#bin [data-key="folder"]').click());
+			await (await chooser).setFiles(`${given}/Trip`);
+			await news("No video, picture or sound in Trip");
+			equal(await bin(), was, "the bin");
+		} finally {
+			fs.rmSync(given, { recursive: true });
+		}
+		// The browser writes down each time the server says no.
+		page.errors = page.errors.filter((text) => !text.includes("501"));
 	});
 
 	await check("a folder gives back all that are in it", async () => {

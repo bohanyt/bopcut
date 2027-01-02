@@ -235,6 +235,10 @@ export async function startSteps(wasm) {
 			chosen = `${apart.at(-1)}/${name}`;
 			put(files);
 		},
+		/** From now on this computer has no window to choose a folder, until there is one to choose. */
+		noWindow() {
+			chosen = undefined;
+		},
 		/** The text of a project as it is on the disk. */
 		stored: (id) => fs.readFileSync(`${root}/${id}/project.json`, "utf8"),
 		async stop() {
