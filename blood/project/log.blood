@@ -111,8 +111,7 @@ pub fn Log.propose(mut l: Log, text: str) -> Answer {
     match try apply_step(mut l.project, move edits, was, s.mode) {
         .Ok(applied) => {
             let Applied { back, over } = move applied
-            let now = lying_on_each(l.project, placed)
-            if l.lies_on(placed, before, now, rows, shared) is .Some(met) {
+            if l.lies_on(placed, before, rows, shared) is .Some(met) {
                 take_back(mut l.project, move back)
                 let by = l.who("clip \"${met.other}\" in \"${met.scene}\"", s.base, s.writer)
                 .Refused { at: met.at, why: .Over { clip: met.clip.clone(), other: met.other.clone() }, by, now: "" }
