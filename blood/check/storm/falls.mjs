@@ -1,6 +1,9 @@
 // What falls down in a storm, and what has to be there afterwards: everything up to the last second before it, and the
 // way back and forth through what was done.
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import { seeded } from "../random/seeded.mjs";
+import { LATER } from "./projects.mjs";
 import { Fault, later } from "./world.mjs";
 
 /** What may be lost of a page that is gone at once, in milliseconds. */
@@ -116,7 +119,7 @@ export const FALLS = {
 		if (isFull) world.fill(true);
 		else await world.killServer();
 		for (let n = 1 + random.below(5); n > 0; n -= 1) await go();
-		await later(random.pick([0, 400, 1200]));
+		await later(random.pick([0, 400, 2600]));
 		const fell = Date.now();
 		const how = random.pick(["close", "crash", "browser"]);
 		const [tab] = world.tabs;
@@ -150,6 +153,19 @@ export const FALLS = {
 		await Promise.race([world.server.gone, later(1500)]);
 		if (!world.server.isGone) await world.killServer();
 		await world.startServer();
+	},
+	/** The server dies while a file is sent to it, or while it gets its name and its place in the list. */
+	async sending(world, random) {
+		world.isRough = true;
+		const name = random.pick(LATER);
+		const { size } = statSync(join(world.files, name));
+		// The list and its copy are some hundred bytes more.
+		world.tellServer({ killAfter: random.below(3) ? size + random.below(2500) : random.below(size) });
+		await Promise.race([world.bring(name).catch(() => {}), world.server.gone, later(3000)]);
+		if (!world.server.isGone) await world.killServer();
+		await world.startServer();
+		// A page that opens the project finds nothing of it, or all.
+		await FALLS.reload(world);
 	},
 	/** The disk is full for a while. */
 	async full(world, random, go) {
@@ -191,7 +207,7 @@ export const FALLS = {
 	},
 };
 
-const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, full: 2, locked: 1, clock: 1, second: 2 };
+const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2 };
 const ALL = Object.entries(OFTEN).flatMap(([name, often]) => Array(often).fill(name));
 export const anyFall = (random) => random.pick(ALL);
 
