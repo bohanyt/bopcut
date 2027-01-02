@@ -192,7 +192,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #trimmer, #trimmer-words, #halves, #model-view { position: fixed; z-index: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--panel); color: var(--ink); font: 500 var(--text) var(--letters); user-select: none; }
 :is(#trimmer, #trimmer-words, #halves, #model-view)[hidden] { display: none; }
 /* It lies over the picture, not over what the picture shows of the selected clip. */
-.over-preview :is(#handles, #pose, #scene-hands, #corners) { visibility: hidden; }
+.over-preview :is(#handles, #outside, #pose, #scene-hands, #corners) { visibility: hidden; }
 :is(#trimmer, #halves, #model-view):focus { outline: none; }
 :is(#trimmer, #halves, #model-view) :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }
 :is(#trimmer, #halves, #model-view) button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
@@ -326,6 +326,9 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #handles .ground { fill: transparent; }
 #handles :is(.ground, .box, .handle) { pointer-events: all; }
 #handles .box { fill: transparent; stroke: #fff; stroke-width: 1.5; cursor: move; filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.8)); }
+#handles.outside .box { stroke: #ffb020; }
+#outside { position: fixed; z-index: 1; box-sizing: border-box; width: max-content; padding: 3px 8px; border-radius: 5px; background: #ffb020; color: #1c1300; font: 500 12px var(--letters); text-align: center; transform: translateX(-50%); pointer-events: none; }
+#outside[hidden] { display: none; }
 #handles .stem { stroke: #fff; stroke-width: 1.5; }
 #handles .handle { fill: #fff; stroke: rgb(0 0 0 / 0.45); stroke-width: 1; }
 #handles .turner { cursor: grab; }
