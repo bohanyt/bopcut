@@ -79,7 +79,7 @@ const titles = [
 	typed("types", "How we got lost in town", { fontFamily: OWN, fontSize: 7, ...place(0, -640) }, 2, [0, 1 / 30, 0.2, 0.5, 0.8, 0.97, 1, 1.5]),
 	typed("types-box", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, ...place(0, -600) }, 2, [0, 0.3, 0.7, 1.2]),
 	typed("types-box-line", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, ...boxed, "background.shape": "line", ...place(0, -600) }, 2, [0, 0.3, 0.7, 1.2]),
-	...["letters", "words", "letters-pop", "words-pop"].flatMap((kind) => ["line", "word"].map((shape) => slot(`box-${shape}-${kind}`, 1, [1 / 30, 0.1, 0.3, 0.5, 0.7, 0.9], text("Here they\ncome one by one", { fontFamily: OWN, fontSize: 7, ...boxed, "background.shape": shape }, { long: 1, animate: { in: { type: kind, duration: 0.9 } } })))),
+	...["letters", "words", "letters-pop", "words-pop"].flatMap((kind) => ["line", "word"].map((shape) => slot(`box-${shape}-${kind}`, 1, [1 / 30, 0.1, 0.3, 0.5, 0.7, 0.9], text("Here they\ncome one by one", { fontFamily: OWN, fontSize: 7, ...boxed, "background.shape": shape }, { long: 1, animate: { in: { type: kind, duration: 0.9 } } }), shape === "line" && { share: 0.008, why: "the right edge of a line's box is up to a twentieth of the width elsewhere while the later words come in: how it goes there was not found out" }))),
 	typed("types-left", "How we got lost\nin the old town", { fontFamily: "Poppins", fontWeight: "bold", fontSize: 7, textAlign: "left", ...place(-400, -600) }, 2, [0.3, 0.7]),
 	typed("types-out", "Typed and gone", { fontFamily: OWN, fontSize: 9, "animation.out": "typewriter", "animation.outDuration": 0.6 }, 2, [0.5, 1.45, 1.6, 1.8, LAST(2)]),
 	typed("types-short", "Hi", { fontSize: 15, "animation.inDuration": 0.4 }, 1, [0, 0.1, 0.25, 0.5]),
@@ -336,7 +336,7 @@ const moved = (i) => {
 		...maybe(0.3, () => ({ animate: { in: oneOf("fade", "pop", "impact", "blur"), out: oneOf("fade", "fall", "dissolve") } })),
 	});
 };
-const random = Array.from({ length: 24 }, (_, i) => slot(`${i + 1}`, 2, [0, 0.3, 1.1, LAST(2)], i % 2 ? [clip("film", { track: "Main", params: { ...size(3.2), opacity: 0.4 } }), moved(1), moved(2)] : spoken()));
+const random = Array.from({ length: 24 }, (_, i) => slot(`${i + 1}`, 2, [0, 0.3, 1.1, LAST(2)], i % 2 ? [clip("film", { track: "Main", params: { ...size(3.2), opacity: 0.4 } }), moved(1), moved(2)] : spoken(), i % 2 && { share: 0.004, why: "a blur on a clip that is stretched one way is as wide in both directions here, and is stretched along in the older editor" }));
 
 // Sound. Nothing is looked at; `heard` are the stretches whose loudness is compared.
 

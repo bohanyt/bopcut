@@ -40,3 +40,8 @@ A case may have its own number, with the reason beside it in `cases.mjs`.
 - A text with a fixed width that is too long at half its size gets more rows. There it runs out of its room.
 - The head `triangle` of an arrow is filled. There one of its sides is missing.
 - The export holds what goes over the top with a limiter that begins 5 ms before a peak; the older one begins 50 ms before.
+
+## Open
+
+- The box behind a line whose letters or words come in one by one: its right edge is up to 50 pixels elsewhere for half a second, once the first word is there and two others are on their way. With a leaving text it is so at its left edge.
+- A blur on a clip that is stretched more one way than the other: in the older editor the blur is stretched along, here it is as wide in both directions.
