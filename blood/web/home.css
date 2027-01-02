@@ -201,3 +201,5 @@ body.over::after { content: ""; position: fixed; z-index: 6; inset: 8px; border:
 	#new { padding: 0 16px; }
 	.rows .when { display: none; }
 }
+/* Nothing to look for, sort or pick yet. */
+.bare :is(#tools-row, #views, #search) { display: none; }

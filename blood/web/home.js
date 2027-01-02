@@ -273,6 +273,7 @@ function draw() {
 	there?.show(how.query.toLowerCase().trim(), how.away || !!how.mode);
 	const isEmpty = !projects.some(({ archived }) => !archived === !how.away);
 	byId("none").hidden = projects.length > 0;
+	document.body.classList.toggle("bare", !projects.length);
 	byId("views").querySelectorAll("button").forEach((button) => (button.ariaPressed = String(button.value === how.view)));
 	const list = byId("list");
 	list.classList.toggle("rows", how.view === "list");

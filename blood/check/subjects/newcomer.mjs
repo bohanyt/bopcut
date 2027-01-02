@@ -1,0 +1,332 @@
+// Somebody who never edited a video, with a recording from their phone: a boring part out, a line of text on it, a song
+// under it, and a file to upload. Also the wrong things they try: files of no use, typing without a press on the field, a
+// song that is longer than the film, the bin while another tab is open. The files come as from a folder of the computer,
+// and the screen is that of a small laptop. Each check tells how many presses it took.
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { start } from "../../app/app.js";
+import { Tools } from "../../app/tools.js";
+import { equal } from "../lib/checks.mjs";
+import { lastingBrowser } from "../lib/lasting.mjs";
+
+const program = fileURLToPath(new URL("../../", import.meta.url));
+/** What is left of 1366 by 768 points when the window opens for the first time. */
+const LAPTOP = { width: 1264, height: 688 };
+const S = 120_000;
+/** The phone's video: three parts of so many seconds, and the one in the middle is boring. */
+const PART = 4;
+
+export const seconds = 420;
+
+/** The files of this person. */
+function makeFiles(folder) {
+	const ffmpeg = (...args) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
+	const made = (source) => ["-f", "lavfi", "-i", source];
+	const packed = ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"];
+	const parts = ["0x994433", "0x777777", "0x335599"].flatMap((color) => made(`color=${color}:s=1080x1920:r=30:d=${PART}`));
+	ffmpeg(...parts, ...made(`sine=220:d=${3 * PART}`), "-filter_complex", "[0][1][2]concat=n=3", ...packed, `${folder}/VID_20270101_120000.mp4`);
+	// A phone writes what it sees lying, and that it is turned.
+	ffmpeg(...made("testsrc2=s=1280x720:r=30:d=3"), ...made("sine=300:d=3"), ...packed, `${folder}/lying.mp4`);
+	ffmpeg("-display_rotation", "90", "-i", `${folder}/lying.mp4`, "-c", "copy", `${folder}/turned.mp4`);
+	ffmpeg(...made("testsrc2=s=720x1280:r=30:d=2"), ...made("sine=300:d=2"), "-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-c:a", "aac", `${folder}/IMG_0001.MOV`);
+	ffmpeg(...made("sine=660:d=90"), "-c:a", "libmp3lame", `${folder}/song.mp3`);
+	fs.writeFileSync(`${folder}/letter.docx`, "PK no film");
+	fs.writeFileSync(`${folder}/broken.mp4`, Buffer.alloc(20000, 7));
+}
+
+export default async function (_, check) {
+	if (!process.env.CORE_WASM) {
+		await check("the editor starts", () => {
+			throw Error("CORE_WASM is not set: see check/run.mjs");
+		});
+		return;
+	}
+	const data = fs.mkdtempSync(path.join(os.tmpdir(), "newcomer-")).replaceAll("\\", "/");
+	const files = `${data}/Downloads`;
+	fs.mkdirSync(files);
+	makeFiles(files);
+	// A clean computer has no FFmpeg. What is fetched after a yes is the one of this machine.
+	const env = Object.fromEntries(["ffmpeg", "ffprobe", "yt-dlp"].map((name) => [`BLOOD_${name.replace("-", "").toUpperCase()}`, `${data}/tools/${name}`]));
+	const before = Object.fromEntries(Object.keys(env).map((name) => [name, process.env[name]]));
+	Object.assign(process.env, env);
+	const get = {
+		async ffmpeg(folder) {
+			for (const name of ["ffmpeg", "ffprobe"]) fs.writeFileSync(`${folder}/${name}`, `#!/bin/sh\nexec ${name} "$@"\n`, { mode: 0o755 });
+		},
+		async "yt-dlp"() {
+			throw Error("nobody asks for links here");
+		},
+	};
+	const tools = new Tools({ data, get, say() {} });
+	const editor = await start({ data, tools, port: 0, program, modules: { core: process.env.CORE_WASM, editor: path.join(program, "web/editor.wasm") }, packages: path.join(program, "web/node_modules") });
+	const browser = await lastingBrowser("newcomer");
+	const page = await browser.blank();
+	const { tab } = page;
+	await tab.emulateMedia({ colorScheme: "light" });
+	await tab.setViewportSize(LAPTOP);
+
+	/** Presses of a button of the mouse or a key since the last look; typed words count once. */
+	let presses = 0;
+	const counted = () => {
+		const text = `${presses} ${presses === 1 ? "press" : "presses"}`;
+		presses = 0;
+		return text;
+	};
+	const click = async ([x, y]) => {
+		presses++;
+		await page.click(x, y);
+	};
+	const key = async (name) => {
+		presses++;
+		await page.key(name);
+	};
+	const type = async (text) => {
+		presses++;
+		// As fast as a quick hand.
+		await tab.keyboard.type(text, { delay: 30 });
+		await page.wait();
+	};
+	const middle = async (selector) => {
+		const { x, y, width, height } = await tab.locator(selector).first().boundingBox();
+		return [x + width / 2, y + height / 2];
+	};
+	/** Holds files over this point, and lets go of them there unless only `held` is asked for. */
+	const drop = async (names, [x, y], held = null) => {
+		const wire = await tab.context().newCDPSession(tab);
+		const given = { items: [], files: names.map((name) => `${files}/${name}`), dragOperationsMask: 1 };
+		const send = (type) => wire.send("Input.dispatchDragEvent", { type, x, y, data: given });
+		for (const type of ["dragEnter", "dragOver", "dragOver"]) {
+			await send(type);
+			await page.wait(100);
+		}
+		const seen = held && (await held());
+		await send(held ? "dragCancel" : "drop");
+		await wire.detach();
+		return seen;
+	};
+	const inEditor = (clips) => page.until((clips) => window.editor?.seat?.()?.online && editor.report()?.clips === clips, `the editor with ${clips} clips`, 30000, clips);
+	const note = () => tab.evaluate(() => document.querySelector("#note:not([hidden])")?.textContent ?? "");
+	/** The open scene: its frame, and every clip as [name, start, length], the tracks from top to bottom. */
+	const film = () =>
+		tab.evaluate((S) => {
+			const { scenes, settings } = JSON.parse(editor.projectText());
+			const { canvasSize, tracks } = scenes.find(({ id }) => id === editor.where().scene);
+			const { width, height } = canvasSize ?? settings.canvasSize;
+			const clipsOf = ({ elements }) => elements.map(({ name, startTime, duration, params }) => [params.content ?? name, Math.round((startTime / S) * 10) / 10, Math.round((duration / S) * 10) / 10]).sort((a, b) => a[1] - b[1]);
+			return { frame: `${width} x ${height}`, texts: tracks.overlay.flatMap(clipsOf), main: clipsOf(tracks.main), sounds: tracks.audio.flatMap(clipsOf) };
+		}, S);
+	const clip = async (name, n = 0) => {
+		const box = await tab.evaluate(([name, n]) => {
+			const found = [...document.querySelectorAll("#access button")].filter(({ ariaLabel }) => ariaLabel.startsWith(name))[n];
+			return found?.getBoundingClientRect().toJSON();
+		}, [name, n]);
+		if (!box) throw Error(`no clip "${name}"`);
+		return box;
+	};
+	/** The line between the times: a press there puts the playhead at this share of the main track. */
+	const ruler = async (share) => {
+		const names = (await film()).main.length;
+		const [first, last] = [await clip("VID"), await clip("VID", names - 1)];
+		const bar = await tab.locator("#bar").boundingBox();
+		return [first.x + (last.x + last.width - first.x) * share, bar.y + bar.height + 12];
+	};
+	const ground = async () => {
+		const { y, height } = await tab.locator("#bar").boundingBox();
+		return y + height + 200;
+	};
+
+	try {
+		await check("files of no use are named, and the next one is taken all the same", async () => {
+			await tab.goto(`${editor.at}/`);
+			await tab.locator("#none").waitFor();
+			for (const name of ["letter.docx", "broken.mp4"]) {
+				await drop([name], [600, 400]);
+				await page.until((name) => document.querySelector("#line").textContent.includes(name), `a line about ${name}`, 8000, name);
+			}
+			await page.look("home");
+			equal(await tab.locator("#tools").count(), 0, "questions");
+		});
+
+		await check("a video of an iPhone that the browser can't play asks for FFmpeg, and is there after a yes", async () => {
+			await drop(["IMG_0001.MOV"], [600, 400]);
+			await tab.locator("#tools .yes").waitFor({ timeout: 15000 });
+			await page.look("needs");
+			await click(await middle("#tools .yes"));
+			await tab.waitForURL(/shared=/, { timeout: 60000 });
+			await inEditor(1);
+			const { frame, main } = await film();
+			equal(frame, "720 x 1280", "the frame");
+			equal(JSON.stringify(main), '[["IMG_0001.mp4",0,2]]', "the film");
+			return counted();
+		});
+
+		await check("the phone's video is a film that stands, from a drop anywhere on the first page", async () => {
+			await tab.goto(`${editor.at}/`);
+			await tab.locator("li a").first().waitFor();
+			await drop(["VID_20270101_120000.mp4"], [900, 600]);
+			await tab.waitForURL(/shared=/, { timeout: 20000 });
+			await inEditor(1);
+			const { frame, main } = await film();
+			equal(frame, "1080 x 1920", "the frame");
+			equal(JSON.stringify(main), '[["VID_20270101_120000.mp4",0,12]]', "the film");
+			await page.wait(800);
+			await page.look("dropped");
+			return counted();
+		});
+
+		await check("the boring part goes with the scissors and Delete, and the rest closes up", async () => {
+			const scissors = '#bar [data-key="split"]';
+			await click(await ruler(1 / 3));
+			await click(await middle(scissors));
+			await click(await ruler(2 / 3));
+			await click(await middle(scissors));
+			const { x, y, width, height } = await clip("VID", 1);
+			await click([x + width / 2, y + height / 2]);
+			await key("Delete");
+			const { main } = await film();
+			equal(main.length, 2, "parts");
+			const [[, , first], [, second, last]] = main;
+			if (Math.abs(first - PART) > 0.2 || second !== first || Math.abs(last - PART) > 0.2) throw Error(`the parts are ${JSON.stringify(main)}`);
+			await page.look("cut");
+			return counted();
+		});
+
+		await check("undo pressed too often takes all back, and redo brings all again", async () => {
+			const was = JSON.stringify(await film());
+			for (let i = 0; i < 12; i++) await page.key("Control+z");
+			equal((await film()).main.length, 0, "clips");
+			for (let i = 0; i < 12; i++) await page.key("Control+y");
+			equal(JSON.stringify(await film()), was, "the film");
+		});
+
+		await check("what is typed right after a text was added are its words, and cuts nothing", async () => {
+			const { main } = await film();
+			await key("Home");
+			// The second sign of the column is a T.
+			await click(await middle("#tabs button:nth-of-type(2)"));
+			await click(await middle("#bin .sample"));
+			await page.wait(200);
+			await type("Hello my best friends");
+			await key("Escape");
+			const now = await film();
+			equal(now.texts[0]?.[0], "Hello my best friends", `the words (${await note()})`);
+			equal(now.texts.length, 1, "texts");
+			equal(JSON.stringify(now.main), JSON.stringify(main), "the film under it");
+			await page.look("words");
+			return counted();
+		});
+
+		await check("after that Space plays again, and two presses on the text open its words", async () => {
+			await page.key("Space");
+			await page.until(() => editor.report().playhead > 0, "the playhead to go", 10000);
+			await page.key("Space");
+			await key("Home");
+			await page.wait(400);
+			const at = await middle("#handles polygon.box");
+			presses += 2;
+			await tab.mouse.dblclick(...at);
+			await page.wait(300);
+			await type("Look at this");
+			const bar = await ground();
+			await click([700, bar]);
+			equal((await film()).texts[0][0], "Look at this", "the words after a press beside them");
+			return counted();
+		});
+
+		await check("a song shows where it will go, and one brought in at the end of the film lies under all of it", async () => {
+			const at = [500, await ground()];
+			const held = await drop(["song.mp3"], at, async () => {
+				await page.look("held");
+				return page.report();
+			});
+			equal(held.clips, (await page.report()).clips, "clips while it is held");
+			await page.key("End");
+			await drop(["song.mp3"], await middle("#preview"));
+			await page.until(() => /song\.mp3/.test(editor.projectText()), "the song", 15000);
+			await page.wait(300);
+			equal(JSON.stringify((await film()).sounds), '[["song.mp3",0,90]]', "the song");
+		});
+
+		await check("the volume of the song is there without scrolling, and softer with one pull", async () => {
+			const slider = tab.locator('#settings input[type="range"][aria-label="Volume"]').first();
+			const { x, y, width, height } = await slider.boundingBox();
+			const room = await tab.locator("#settings").boundingBox();
+			await page.look("volume");
+			if (y + height > room.y + room.height) throw Error(`it is ${Math.round(y + height - room.y - room.height)} points below the panel`);
+			presses++;
+			await page.drag([x + width * 0.9, y + height / 2], [x + width * 0.5, y + height / 2]);
+			const volume = await tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.audio[0].elements[0].params.volume);
+			if (!(volume < -3)) throw Error(`its volume is ${volume} (${await note()})`);
+			return `${volume} dB, ${counted()}`;
+		});
+
+		await check("a file dropped on the bin while the texts are open is seen there, and not in the film", async () => {
+			const { clips } = await page.report();
+			await drop(["turned.mp4"], [180, 250]);
+			await tab.locator('#bin .tile[aria-label^="turned"]').waitFor({ timeout: 10000 });
+			equal((await page.report()).clips, clips, "clips");
+			await page.look("bin");
+		});
+
+		await check("the export is upright, ends with the picture and not with the song, and the page says where the file is", async () => {
+			// The window for a place can't be pressed here: without it the file goes to the downloads.
+			await tab.evaluate(() => (window.showSaveFilePicker = undefined));
+			await click(await middle('#head [data-key="export"]'));
+			await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			await page.look("export");
+			equal(await tab.locator("#export .looks button").count(), 0, "things to worry about");
+			const download = tab.waitForEvent("download", { timeout: 200000 });
+			await click(await middle("#export .go"));
+			const said = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-of", "json", "-show_entries", "stream=codec_name,width,height:format=duration", await (await download).path()]));
+			const [picture, sound] = said.streams;
+			// Chrome on Linux has no coder for AAC.
+			equal(`${picture.codec_name} ${picture.width} x ${picture.height}, ${/^(aac|opus)$/.test(sound?.codec_name)}`, "h264 1080 x 1920, true", "what is in the file");
+			if (Math.abs(said.format.duration - 2 * PART) > 0.3) throw Error(`it is ${said.format.duration} s long`);
+			await page.until(() => /^Done: .+\.mp4, .+, in your downloads/.test(document.querySelector("#export footer .line").textContent), "where it is", 10000);
+			await page.look("exported");
+			await page.key("Escape");
+			return counted();
+		});
+
+		await check("without saving it is there again", async () => {
+			const was = JSON.stringify(await film());
+			await tab.evaluate(() => editor.seat().settled());
+			await tab.goto(`${editor.at}/`);
+			await tab.locator("li a").first().waitFor();
+			await click(await middle("li a"));
+			await inEditor(4);
+			equal(JSON.stringify(await film()), was, "the film");
+			return counted();
+		});
+
+		await check("in Indonesian and in a low window nothing hangs out", async () => {
+			await tab.evaluate(() => localStorage.setItem("editor.settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("editor.settings")), lang: "id" })));
+			await tab.setViewportSize({ width: 1093, height: 560 });
+			await tab.reload();
+			await inEditor(4);
+			await page.wait(800);
+			await page.look("low");
+			await tab.locator('#head [data-key="export"]').click();
+			await page.until(() => /^Sekitar/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			await page.look("low-export");
+			const { y, height } = await tab.locator("#export .go").boundingBox();
+			equal(y + height <= 560, true, "the button of the export is in the window");
+		});
+		await check("no errors in the tab", () => {
+			// The video that needs FFmpeg is refused once, and what was being read when the page is left is cut off.
+			page.errors = page.errors.filter((error) => !/remake=1|Retrying failed fetch/.test(error));
+			page.noErrors();
+		});
+	} finally {
+		await browser.end();
+		await editor.stop();
+		for (const [name, value] of Object.entries(before)) {
+			if (value === undefined) delete process.env[name];
+			else process.env[name] = value;
+		}
+		fs.rmSync(data, { recursive: true, force: true });
+	}
+}

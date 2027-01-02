@@ -313,7 +313,10 @@ priv fn Editor.one_word_since(s: Editor, before: str) -> Option<(str, str, str)>
 fn Editor.panel_drop(mut s: Editor, feature: str, key: str, x: f32, y: f32) {
     s.note = ""
     s.settings.used_cut(key)
+    s.landing = .None
     let (at, track) = s.spot_at(x, y)
+    // Over the picture an effect is for what is seen there, and not a layer of its own.
+    if s.over_picture(x, y) && feature == "looks" && s.main_at(at).is_some() { track = s.scene().tracks.main.id.clone() }
     let more = "\"place\":\"bin\",\"key\":${std.json.encode(key)},\"track\":${std.json.encode(track)}"
     let about = s.about(at)
     let cuts = s.transitions()

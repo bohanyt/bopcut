@@ -179,7 +179,7 @@ $ffmpeg = ($tools -split ";" | ForEach-Object { "$_\ffmpeg.exe" } | Where-Object
 $env:FFPROBE = ($tools -split ";" | ForEach-Object { "$_\ffprobe.exe" } | Where-Object { Test-Path $_ -ErrorAction SilentlyContinue } | Select-Object -First 1)
 # What somebody has from their phone.
 if (-not $ffmpeg) { "there is no FFmpeg, so there is no film"; exit 1 }
-& $ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=s=1280x720:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$downloads\film.mp4"
+& $ffmpeg -v error -nostdin -y -f lavfi -i testsrc2=s=720x1280:r=30:d=6 -f lavfi -i sine=440:d=6 -c:v libx264 -pix_fmt yuv420p -g 30 -c:a aac -movflags +faststart "$downloads\film.mp4"
 # For the window that an update brings (own-window.js).
 $env:PLACE = $place
 

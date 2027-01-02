@@ -284,8 +284,8 @@ export function showHandles(surface, player) {
 	};
 }
 
-/** The words of the selected text, to write in. */
-export function openWords() {
+/** The words of the selected text, to write in. `then` gets their field, or nothing when there is none. */
+export function openWords(then = () => {}) {
 	send({ kind: "press", part: "title", key: "text" });
 	// The panel of a text that was selected only now comes with one of the next frames.
 	let left = 20;
@@ -294,6 +294,7 @@ export function openWords() {
 		if (!field && left-- > 0) return requestAnimationFrame(look);
 		field?.focus();
 		field?.select();
+		then(field);
 	};
 	requestAnimationFrame(look);
 }

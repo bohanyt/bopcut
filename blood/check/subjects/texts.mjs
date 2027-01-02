@@ -96,7 +96,9 @@ export default async function (page, check) {
 		await page.look("typing");
 		await tab.keyboard.type(" now");
 		await page.key("Escape");
-		equal(`${await words()} / ${await lines.inputValue()}`, "Hello / Hello", "after Escape in the field");
+		equal(`${await words()} / ${await lines.inputValue()}`, "Hello there now / Hello there now", "after Escape in the field");
+		await page.key("Control+z");
+		equal(await words(), "Hello", "after one undo");
 		// All of it is taken away: until something is typed the text has its old words.
 		await lines.click();
 		await tab.keyboard.press("Control+a");
@@ -129,7 +131,9 @@ export default async function (page, check) {
 		await page.wait();
 		equal((await one("x1")).params.content, "Look", "the words while they are typed");
 		await page.key("Escape");
-		equal((await one("x1")).params.content, "Hello", "after Escape");
+		equal((await one("x1")).params.content, "Look", "after Escape");
+		await page.key("Control+z");
+		equal((await one("x1")).params.content, "Hello", "after undo");
 	});
 
 	await check("a size that is pulled is one step", async () => {

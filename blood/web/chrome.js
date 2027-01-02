@@ -11,7 +11,7 @@ import { binDid, binParts, chooseCaptions, chooseFiles } from "./bin.js";
 import { changesCard, changesSign, onChanges } from "./ai-changes.js";
 import { aiSign } from "./ai-sign.js";
 import { binHead, isList } from "./bin-head.js";
-import { chrome, inject, keepSettings, onFrame, send, wake } from "./bridge.js";
+import { chrome, inject, keepSettings, onFrame, report, send, wake } from "./bridge.js";
 import { exportDialog, exported, onExport } from "./export.js";
 import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
@@ -59,6 +59,7 @@ import { halvesOf } from "./halves.js";
 import { pickNose } from "./nose.js";
 import { findAgain, relink } from "./again.js";
 import { missingFiles, showMissing } from "./missing.js";
+import { typeNext } from "./type-next.js";
 import { onUpdate, showUpdate, updateSign } from "./updates.js";
 import { panelDid } from "./wants.js";
 import { say } from "./words.js";
@@ -170,8 +171,15 @@ export function showPageChrome(surface, player, recordKey) {
 		const guest = guestIn(what.key);
 		if (guest) panelDid({ place, feature: guest, ...what, key: what.key.slice(guest.length + 1) });
 		else if (place === "bin" && open.bin === "media") binDid(what);
+		else if (place === "bin" && open.bin === "text" && what.does === "press") addText(what);
 		else panelDid({ place, feature: open[place], ...what });
 	};
+	/** What is typed after a text came in is for that one. */
+	async function addText(what) {
+		const { clips } = report();
+		await panelDid({ place: "bin", feature: "text", ...what });
+		requestAnimationFrame(() => requestAnimationFrame(() => report().clips === clips + 1 && report().selected === 1 && typeNext()));
+	}
 	const binPanel = panelIn(inBin, surface, did("bin"));
 	const settingsPanel = panelIn(inSettings, surface, did("settings"));
 	/** The panels under each other, in a style with cards. */
