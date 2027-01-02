@@ -118,6 +118,8 @@ pub enum Msg {
     OpenSettings(str)
     /// A clip is held at the sign of its effects.
     GrabSign { id: str, x: f32, y: f32 }
+    /// The same at the button for its keyframes.
+    GrabTurn { id: str, x: f32, y: f32 }
     GrabLoud { id: str, x: f32, y: f32 }
     RestLoud(str)
     /// The sheet of a phone: open at a part of a tab, and shut. And the menu of a track, or of the ground without one.
@@ -214,6 +216,8 @@ pub struct Editor {
     draws: bool = true
     /// The held clip was taken at the sign of its effects.
     on_sign: bool = false
+    /// It was taken at the button for its keyframes, and is held still.
+    on_turn: bool = false
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     /// The files of the project that are not where they were, by their ids, see `missing.blood`.
@@ -629,6 +633,7 @@ impl ui.App<Msg> for Editor {
                 if more || s.gathers { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
             }
             .GrabSign { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab(id, .Body, x, y); s.on_sign = s.drag.is_some() }
+            .GrabTurn { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab(id, .Body, x, y); s.on_sign = s.drag.is_some(); s.on_turn = s.on_sign }
             .GrabFine { id, fine, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
             .GrabLoud { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_loud(id, x, y, false) }
             .RestLoud(id) => { s.note = ""; s.rest_loud(id) }
@@ -636,11 +641,16 @@ impl ui.App<Msg> for Editor {
             .Drop => {
                 // Nothing moved: the press was meant for the sign.
                 let sign = if s.on_sign && s.drag is .Some(d) { d.id.clone() } else { "" }
+                let turns = s.on_turn
+                // One of several that was only pressed is chosen alone, as the others stayed for a drag of all.
+                let alone = if s.picked.len() > 1 && s.drag is .Some(d) && !d.open && d.fine.is_none() && d.pull.is_none() { d.id.clone() } else { "" }
                 s.on_sign = false
+                s.on_turn = false
                 s.drop_drag()
-                if !sign.is_empty() { s.show_effects(sign) }
+                if !alone.is_empty() { s.pick(alone, false) }
+                if !sign.is_empty() { if turns { s.turn_lanes([sign]) } else { s.show_effects(sign) } }
             }
-            .CancelDrag => { s.on_sign = false; s.cancel_drag() }
+            .CancelDrag => { s.on_sign = false; s.on_turn = false; s.cancel_drag() }
             .Lasso { x, y, more } => {
                 s.note = ""
                 let adds = more || s.gathers

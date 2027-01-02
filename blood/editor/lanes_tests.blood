@@ -308,3 +308,35 @@ test "the last keyframe of a clip and the first of the next both have a mark" {
     let first = p.rect(marks_of(1).child("lane 0").child("c2 key c2:opacity:0"))
     assert last.w >= 6.0 && first.w >= 6.0 && last.x + last.w == first.x && first.x == SIDE + 120.0
 }
+
+test "the button for the lanes opens them for a plain press that does not move, and else the clip is in the hand" {
+    let p = open_moving()
+    let turn = marks_of(1).child("own").child("turns").child("row").child("turn c2")
+    let r = p.rect(turn)
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    p.press(turn)
+    assert p.picked() == "c2" && p.app.lanes.open.contains("c2")
+    p.press(turn)
+    assert !p.app.lanes.open.contains("c2")
+    // A drag that begins there moves the clip, also to where its button is not drawn, and opens nothing.
+    let was = p.spot(2)
+    p.at(ui.engine.EV_DOWN, x, y)
+    p.at(ui.engine.EV_MOVE, x + 40.0, y)
+    p.at(ui.engine.EV_MOVE, x + 2000.0, y)
+    p.at(ui.engine.EV_MOVE, x + 2000.0, y)
+    p.at(ui.engine.EV_MOVE, x + 400.0, y)
+    assert p.app.drag is .Some(d) && d.open
+    p.at(ui.engine.EV_UP, x + 400.0, y)
+    assert p.app.drag.is_none()
+    assert p.spot(2) != was
+    assert !p.app.lanes.open.contains("c2")
+    p.letter('z', CTRL)
+    assert p.spot(2) == was
+    // With Ctrl it is one more, and the other button of the mouse has the menu of the clip.
+    p.press(clip(1, 3))
+    p.send(ui.engine.EV_DOWN, 1, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    p.send(ui.engine.EV_UP, 1, (x * 16.0).to_i32(), (y * 16.0).to_i32())
+    assert p.picked() == "c2 c3" && !p.app.lanes.open.contains("c2")
+    p.right_at(x, y)
+    assert p.app.menu.is_some()
+}

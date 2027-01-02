@@ -656,6 +656,7 @@ fn draw_lane_names(s: Editor, r: Row, t: project.Track, mut v: ui.View<Msg>) {
 
 /// Whether a clip in view has keyframes at all.
 priv fn Editor.shows_marks(s: Editor, w: f32) -> bool {
+    if s.on_turn { return true }
     let end = s.scroll + s.ticks(w)
     let found = false
     for_rows_in_view(s) { k, shown =>
@@ -700,7 +701,7 @@ priv fn draw_row_marks(s: Editor, k: u64, w: f32, mut v: ui.View<Msg>) {
         if !c.animations.is_empty() { shown.push(r.order[i]) }
     }
     v.stack("own", ui.Box { h: px(r.base) }) { mut v =>
-        if shown.is_empty() { return }
+        if shown.is_empty() && !s.on_turn { return }
         v.row("marks", ui.Box { h: px(r.base), align: .Center }) { mut v =>
             let all: Vec<Placed> = []
             for i in shown {
@@ -710,7 +711,7 @@ priv fn draw_row_marks(s: Editor, k: u64, w: f32, mut v: ui.View<Msg>) {
             draw_stacks(s, t, all, OWN_MARK_H, mut v)
         }
         // Fingers find it in the menu of the clip.
-        if !s.fingers { draw_turns(s, t, r, shown, w, mut v) }
+        if !s.fingers { draw_turns(s, k, t, shown, w, mut v) }
     }
     if r.height <= r.base { return }
     let (first, last) = s.lanes_in_view(r)
@@ -796,9 +797,32 @@ priv fn mark_input(s: Editor, c: project.Clip, lane: str, one: Stack, move e: ui
     }
 }
 
+/// On a short clip the button for its lanes lies where a hand takes the clip. So only a plain press that does not move
+/// opens them, and all else is as on the clip.
+priv fn turn_input(s: Editor, c: project.Clip, move e: ui.InputEvent) -> ui.Reply<Msg> {
+    let held = if s.drag is .Some(d) { d.id == c.id } else { false }
+    let (x, y) = (e.rect.x + e.x, e.rect.y + e.y - s.tracks_y())
+    match e.kind {
+        .Down { button, .. } if button == ui.Button.Left => {
+            if s.fine_at(e.x, e.rect.w, false, false, e.mods) is .Some(fine) { return .Send(.GrabFine { id: c.id.clone(), fine, x, y }) }
+            if e.mods.cmd || e.mods.shift { return .Send(.Grab { id: c.id.clone(), grip: .Body, x, y, more: true }) }
+            .Send(.GrabTurn { id: c.id.clone(), x, y })
+        }
+        .Down { button, .. } if button == ui.Button.Right => .Send(.OpenMenu { id: c.id.clone(), x, y: e.rect.y + e.y })
+        .Move if held => .Send(.DragTo { x, y, free: e.mods.shift && !e.mods.opt })
+        .Up { .. } if held => .Send(.Drop)
+        .Cancel if held => .Send(.CancelDrag)
+        .Wheel { dx, dy, .. } => wheel(dx, dy)
+        _ => .Pass
+    }
+}
+
 /// A small button at the right of each clip with keyframes: it opens their lanes.
-priv fn draw_turns(s: Editor, t: project.Track, r: Row, shown: Vec<u64>, w: f32, mut v: ui.View<Msg>) {
+priv fn draw_turns(s: Editor, k: u64, t: project.Track, shown: Vec<u64>, w: f32, mut v: ui.View<Msg>) {
     let th = s.theme
+    let r = s.rows[k]
+    // The clip that is held at its button: the toolkit sends the moves there, so it has to stay (see `draw_grip`).
+    let grip = if s.on_turn && s.drag is .Some(d) && d.row == k { d.id.clone() } else { "" }
     v.col("turns", ui.Box { h: px(r.base) }) { mut v =>
         v.spacer("y", .Fill, px(th.row_gap / 2.0 + 2.0))
         v.row("row", ui.Box { h: px(TURN_W) }) { mut v =>
@@ -808,6 +832,7 @@ priv fn draw_turns(s: Editor, t: project.Track, r: Row, shown: Vec<u64>, w: f32,
                 let to = s.x_of(c.end().ticks)
                 let at = to - GRIP_PT - TURN_W - 2.0
                 if to > w || at < x || to - std.num.max(s.x_of(c.start.ticks), 0.0) < TURN_ROOM || animation.lanes_in(c).is_empty() { continue }
+                if c.id == grip { grip = "" }
                 let open = s.lanes.open.contains(c.id)
                 let ground = if open { rgb(th.menu_hover) } else { ui.Color.from_rgb(0x000000, 0.45) }
                 v.spacer("to ${c.id}", px(at - x), .Fill)
@@ -817,6 +842,12 @@ priv fn draw_turns(s: Editor, t: project.Track, r: Row, shown: Vec<u64>, w: f32,
                     tell(mut v, s.t(if open { "Hide keyframes" } else { "Show keyframes" }), TURN_W)
                     v.canvas_static("sign", ui.Size { w: TURN_W, h: TURN_W }) { mut g => diamond(mut g, TURN_W / 2.0, TURN_W / 2.0, 3.8, rgb(0xffffff)) }
                 }
+                v.on_input({ move e => turn_input(s, c, move e) })
+            }
+            if !grip.is_empty() && s.scene().clip(grip) is .Some(c) {
+                v.stack("turn $grip", ui.Box { w: px(0.0), h: px(0.0) }) { mut v => v.on_click(.TurnLanes(c.id.clone())) }
+                v.decorative()
+                v.on_input({ move e => turn_input(s, c, move e) })
             }
         }
     }
