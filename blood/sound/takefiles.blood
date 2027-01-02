@@ -143,8 +143,23 @@ priv fn script_lines(text: str) -> Vec<Line> {
 /// Where a take plays, in seconds: on the timeline, how long, from where in the file.
 priv struct Heard { at: f64, length: f64, from: f64 }
 
-/// A take among the project's files. `lines` are places in the script, `codes` how its name writes them.
-priv struct Saved { media: str, name: str, length: f64, codes: str, lines: Vec<u64>, heard: Vec<Heard> }
+/// A take among the project's files. `lines` are places in the script, `codes` how its name writes them, `kind` what the
+/// name of its file ends with.
+priv struct Saved { media: str, name: str, length: f64, codes: str, lines: Vec<u64>, heard: Vec<Heard>, kind: str = "wav" }
+
+/// The lines of the script whose clips play their part of this file now, by the names of the takes.
+priv fn lines_from(s: project.Scene, media: str, script: Vec<Line>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for place in s.clips_where({ c => (c.media() ?? "") == media && c.params.get_view(TAKES).is_some() }) {
+        let c = s.clip_at(place) ?? continue
+        let i = playing(c) ?? continue
+        let (_, more) = numbered(takes_of(c)[i].name) ?? continue
+        let code = rest_after(more, " · ") ?? continue
+        if script.find_index({ l => l.code == code }) is .Some(k) { if !out.contains(k) { out.push(k) } }
+    }
+    out.sort()
+    out
+}
 
 priv fn saved_takes(ask: std.json.DocNode, s: project.Scene, script: Vec<Line>) -> Vec<Saved> {
     let out: Vec<Saved> = []
@@ -154,15 +169,23 @@ priv fn saved_takes(ask: std.json.DocNode, s: project.Scene, script: Vec<Line>) 
     while items.next(list) is .Some(item) {
         let written = word_in(item, "name")
         let name = if written.ends_with(".wav") { written[0..written.len() - 4].clone() } else { written.clone() }
-        let parts = numbered(name) ?? continue
+        let says = lines_from(s, word_in(item, "id"), script)
+        // A voice that was brought in has a name of its own: the lines that play it say what is in it.
+        if numbered(name).is_none() && says.is_empty() { continue }
+        let parts = numbered(name) ?? ("", " · ${script[says[0]].code}–${script[says[says.len() - 1]].code}")
         let read = feature.number(item, "length") catch { _wrong => .None }
-        let one = Saved { media: word_in(item, "id"), name, length: read ?? 0.0, codes: "", lines: [], heard: [] }
+        let one = Saved { media: word_in(item, "id"), name: name.clone(), length: read ?? 0.0, codes: "", lines: [], heard: [] }
         if rest_after(parts.1, " · ") is .Some(codes) {
             let ends = std.text.split(codes, "–")
-            one.codes = std.text.join(ends, "-")
+            one.codes = if ends.len() == 2 && ends[0] == ends[1] { ends[0].clone() } else { std.text.join(ends, "-") }
             let from = script.find_index({ l => l.code == ends[0] })
             let to = script.find_index({ l => l.code == ends[ends.len() - 1] })
             if from is .Some(a) { if to is .Some(b) { for i in a..b + 1 { one.lines.push(i) } } }
+        }
+        if numbered(name).is_none() {
+            one.lines = says
+            let ends = std.text.split(written, ".")
+            if ends.len() > 1 { one.kind = ends[ends.len() - 1].clone() }
         }
         for at in s.clips_where({ c => (c.media() ?? "") == one.media }) {
             let c = s.clip_at(at) ?? continue
@@ -202,10 +225,10 @@ priv fn take_files(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let rows: Vec<str> = []
     for i in sorted {
         let base = if all[i].codes.is_empty() { all[i].name.clone() } else { all[i].codes.clone() }
-        let file = "${base}.wav"
+        let file = "${base}.${all[i].kind}"
         let n: u64 = 2
         while names.contains(file) {
-            file = "${base}-${n}.wav"
+            file = "${base}-${n}.${all[i].kind}"
             n += 1
         }
         names.push(file.clone())

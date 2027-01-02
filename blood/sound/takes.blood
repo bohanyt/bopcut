@@ -60,16 +60,26 @@ priv fn takes_json(all: Vec<Take>) -> str {
 }
 
 /// The take that a clip plays, as its place in the list.
-priv fn playing(c: project.Clip) -> Option<u64> {
+priv fn playing(c: project.Clip) -> Option<u64> { playing_of(takes_of(c), c) }
+
+/// Of several parts of one file it is the one that begins where the clip does, or else the last one that has this moment.
+priv fn playing_of(all: Vec<Take>, c: project.Clip) -> Option<u64> {
     let media = source_of(c)
-    takes_of(c).find_index({ t => t.media == media })
+    let out = all.find_index({ t => t.media == media })?
+    let is_exact = false
+    for i in out + 1..all.len() {
+        if all[i].media != media { continue }
+        let (now, next) = (part_of(all[out]), part_of(all[i]))
+        if now.from == c.trim_start { is_exact = true }
+        if next.from == c.trim_start || (!is_exact && next.from <= c.trim_start && c.trim_start < next.from.add(next.long)) { out = i }
+    }
+    .Some(out)
 }
 
 /// Whether the clip still plays all of its take, at its own speed.
 priv fn is_whole(c: project.Clip) -> bool {
     let all = takes_of(c)
-    let media = source_of(c)
-    let i = all.find_index({ t => t.media == media }) ?? return false
+    let i = playing_of(all, c) ?? return false
     let part = part_of(all[i])
     c.trim_start == part.from && c.trim_end == part.file.sub(part.from).sub(part.long) && c.retime.is_none() && !timeline.is_backwards(c) && c.duration == part.long
 }

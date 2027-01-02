@@ -193,6 +193,73 @@ test "a locked line keeps its voice and one of another speed is played as it was
     assert said_now(c.project) == "v1@0 0-2, new@4 2-6, new@9 6-8, new@12 8-10"
 }
 
+/// A voice that came as a file and says both lines in 5 s, at this speed.
+priv fn with_file(rate: f64) -> project.Client {
+    let c = talked([], [picture_from("p1", 0.0, 2.0), picture_from("p2", 2.0, 3.0)], [])
+    let one = clip_from("old1", .Sound("old"), 0.0, 5.0)
+    one.name = "other.mp3"
+    if rate != 1.0 {
+        one.retime = .Some(project.Retime { rate })
+        one.trim_end = at(60.0 - 5.0 * rate)
+    }
+    c.project.scenes[0].tracks.audio[0].clips.push(move one)
+    c
+}
+
+priv fn say_both(mut c: project.Client, words: str) -> str {
+    let end = "}"
+    say_it(mut c, "new", 20.0, "A01. Cats sleep all day.\\nA02. Why do they do that?", "\"lines\":[[\"A01\",1,4],[\"A02\",5,7]],\"words\":{$words$end")
+}
+
+test "no line is said by two voices: one that came as a file is replaced, or stays, or is named" {
+    let words = words_json("old", 0.0, "cats sleep all day | why do they do that")
+    // It was made faster.
+    let c = with_file(1.25)
+    let told = say_both(mut c, words)
+    assert told.contains("\"speed\":[\"A01\",\"A02\"]") && !told.contains("\"added\"")
+    assert said_now(c.project) == "new@1 0-3, new@5 3-5"
+    // It is locked: its lines keep it.
+    c = with_file(1.0)
+    c.project.scenes[0].tracks.audio[0].locked = true
+    let before = project.save(c.project)
+    assert say_both(mut c, words).starts_with("Locked, or in a clip that can't be cut, so they keep their former voice: A01, A02.")
+    assert project.save(c.project) == before
+    // Nobody hears it, so the new lines are the only ones.
+    c = with_file(1.0)
+    c.project.scenes[0].tracks.audio[0].muted = true
+    told = say_both(mut c, words)
+    assert told.contains("\"added\":[\"A01\",\"A02\"]") && !told.contains("\"beside\"")
+    // Nobody knows its words.
+    c = with_file(1.0)
+    assert say_both(mut c, "").contains("\"added\":[\"A01\",\"A02\"],\"beside\":[\"other.mp3\"]")
+    // A video says them, and one says something else.
+    for says in ["cats sleep all day", "nothing of that at all"] {
+        c = talked([], [video_from("p1", 0.0, 5.0, 5.0)], [])
+        let media = c.project.scenes[0].tracks.main.clips[0].media() ?? ""
+        assert say_both(mut c, words_json(media, 0.0, says)).contains("\"beside\"") == says.starts_with("cats")
+    }
+}
+
+test "of two parts of one file the clip knows which one it plays, and every take comes back" {
+    let c = four_lines()
+    for part in ["4,10", "4.5,8"] { assert say_it(mut c, "new", 20.0, script_of(4), "\"lines\":[[\"A02\",$part]]").starts_with("ok ") }
+    for (take, says) in [("1", "v2@0 2-5"), ("2", "new@4 2-8"), ("3", "new@4.5 2-5.5"), ("2", "new@4 2-8"), ("1", "v2@0 2-5")] {
+        assert send(mut c, "choose_take", "{\"clip\":\"l2\",\"take\":$take,\"person\":true}").starts_with("ok ")
+        assert said_now(c.project).contains(says)
+    }
+}
+
+test "a voice that was brought in is saved for the lines it says now" {
+    let c = four_lines()
+    assert say_it(mut c, "new", 20.0, script_of(5), r#""lines":[["A02",4,7],["A04",8,10]]"#).starts_with("ok ")
+    let end = "}"
+    let files: Vec<str> = ["{\"id\":\"v$n\",\"name\":\"Voice $n · A0$n.wav\",\"length\":2$end" for n in 1..5]
+    let said = send(mut c, "take_files", "{\"script\":\"${script_of(5)}\",\"media\":[${std.text.join(files, ",")},{\"id\":\"new\",\"name\":\"other.mp3\",\"length\":20}]}")
+    let parts = std.text.split(said, "\"file\":\"")
+    let names: Vec<str> = [std.text.split(parts[i], "\"")[0].clone() for i in 1..parts.len()]
+    assert std.text.join(names, " ") == "A01.wav A02-A04.mp3 A03.wav" && said.contains("\"lines\":[\"A02\",\"A04\"]") && said.contains("\"missing\":[\"A05\"]")
+}
+
 /// A random film with a script of its lines. Another voice of the same lengths changes nothing over them; one of any
 /// lengths and then every former take bring the film back.
 priv fn wrong_script(film: u64) -> str {
