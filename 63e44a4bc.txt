@@ -47,3 +47,30 @@ green subject lines 50s
 green subject start 12s
 green sound, as nodes 12s
 green sound 43s
+green sources text 3s
+red sources pictures 8s
+    ! ok     broken.png is left out and says why: {"none":true,"notes":["This picture cannot be shown: Failed to retrieve track metadata.."]}
+    ! FAILS  a sign the font does not have is left out and told: {"draws":true,"notes":[],"width":200,"height":200,"size":[200,200],"ink":[0,0.06,1,0.94],"colors":1,"painted":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAYAAACtWK6eAAAH80lEQVR4AezdS3LbOhBGYTGLyiCrSlYSL+Vu4U48yKYUsFJSyZYsEzDe+FRk9ALR3efXqUxSzLeTBwIIfEiAIB+i8QUCpxNB/AoQeEKAIE/g+AoBgvgNIPCEQEFBnlT1FQKDECDIIEFpsw0BgrThruogBAgySFDabEOAIG24qzoIgT
+    ! 1 failed
+    ---- log
+    | ok     still.jpg: red on the left, blue on the right: {"width":64,"height":32,"version":1,"colors":[[254,0,0,255],[0,0,254,255]],"notes":[]}
+    | ok     a photo that says it lies on its side stands upright: red above, blue below: {"width":32,"height":64,"version":1,"colors":[[254,0,0,255],[0,0,254,255]],"notes":[]}
+    | ok     a picture of 6,000 pixels is kept at 4,096: 4096x68
+    | ok     a sticker that is a drawing gets pixels: {"width":512,"height":512,"version":1,"colors":[[0,255,0,255],[255,0,255,255]],"notes":[]}
+    | ok     broken.png is left out and says why: {"none":true,"notes":["This picture cannot be shown: Failed to retrieve track metadata.."]}
+    | ok     missing.png is left out and says why: {"none":true,"notes":["This picture cannot be shown: the server answers 404."]}
+    | ok     moving.gif: the frame of each moment: at , 0, 0.05, 0.1, 0.35, 0.79, 0.8, 1.25, -0.05 s: 0 0 0 1 3 7 0 4 7
+    | ok     moving.webp: the frame of each moment: at , 0, 0.05, 0.1, 0.35, 0.79, 0.8, 1.25, -0.05 s: 0 0 0 1 3 7 0 4 7
+    | ok     rectangle: 304x204, 304x204 in the frame, area 60000
+    | ok     rectangle-round: 304x204, 304x204 in the frame, area 51331
+    | ok     rectangle-line-middle: 384x284, 384x284 in the frame, area 70400
+    | ok     rectangle-line-inside: 304x204, 304x204 in the frame, area 60000
+    | ok     rectangle-line-outside: 464x364, 464x364 in the frame, area 81600
+    | ok     the emoji "flags:id" fills its box, in colour, and is painted once: {"draws":true,"notes":[],"width":200,"height":200,"size":[200,200],"ink":[0.005,0.13,0.99,0.86],"colors":16,"painted":1}
+    | ok     an emoji four times as large is painted with as many pixels: 801 pixels
+    | ok     in a wide box an emoji keeps its shape: [0.31666666666666665,0.01,0.6833333333333333,0.99]
+    | ok     a plain shape needs no file: {"draws":true,"notes":[],"width":200,"height":200,"size":[200,200],"ink":[0,0,1,1],"colors":1,"painted":1}
+    | FAILS  a sign the font does not have is left out and told: {"draws":true,"notes":[],"width":200,"height":200,"size":[200,200],"ink":[0,0.06,1,0.94],"colors":1,"painted":1,"png":"iVBORw0KGgoAAAANSUhEUgAAAMgAAADICAYAAACtWK6eAAAH80lEQVR4AezdS3LbOhBGYTGLyiCrSlYSL+Vu4U48yKYUsFJSyZYsEzDe+FRk9ALR3efXqUxSzLeTBwIIfEiAIB+i8QUCpxNB/AoQeEKAIE/g+AoBgvgNIPCEQEFBnlT1FQKDECDIIEFpsw0BgrThruogBAgySFDabEOAIG24qzoIgT
+    | ok     a sticker whose picture nobody has is no emoji, and is told: [{"none":true,"draws":false,"notes":["The font of this computer has no picture of , so its place stays empty. Use another one, or a picture among the files."]},{"none":true,"notes":["This picture cannot be shown: the server answers 404."]}]
+    | ok     a kind that is not painted yet is left out and named once: Graphics of the kind "made-up" are not drawn yet.
+    | 1 failed
