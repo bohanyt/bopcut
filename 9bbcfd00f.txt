@@ -79,5 +79,48 @@ green subject stored 15s
 green subject text 6s
 green subject styles 39s
 green subject times 38s
+red subject film 315s
+    ! FAIL  twice on a text in the picture, and it is written over while one looks  (boxes while it is typed: 1, expected 0)  at film.mjs:295
+    ---- log
+    | (node:16966) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://slot2/blood/web/fonts/list.js is not specified and it doesn't parse as CommonJS.
+    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | To eliminate this warning, add "type": "module" to slot2/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | film
+    |   ok    the preview draws the film of the server's project
+    |   ok    a project gets its small picture when the page rests, once, and it is no change of the project  (3010 ms after the last touch)
+    |   ok    without a graphics card the preview says so, and the export says why it is off  (No graphics card for this browser: texts and effects don't show, and export is off. Turn on graphics acceleration in the browser's settings, then restart it. / This browser has no WebGPU: texts and effects don't
+    |   ok    the pictures of its timeline are at hand for a video that is late  (1.5 s and 5.5 s)
+    |   ok    a text stands in it, and goes with its clip
+    |   ok    a text goes along when the clip it goes with is pulled in the picture  (200,-200 thousandths of the picture)
+    |   FAIL  twice on a text in the picture, and it is written over while one looks  (boxes while it is typed: 1, expected 0)  at film.mjs:295
+    |   ok    clips are taken, moved, sized and turned in the picture  (sized to 1.50, turned by 18.3°)
+    |   ok    it plays with the sound as its clock, and stops  (1.1 s in 1399 ms, -45.1 LUFS)
+    |   ok    L plays twice as fast at the second press, J goes back, and K stops  (2.01 and -0.92 of its speed)
+    |   ok    it ends at the end of the film
+    |   ok    the preview goes on after the graphics card went away
+    |   ok    the whole editor and its export window in the style that is used most  (12 pictures)
+    |   ok    the film is exported as a video, and can be stopped  (h264 and opus, 6.4 s for 6 s; the plan: )
+    |   ok    the sound alone is exported as loud as asked for, and the film as a GIF  (480 pixels wide, 3 pictures)
+    |   ok    a film is written without its sound, and what was chosen is there again after a reload
+    |   ok    the timeline goes to another editor as a file, and what stays behind is told  (Colors premiere.xml, 3733 letters)
+    |   ok    a cover takes its picture out of the video
+    |   ok    the preview is drawn with fewer pixels, and a frame is saved as a file  (Colors 00-03-00.png, 1920 by 1080)
+    |   ok    the tiles of the effects show what they do  (Noir after 410 ms, 5 of 41 tiles 4 s later)
+    |   ok    a green screen finds its color, and the tones of the frame stand behind the curves  (#00ff01)
+    |   ok    a shape drawn on the picture cuts the film out, its curves too
+    |   ok    a text follows a thing in the video  (38.0 pixels of the video in 1.97 s, with 40 keyframes)
+    |   ok    a face stays in the middle after one click on its nose, and one undo takes it back  (behind something, and elsewhere after it: at most 3.7 of 1080 pixels off the middle, with 6 keyframes. "The face isn't seen in 41% of this clip. The picture stands still there. Where another shot begins, spl
+    |   ok    a box around a thing in the video fills the half below with it, and the rest is above  (10 colors in the half below)
+    |   ok    a double press opens a file: In, Out and its words say which part goes on the timeline
+    |   ok    cutting out stands among the effects of a video, people too where the person has a program for that
+    |   ok    another project takes the place of this one
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x133c0bf70200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x133c0701a800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
