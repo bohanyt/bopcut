@@ -30,6 +30,7 @@ priv fn with_captions(ask: std.json.DocNode, p: project.Project, reply: feature.
     let chosen = animation.picked(ask, s) catch { _wrong => return reply.clone() }
     if chosen.len() > 1 { return reply.clone() }
     let named = feature.texts(ask, "among") catch { _wrong => return reply.clone() }
+    let is_named = named.is_some()
     let among: Set<str> = Set.new()
     for id in named ?? [] { let _ = among.insert(id.clone()) }
     let about = ""
@@ -59,7 +60,7 @@ priv fn with_captions(ask: std.json.DocNode, p: project.Project, reply: feature.
     let (was_x, was_y) = (stand_of(c.params, X), stand_of(c.params, Y))
     let more: Vec<project.Edit> = []
     for one in track.clips {
-        if one.id == about || one.locked || one.hidden || !goes_as_one(one) || (named.is_some() && !among.contains(one.id)) { continue }
+        if one.id == about || one.locked || one.hidden || !goes_as_one(one) || (is_named && !among.contains(one.id)) { continue }
         for key in STANDS {
             let old = stand_of(one.params, key)
             // A caption of two lines stands higher than one of a single line, so that their lower edges meet. They still
