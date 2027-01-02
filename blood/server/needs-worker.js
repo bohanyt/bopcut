@@ -5,6 +5,7 @@ import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
+import { ONLY_MEDIA } from "./only-media.js";
 
 const { got, text, message, files, core, ffmpeg } = workerData;
 let measuring = null;
@@ -50,7 +51,7 @@ async function motions(id, start, seconds) {
 	const folder = await mkdtemp(join(tmpdir(), "held-"));
 	try {
 		const filter = "vidstabdetect=shakiness=10:accuracy=15:result=motions.txt";
-		const measure = (form) => ran(folder, ["-ss", String(start), "-t", String(seconds), "-i", path, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", `${filter}${form}`, "-f", "null", "-"]);
+		const measure = (form) => ran(folder, ["-ss", String(start), "-t", String(seconds), ...ONLY_MEDIA, "-i", path, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", `${filter}${form}`, "-f", "null", "-"]);
 		// An older vid.stab writes text and doesn't know the word for it.
 		const said = await measure(":fileformat=ascii").catch((error) => (/fileformat|Option not found/.test(error.message) ? measure("") : Promise.reject(error)));
 		const stream = /Stream #0:\d+.*Video:.*/.exec(said)?.[0] ?? "";

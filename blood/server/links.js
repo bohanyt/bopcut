@@ -16,6 +16,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as pause } from "node:timers/promises";
 import { chatOf } from "./chat.js";
 import { readList, takePieces, wantedOf, windowOf } from "./live.js";
+import { ONLY_MEDIA, OWN_LIST } from "./only-media.js";
 import { fetchPublic, Gate, linkOf } from "./public.js";
 import { Refusal } from "./refusal.js";
 
@@ -328,7 +329,7 @@ export class Links {
 		const made = await this.fetch({ ...plan, audio: true, small: true, near: true, isNow: true }, { signal, told });
 		try {
 			const path = `${made.path}.wav`;
-			await this.#program([this.ffmpeg], ["-v", "error", "-nostdin", "-y", "-i", made.path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", path], { signal, missing: "The sound can't be read: FFmpeg is not installed." });
+			await this.#program([this.ffmpeg], ["-v", "error", "-nostdin", "-y", ...ONLY_MEDIA, "-i", made.path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", path], { signal, missing: "The sound can't be read: FFmpeg is not installed." });
 			return { sound: await readFile(path), start: made.start, end: made.end };
 		} finally {
 			await made.drop();
@@ -362,17 +363,16 @@ export class Links {
 		};
 		const { list: file, skip } = await takePieces(list, wanted, `${folder}/pieces`, get, (part) => told({ part: part * 0.9, bytes }));
 		const path = `${folder}/file.${plan.audio ? "m4a" : "mp4"}`;
-		const local = ["-protocol_whitelist", "file,crypto,data", "-allowed_extensions", "ALL"];
 		const missing = "The server can't cut a stream: FFmpeg is not installed.";
 		// The sound of a piece may begin a little before its picture, and FFmpeg counts from whichever is first.
 		// By the pictures themselves: of a list of pieces FFmpeg 9.1 says that they begin with the sound.
-		const { out } = await this.#program([this.ffprobe], ["-v", "error", ...local, "-of", "json", "-select_streams", "v:0", "-read_intervals", "%+1", "-show_entries", "packet=pts_time:format=start_time", file], { signal, missing });
+		const { out } = await this.#program([this.ffprobe], ["-v", "error", ...OWN_LIST, "-of", "json", "-select_streams", "v:0", "-read_intervals", "%+1", "-show_entries", "packet=pts_time:format=start_time", file], { signal, missing });
 		const starts = JSON.parse(out);
 		const pictures = (starts.packets ?? []).map((one) => Number(one.pts_time)).filter(Number.isFinite);
 		const later = Math.max(0, Math.min(...pictures) - Number(starts.format?.start_time));
 		// A little before the picture that is meant, so that it is in for sure.
 		const cut = Math.max(0, skip + (Number.isFinite(later) ? later : 0) - 0.004);
-		const args = ["-v", "error", "-nostdin", "-y", ...local, "-i", file, "-ss", cut.toFixed(3), "-t", wanted.long.toFixed(3)];
+		const args = ["-v", "error", "-nostdin", "-y", ...OWN_LIST, "-i", file, "-ss", cut.toFixed(3), "-t", wanted.long.toFixed(3)];
 		if (plan.audio) args.push("-vn");
 		else args.push("-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p");
 		args.push("-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", path);

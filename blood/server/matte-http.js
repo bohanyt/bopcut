@@ -25,6 +25,7 @@ import { ffprobe } from "./files.js";
 import { foreign } from "./http.js";
 import { stop } from "./links.js";
 import { messageOf, refuse, say } from "./media-http.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 
 /** The most seconds at once, with two to spare for the edges, and how long the program may take. */
@@ -50,9 +51,9 @@ export function inputFor(path, to, { kind, from, until, rate }) {
 	const less = "min(1,1920/max(iw*sar,ih))";
 	const upright = `scale='trunc(iw*sar*${less}/2)*2':'trunc(ih*${less}/2)*2',setsar=1`;
 	const written = ["-an", "-sn", "-dn", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", to];
-	if (kind === "image") return ["-v", "error", "-nostdin", "-y", "-loop", "1", "-framerate", "25", "-t", "1", "-i", path, "-map", "0:v:0", "-vf", upright, ...written];
+	if (kind === "image") return ["-v", "error", "-nostdin", "-y", "-loop", "1", "-framerate", "25", "-t", "1", ...ONLY_MEDIA, "-i", path, "-map", "0:v:0", "-vf", upright, ...written];
 	// `from` is a second of the file's own clock, which may begin at another one than 0.
-	return ["-v", "error", "-nostdin", "-y", "-seek_timestamp", "1", "-ss", from.toFixed(6), "-t", (until - from).toFixed(6), "-i", path, "-map", "0:v:0", "-vf", `${upright},fps=${rate}:start_time=0`, ...written];
+	return ["-v", "error", "-nostdin", "-y", "-seek_timestamp", "1", "-ss", from.toFixed(6), "-t", (until - from).toFixed(6), ...ONLY_MEDIA, "-i", path, "-map", "0:v:0", "-vf", `${upright},fps=${rate}:start_time=0`, ...written];
 }
 
 export function run([command, ...words], { signal, missing, patience = PATIENCE }) {
