@@ -255,13 +255,13 @@ priv fn draw_compound_name(s: Editor, c: project.Clip, name: str, room: f32, w: 
 
 /// What a clip is called for a screen reader: its name, when it plays, and what is not as usual.
 priv fn Editor.clip_told(s: Editor, t: project.Track, c: project.Clip, plays: str) -> str {
-    let hidden = if c.hidden || t.hidden { ", hidden" } else { "" }
-    let locked = if c.locked || t.locked { ", locked" } else { "" }
-    let lost = if s.lacks(c) { ", missing" } else { "" }
+    let hidden = if c.hidden || t.hidden { ", ${s.t("hidden")}" } else { "" }
+    let locked = if c.locked || t.locked { ", ${s.t("locked")}" } else { "" }
+    let lost = if s.lacks(c) { ", ${s.t("missing")}" } else { "" }
     let audio = if plays.is_empty() { "" } else { ", ${s.fill("Audio {1}", plays)}" }
     let effects = if c.effects.is_empty() { "" } else { ", ${s.t("with effects")}" }
-    let waits = if timeline.waits_of(c).is_empty() { "" } else { ", its point is lost" }
-    "${s.clip_name(c)}, ${clock_text(c.start.ticks)} to ${clock_text(c.end().ticks)}$hidden$locked$lost$audio$effects$waits"
+    let waits = if timeline.waits_of(c).is_empty() { "" } else { ", ${s.t("its point is lost")}" }
+    "${s.clip_name(c)}, ${s.fill_two("{1} to {2}", clock_text(c.start.ticks), clock_text(c.end().ticks))}$hidden$locked$lost$audio$effects$waits"
 }
 
 /// A short white bar at each end that can be held, only for the eye: the end itself takes the press.

@@ -306,7 +306,7 @@ fn Editor.go_with(mut s: Editor, to: str) {
     s.panel_did(Did { place: "settings", feature: "place", does: "typed", key: "goesWith", text: to.clone(), held: false })
 }
 
-priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: s.key_of("paste"), on: s.copied.is_some() || !s.lanes.taken.is_empty(), does: .Paste } }
+priv fn Editor.paste_item(s: Editor) -> Item { Item { key: "paste", label: "Paste", side: s.key_of("paste"), on: s.copied.is_some() || s.elsewhere || !s.lanes.taken.is_empty(), does: .Paste } }
 
 priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
     let c = s.scene().clip(id) ?? return []
@@ -481,7 +481,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Cut => { if clip.is_empty() && !s.lanes.marks.is_empty() { s.cut_marks() } else { s.cut() } }
         // What was copied elsewhere before is not what is pasted next.
         .Copy => { if clip.is_empty() && !s.lanes.marks.is_empty() { s.copy_marks() } else if s.take_along() { s.ask_page("copied") } }
-        .Paste => { if s.lanes.taken.is_empty() { s.paste() } else { s.paste_marks() } }
+        .Paste => { if s.elsewhere { s.ask_page("bring") } else if s.lanes.taken.is_empty() { s.paste() } else { s.paste_marks() } }
         .PasteSettings => { if s.lanes.taken.is_empty() { s.ask_settings() } else { s.paste_ease() } }
         .Duplicate => s.duplicate()
         .Group => s.group()

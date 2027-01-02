@@ -554,6 +554,9 @@ export function report() {
 /** Where the person is, as the news `Back` has it: the open scene, the playhead, the selected clips. */
 export const where = () => JSON.parse(guarded(() => readText(wasm.back_surface)) || "{}");
 
+/** The clips that were copied last, as another window of the editor can bring them in. */
+export const copied = () => guarded(() => readText(wasm.copied_surface)) || "";
+
 /** What can be seen and heard at the playhead, see `Play` in editor/plays.blood. */
 export function plays() {
 	return JSON.parse(guarded(() => readText(wasm.plays_surface)) ?? "[]");

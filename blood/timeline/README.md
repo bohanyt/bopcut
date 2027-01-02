@@ -66,6 +66,7 @@ Every rule a person or an agent meets while editing a timeline, and the test tha
 | Duplicates lie above all, in the same order | duplicates are above everything, sound right below the main track |
 | Links, groups and keys belong to the copies | links of copies go to copies; a key is on one clip only |
 | Pasted clips go back to their track or above it | pasted clips go back to their track, or above it |
+| Copied clips can be written as a text and pasted from it elsewhere, with what they follow and the scenes of their compound clips (`Copied.text`, `copied_from`). What they play has to be there | copied clips are the same after they were a text; what a copied clip followed comes along, and without its files nothing is pasted |
 | Layers keep their order | copied layers keep their order |
 | On another scene | copies go to the main track and the sound tracks of another scene |
 | On the main track | pasting on the main track; pasted clips keep their times when the main track would move the first of them |

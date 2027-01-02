@@ -59,6 +59,10 @@ pub enum News {
     Pull { dx: f32, dy: f32 }
     /// The export window turned the background of pictures on or off.
     Ground { clear: bool }
+    /// Whether clips were copied in another window after what was copied here, and those clips, as `Editor.copied_text` had
+    /// them there, with the ids that their files have here: they are pasted.
+    Elsewhere { on: bool }
+    Bring { text: str }
     /// The next press is of a key that moves something and is held, the first time or `again`, and it was lifted: see `nudge.blood`.
     KeyHeld { again: bool }
     Released

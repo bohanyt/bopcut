@@ -388,6 +388,7 @@ fn Editor.copy_marks(mut s: Editor) {
     let ease = animation.ease_taken(c, s.lanes.marks)
     s.lanes.taken = taken
     s.lanes.taken_ease = ease
+    s.elsewhere = false
     s.note = s.fill("Copied {1}", s.marks_text(s.lanes.marks.len()))
     s.ask_page("copied")
 }
