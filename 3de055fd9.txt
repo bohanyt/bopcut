@@ -1,4 +1,4 @@
-try-w7-box 3de055fd9b208cfa19fd24cdc9e3960f614567e6 running 2027-01-02T05:11:42Z -
+try-w7-box 3de055fd9b208cfa19fd24cdc9e3960f614567e6 green 2027-01-02T05:11:42Z 2027-01-02T05:20:31Z
 green check 0s
 green fetch packages 2s
 green build server modules 55s
@@ -27,3 +27,4 @@ green subject scenes 21s
 green subject panels 24s
 green subject tracks 12s
 green server on the real module 232s
+green host: contracts, crash, tests of the features 118s
