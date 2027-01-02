@@ -223,6 +223,8 @@ priv fn more_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
         if !works_on_all(s, ids, name) { continue }
         // Of the many settings of a text only those a person knows by a name.
         if is_text(c) && label_of(name).is_none() { continue }
+        // Words that stand still have run nowhere.
+        if name == "ticker.at" && !c.animations.any({ a => a.path == "ticker.at" }) { continue }
         out.push(name.clone())
     }
     out

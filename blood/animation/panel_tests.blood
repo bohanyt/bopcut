@@ -48,6 +48,9 @@ test "the settings show what the selected clip can, and nothing without one" {
     assert past.contains("|text over=quiet|number scale=100|")
     // A song has its loudness and nothing of a picture.
     assert shown(c, asked(r#""song""#, 0, "")) == "|text keys=title|number volume=0-|end end=|"
+    // Words that stand still have no number for how far they ran.
+    let words = shown(c, asked(r#""hook""#, 0, ""))
+    assert words.contains("|more keysMore=|") && !words.contains("ticker.at")
     // Letters come one by one only in a text.
     assert parts.contains("typewriter") == false
     let said = match message(c.project, "panel", asked(r#""hook""#, 120000, "")) { .Says { values, .. } => values.clone(), _ => "" }
