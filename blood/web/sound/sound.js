@@ -21,8 +21,12 @@ export function ready(context) {
 /** Only what can be sent to another thread, and only settings of sound: a project may hold more. */
 const plain = (settings) => Object.fromEntries(Object.entries(settings ?? {}).filter(([, value]) => ["string", "number", "boolean"].includes(typeof value)));
 
-/** A node with all effects in `settings`, in their order. `end` is the time of the context at which the clip ends. */
-export function make(context, settings, { end = null } = {}) {
+/**
+ * A node with all effects in `settings`, in their order. `end` is the time of the context at which the clip ends, `zero`
+ * that at which the timeline begins, which can lie before the context: what moves by itself in an effect goes by it, and
+ * sounds the same wherever the playing began.
+ */
+export function make(context, settings, { end = null, zero = 0 } = {}) {
 	return new AudioWorkletNode(context, "bopcut-effects", {
 		numberOfInputs: 1,
 		numberOfOutputs: 1,
@@ -30,7 +34,7 @@ export function make(context, settings, { end = null } = {}) {
 		channelCount: 2,
 		channelCountMode: "explicit",
 		channelInterpretation: "speakers",
-		processorOptions: { settings: plain(settings), end },
+		processorOptions: { settings: plain(settings), end, zero },
 	});
 }
 

@@ -116,6 +116,10 @@ try {
 	const worked = await tab.evaluate((x) => window.check.live(x), { sounds: [{ clip: "c1", name: "clicks.wav", points: [[0, 1, 0], [4, 1, 4]], settings: { compOn: true, compThreshold: -30, satOn: true } }, { ...tone([[0, 0.5, 0], [4, 0.5, 6]], { keepsPitch: true }), clip: "c2" }], from: 0, seconds: 1.6 });
 	t.check(worked.worst < 1e-3 && worked.compared > 40000 && worked.late === 0 && worked.notes.length === 0, "played with effects and at another speed, it is the mix of an export too", `at most ${worked.worst.toExponential(1)} apart (at ${worked.worstAt.toFixed(4)} s), ${worked.late} pieces late, ready ${(worked.lead * 1000).toFixed(0)} ms ahead at least ${JSON.stringify(worked.apart)} ${worked.notes.join(" ")}`);
 
+	// Its wave runs by itself: begun at another moment of the clock it would be another sound each time.
+	const robot = await tab.evaluate((x) => window.check.live(x), { sounds: [tone([[0, 1, 0], [4, 1, 4]], { settings: { audioEffect: "robot", audioEffectAmount: 50 } })], from: 0, seconds: 1.2 });
+	t.check(robot.worst < 1e-3 && robot.compared > 20000 && robot.loudest > 0.05, "a robot sounds the same played as in an export", `at most ${robot.worst.toExponential(1)} apart, ${robot.compared} samples compared, the loudest is ${robot.loudest.toFixed(3)}`);
+
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));
 } catch (e) {

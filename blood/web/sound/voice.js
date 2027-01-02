@@ -128,7 +128,8 @@ class Robot {
 		this.amount = new Glide(rate, 20, [amount]);
 		this.wait = Math.round(0.011 * rate);
 		this.past = [new Past(this.wait), new Past(this.wait)];
-		this.at = at % rate;
+		// What comes before the start of the timeline counts below 0.
+		this.at = ((at % rate) + rate) % rate;
 	}
 
 	run(left, right, count) {

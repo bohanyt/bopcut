@@ -420,7 +420,7 @@ export class Mix {
 				if (strip.node) effects.change(strip.node, settings);
 				else if (effects.works(settings)) {
 					if (run.hasEffects) {
-						strip.node = effects.make(context, settings, { end });
+						strip.node = effects.make(context, settings, { end, zero: run.base - run.from / run.speed });
 						strip.end = end;
 						strip.input.disconnect();
 						strip.input.connect(strip.node);

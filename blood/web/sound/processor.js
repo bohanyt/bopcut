@@ -7,8 +7,10 @@ import { Loudness } from "./loudness.js";
 const FORGETS = 12;
 
 class Effects extends AudioWorkletProcessor {
-	constructor({ processorOptions: { settings, end } }) {
+	constructor({ processorOptions: { settings, end, zero } }) {
 		super();
+		/** The frame of the context at which the timeline begins. The chain counts from there. */
+		this.zero = Math.round(zero * sampleRate);
 		this.settings = settings;
 		this.end = end ?? Infinity;
 		this.chain = new Chain(sampleRate, settings, 0, this.ends);
@@ -30,9 +32,9 @@ class Effects extends AudioWorkletProcessor {
 		};
 	}
 
-	/** The frame of the context at which the clip ends. */
+	/** The frame of the timeline at which the clip ends. */
 	get ends() {
-		return Math.round(this.end * sampleRate);
+		return Math.round(this.end * sampleRate) - this.zero;
 	}
 
 	process([input], [output]) {
@@ -46,7 +48,7 @@ class Effects extends AudioWorkletProcessor {
 			for (let i = 0; i < count && !hears; i++) hears = left[i] !== 0 || right[i] !== 0;
 		}
 		if (hears) {
-			if (this.silent === Infinity) this.chain = new Chain(sampleRate, this.settings, currentFrame, this.ends);
+			if (this.silent === Infinity) this.chain = new Chain(sampleRate, this.settings, currentFrame - this.zero, this.ends);
 			this.silent = 0;
 		} else {
 			if (this.silent > (this.chain.tail + FORGETS) * sampleRate) this.silent = Infinity;
