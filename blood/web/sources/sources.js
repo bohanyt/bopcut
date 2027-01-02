@@ -7,6 +7,7 @@
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
 import { cutoutOf, Cutouts } from "./cutout.js";
+import { isProgram } from "../player/plain.js";
 import { Emoji } from "./emoji.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
@@ -42,6 +43,8 @@ export class Sources {
 	#blocks = new Map();
 	#waits = new Set();
 	#notes = [];
+	/** The card is a program, which is slow to take a picture from elsewhere. */
+	#isQuick = false;
 	/** What had to be made for the last picture in the middle of it, in words: for who looks for slow pictures. */
 	firsts = [];
 
@@ -99,7 +102,25 @@ export class Sources {
 	/** The device to draw 3D with: at the start, and another one after that was lost. */
 	use(device) {
 		this.videos.anew();
+		this.#isQuick = this.videos.readsBytes = !this.#exact && isProgram(device);
 		this.threeD?.use(device);
+		this.moves(this.videos.pace);
+	}
+
+	/**
+	 * How the picture moves from now on: "still", "jump" while the pointer is dragged along the timeline, or "play". Without a graphics
+	 * card what moves comes to it the quickest way, and what stands still as in an export. True when the same moment
+	 * looks otherwise now.
+	 */
+	moves(name) {
+		const painters = [this.texts, this.graphics, this.emoji];
+		const isOther = this.videos.hasLight || this.videos.hasBytes || painters.some((painter) => painter.hasQuick);
+		this.videos.pace = name;
+		for (const painter of painters) {
+			painter.isQuick = this.#isQuick && name !== "still";
+			if (!painter.isQuick) painter.hasQuick = false;
+		}
+		return isOther;
 	}
 
 	/** The picture of a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null. */
@@ -140,7 +161,7 @@ export class Sources {
 				return source;
 			}
 			case "video":
-				return this.#whole(read, this.#frame(read.clip, read, read.width !== null && !isCutInTime(read)));
+				return this.#whole(read, this.#frame(read.clip, read, read.width !== null, isCutInTime(read)));
 			case "image":
 				return this.#whole(read, this.pictures.source("media", read.name, read.seconds, this.#exact, read, this.scale));
 			case "sticker":
@@ -155,14 +176,14 @@ export class Sources {
 
 	/**
 	 * The frame of a video. While the film plays and it is late, the picture of the file that is nearest to its time shows
-	 * in its place, of those that are here. `mayStand` is false where that would not do: a cutout that goes with the time
-	 * would cut another picture, and one nobody has said the size of would stand as small as it is.
+	 * in its place, of those that are here. Not where that would not do: a cutout that goes with the time (`isCut`)
+	 * would cut another picture, and one nobody has said the size of (`hasSize`) would stand as small as it is.
 	 */
-	#frame(clip, { name, time }, mayStand = true) {
+	#frame(clip, { name, time }, hasSize = true, isCut = false) {
 		const ticks = time ?? 0;
 		const { late } = this.videos;
-		const frame = this.videos.frame(clip, name, ticks);
-		if (frame || this.#exact || !this.standsIn || !mayStand || this.videos.late === late) return frame;
+		const frame = this.videos.frame(clip, name, ticks, isCut);
+		if (frame || this.#exact || !this.standsIn || !hasSize || isCut || this.videos.late === late) return frame;
 		const shown = this.videos.nearest(name, ticks);
 		const small = this.#near?.(name, ticks / SECOND) ?? null;
 		const off = (one) => (one ? Math.abs(one.seconds - ticks / SECOND) : Infinity);

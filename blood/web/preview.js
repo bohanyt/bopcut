@@ -6,6 +6,7 @@ import { keepQuality, onFrame, plays, report, send, wake } from "./bridge.js";
 import { media, SECOND } from "./media.js";
 import { Player } from "./player.js";
 import { sendQuick } from "./quick.js";
+import { pictureCame } from "./quiet.js";
 import { giving } from "./save-as.js";
 import { clearGround, copyPicture, savePicture } from "./still.js";
 import { cutPreview, cutsOf } from "./stand.js";
@@ -39,6 +40,7 @@ export function addPreview(surface) {
 	});
 	const plain = window.plainPreview;
 	if (!navigator.gpu && !plain) missing = NO_WEBGPU;
+	if (!navigator.gpu || plain) pictureCame();
 	// Loaded beside the page: it is large, and the page works without it.
 	if (navigator.gpu && !plain)
 		import("./screen.js")
@@ -55,6 +57,7 @@ export function addPreview(surface) {
 					console.info(`The preview plays the files as they are: ${error.message}`);
 					const card = await navigator.gpu.requestAdapter().catch(() => null);
 					missing = card ? [`The preview didn't start: ${error.message}`, `Pratinjau gagal dimulai: ${error.message}`] : NO_CARD;
+					pictureCame();
 					wake();
 				},
 			);
@@ -134,6 +137,7 @@ export function addPreview(surface) {
 		/** The picture at the playhead as a PNG. */
 		snapshot: async () => (await png()).blob,
 		still: (how) => view.still(how),
+		stills: (how) => view.stills(how),
 		/** Whether `still` has something to draw with by now. */
 		get draws() {
 			return !!view.draws;

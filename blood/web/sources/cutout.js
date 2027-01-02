@@ -65,7 +65,7 @@ export class Cutouts {
 		// How far the frame that shows began before the moment that is wanted.
 		const early = typeof source?.from === "number" ? source.from - (read.time ?? 0) / SECOND : 0;
 		const isBehind = !this.#exact && early < 0 && early > -FAR;
-		const mask = this.#videos.frame(`${read.clip}|cutout`, name, Math.max(0, time + (isBehind ? early : 0)) * SECOND);
+		const mask = this.#videos.frame(`${read.clip}|cutout`, name, Math.max(0, time + (isBehind ? early : 0)) * SECOND, true);
 		if (!mask && this.#videos.isBroken(name)) return this.#without(key, name, source);
 		if (this.#exact || typeof source?.from !== "number") return mask ? source && { source, mask } : this.#before(key, source);
 
