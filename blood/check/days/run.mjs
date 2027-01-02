@@ -332,7 +332,9 @@ async function undone(times) {
 	const met = trail.map(({ label, text }) => ({ label, at: text ? back.findIndex((one) => plain(one) === plain(text)) : -1 }));
 	const oldest = met.findIndex(({ at }) => at >= 0);
 	const passed = oldest < 0 ? [] : met.slice(oldest).filter(({ at }) => at < 0);
-	if (trail.length > 1 && reached < Math.min(times, 3)) throw Error(`only ${reached} steps went back. The page says "${await p.note()}"`);
+	// At least as many as there were other projects since the page was opened.
+	const others = new Set(trail.filter(({ text }) => text).map(({ text }) => plain(text))).size - 1;
+	if (reached < Math.min(times, others)) throw Error(`only ${reached} steps went back. The page says "${await p.note()}"`);
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-undone.png` });
 	for (let i = reached - 1; i >= 0; i--) {
 		const now = await pressed("Control+Shift+z");
@@ -526,7 +528,7 @@ async function reopened() {
 	await openPage(`${at}/`);
 	await p.page.locator("ul a").first().waitFor({ timeout: 20000 });
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-list.png` });
-	await p.page.locator(`a[href*="shared=${day.id}"]`).first().click();
+	await p.page.locator(`a[href$="shared=${day.id}"]`).first().click();
 	await isOpen();
 	trail = [];
 }
