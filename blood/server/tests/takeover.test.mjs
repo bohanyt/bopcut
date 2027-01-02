@@ -10,6 +10,7 @@ import { named, unpacked } from "../bundle.js";
 import { renameSoon } from "../disk.js";
 import { briefIn, calledByFile, differences, examine, fontsIn, projectsIn, said, scriptIn, takeOver, timeOf } from "../takeover.js";
 import { savedBefore } from "./old-file.mjs";
+import { everything, presentIn } from "./older-kit.mjs";
 import { smallWebp } from "./pictures.mjs";
 import { fileText, makeHost, REAL, tempRoot } from "./setup.mjs";
 
@@ -33,34 +34,11 @@ test("clips are called by their files, as the other editor shows them", () => {
 	assert.deepEqual([JSON.parse(new TextDecoder().decode(text)).scenes[0].tracks.main.elements.map(({ name }) => name), count], [["harbour walk", "harbour walk (slide-left)", "Face", "b", "title"], 2]);
 });
 
-/** A project as the other editor keeps it, out of the ones that were recorded in it. */
-async function present(t, change = () => {}) {
-	const data = (await tempRoot(t)).replaceAll("\\", "/");
-	const { first: project, files } = JSON.parse(await readFile(new URL("../../check/against/samples/rules.json", import.meta.url), "utf8"));
-	const id = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
-	project.metadata = { duration: 0, createdAt: "2026-01-02T03:04:05.000Z", updatedAt: "2026-01-02T03:04:05.000Z", ...project.metadata, id, name: 'A day: "one"' };
-	change(project, files);
-	await mkdir(`${data}/projects/${id}/media`, { recursive: true });
-	await mkdir(`${data}/projects/not-a-project`);
-	await writeFile(`${data}/projects/${id}/project.json`, JSON.stringify(project));
-	await mkdir(`${data}/projects/${id}/media/_metadata`);
-	for (const file of Object.values(files)) {
-		await writeFile(`${data}/projects/${id}/media/${file}.mp4`, "film");
-		const about = { id: file, fileName: "film.mp4", diskFile: `${file}.mp4`, name: "My film: part 1.mp4", type: "video", size: 4, width: 1280, height: 720, duration: 12, fps: 30, hasAudio: true, words: [{ text: "Good evening", start: 0.5, end: 0.9, approximate: true }, { text: " ", start: 1, end: 2 }] };
-		await writeFile(`${data}/projects/${id}/media/_metadata/${file}.json`, JSON.stringify(about));
-	}
-	await mkdir(`${data}/projects/${id}/versions`);
-	await writeFile(`${data}/projects/${id}/versions/index.json`, '{"versions":[{"id":"1"},{"id":"2"}]}');
-	return { data, id, project, file: Object.values(files)[0] };
-}
-
-const everything = async (folder) => {
-	const out = {};
-	for (const one of (await readdir(folder, { recursive: true, withFileTypes: true })).filter((one) => one.isFile())) {
-		const path = `${one.parentPath}/${one.name}`.replaceAll("\\", "/");
-		out[path] = [await readFile(path, "utf8"), (await stat(path)).mtimeMs];
-	}
-	return out;
+/** A project as the other editor keeps it, in a folder of its own. */
+const present = async (t, change) => {
+	const made = await presentIn((await tempRoot(t)).replaceAll("\\", "/"), change);
+	await mkdir(`${made.data}/projects/not-a-project`);
+	return made;
 };
 
 test("a project comes over with its files, and the original is as it was", TIME, async (t) => {

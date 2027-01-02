@@ -26,7 +26,8 @@ REMOVE
   Linux:   sh remove-the-editor.sh
            It asks about your projects, and keeps them unless you say otherwise.
 
-  It never reads or changes the projects of the present bopcut by itself. To see what would come over:
+  It never changes the projects of the present bopcut. The first page shows those that are not here yet, and one
+  press brings one here. To see what would come over, or to copy all of them:
     app\node.exe app\start.js --takeover --from FOLDER_OF_THE_OTHER_WORKSPACE
   Add --do all to copy them. Later --again all brings each that changed there since, beside the one that is here.
 

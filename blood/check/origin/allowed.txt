@@ -62,6 +62,7 @@ text Enter
 text Home
 text End
 text Escape
+text Shift
 
 # The track that parts of a transition go on. docs/agent/visuals.md gives it this name, and saved projects have it.
 text Captions
@@ -235,3 +236,6 @@ text Start
 
 # The name of a piece of furniture in a 3D room.
 text Table
+
+# What every browser calls this key.
+text Shift

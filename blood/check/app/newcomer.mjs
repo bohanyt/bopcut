@@ -141,13 +141,33 @@ const PARTS = {
 			});
 			await drop(join(files, "film.mp4"), place);
 			await until(() => window.editor.report().clips >= 1, null, 60000);
-			return `${(await report()).clips} clips`;
+			// It is from a phone, and the film stands as it does.
+			const { clips, width, height } = await report();
+			if (width !== 720 || height !== 1280) throw Error(`the frame is ${width} x ${height}`);
+			return `${clips} clips, ${width} x ${height}`;
 		});
 		await step("it plays", async () => {
 			const before = (await report()).playhead;
 			await key("Space");
 			await until((before) => window.editor.report().playing && window.editor.report().playhead > before + 60000, before, 30000);
 			await key("Space");
+		});
+		await step("a text is added, and its words are typed without a press on the field", async () => {
+			const { clips } = await report();
+			const add = page.locator("#bin .sample").first();
+			for (const tab of await page.locator("#tabs button:visible").all()) {
+				await tab.click();
+				await sleep(400);
+				if (await add.isVisible()) break;
+			}
+			await add.click();
+			await until((clips) => window.editor.report().clips === clips + 1, clips);
+			await sleep(300);
+			await page.keyboard.type("Some of us saw it", { delay: 40 });
+			await until(() => window.editor.projectText().includes("Some of us saw it"));
+			if ((await report()).clips !== clips + 1) throw Error("the letters cut the film");
+			await key("Escape");
+			await page.locator("#tabs button:visible").first().click();
 		});
 		await step("a link to this computer is refused in plain words", async () => {
 			const site = http.createServer((_, response) => createReadStream(join(files, "film.mp4")).pipe(response.writeHead(200, { "content-type": "video/mp4" })));

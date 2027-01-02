@@ -239,6 +239,8 @@ export function kindOf(name) {
 
 export class Files {
 	#folders = [];
+	/** Folders whose files projects play, though the person did not open them here: they are in no list (older.js). */
+	#used = [];
 
 	/**
 	 * `root` is the folder of the projects, `outside` what is kept there (outside.js). `folders` are
@@ -267,6 +269,12 @@ export class Files {
 	/** The folders a person opened. */
 	get folders() {
 		return [...this.#folders];
+	}
+
+	/** Lets the files below `folder` be read where they are. */
+	use(folder) {
+		const path = slashes(resolve(String(folder)));
+		if (!this.#used.includes(path)) this.#used.push(path);
 	}
 
 	/** Opens a folder, for good. Only the person does this: no agent's call leads here. */
@@ -329,8 +337,8 @@ export class Files {
 	async find(project, asked, { folder: isFolder = false } = {}) {
 		if (typeof asked !== "string" || !asked.trim() || asked.includes("\0")) throw new Refusal("call", '"path" is where the file is, as "path":"take 1.mp4".');
 		const own = this.outside.copies(project);
-		const places = [...this.#folders, own];
-		const tried = isAbsolute(asked) ? [asked] : places.map((folder) => resolve(folder, asked));
+		const places = [...this.#folders, own, ...this.#used];
+		const tried = isAbsolute(asked) ? [asked] : [...this.#folders, own].map((folder) => resolve(folder, asked));
 		let leads = false;
 		for (const path of tried) {
 			const real = await realpath(path).catch(() => null);

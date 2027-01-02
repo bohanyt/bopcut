@@ -345,6 +345,8 @@ Step "a player has the film from before open" {
 	$folder = Split-Path $film
 	$long = (Get-Item $film).Length
 	Set-Content $film "the film of last year"
+	# Not a file, but it has the name.
+	New-Item -ItemType Directory "$folder\first one (2).wav" | Out-Null
 	$player = [IO.File]::Open($film, "Open", "Read", "Read")
 	try {
 		Use-Page export
@@ -353,8 +355,8 @@ Step "a player has the film from before open" {
 		$null = Save-Window $handle "window-beside"
 	} finally { $player.Dispose() }
 	"in the folder: $(@(Get-ChildItem -Force $folder | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
-	Test-That "the new film is beside it, and that one as it was" ((Get-Item "$folder\first one (2).wav").Length -eq $long -and (Get-Content $film) -eq "the film of last year" -and @(Get-ChildItem -Force $folder).Count -eq 2)
-	Remove-Item "$folder\first one (2).wav"
+	Test-That "the new film is beside it, and that one as it was" ((Get-Item "$folder\first one (3).wav").Length -eq $long -and (Get-Content $film) -eq "the film of last year" -and @(Get-ChildItem -Force $folder).Count -eq 3)
+	Remove-Item "$folder\first one (2).wav", "$folder\first one (3).wav"
 }
 
 Step "a browser exports to the same name after the window did" {
@@ -369,6 +371,31 @@ Step "a browser exports to the same name after the window did" {
 	Close-Window
 	Test-That "what the browser writes stays when the window closes" (Test-Path "$to.crswap")
 	Test-That "and the window's film" ((Get-Item $to).Length -gt 100000)
+}
+
+Step "an export waits, and a browser begins at the same name" {
+	Open-Window
+	Show-Front
+	$to = Join-Path $env:RUNNER_TEMP "my films\waits.wav"
+	Use-Page waits
+	Save-To $to $false
+	Use-Page waits-on
+	Set-Content "$to.crswap" "half a film of the browser"
+	Close-Window
+	Test-That "what the browser writes stays" (Test-Path "$to.crswap")
+	Test-That "and the empty file of the export goes" (-not (Test-Path $to))
+}
+
+Step "a page of the version before exports over a film" {
+	Open-Window
+	Show-Front
+	$to = Join-Path $env:RUNNER_TEMP "my films\older.wav"
+	Set-Content $to "the film of last year"
+	Use-Page older
+	Save-To $to $true
+	Use-Page older-writes
+	Close-Window
+	Test-That "its film is where it was chosen: $(Get-Content $to)" ((Get-Content $to) -eq "the film of the older page" -and -not (Test-Path ($to -replace "\.wav$", " (2).wav")))
 }
 
 Step "captions or a cutout that the page makes are not cut off" {
@@ -636,6 +663,25 @@ Step "another page was first at the same file" {
 	Use-Page stopped
 	Close-Window
 	Test-That "its film stays when this one is stopped: $(Get-Films)" ((Test-Path "$films\both.mp4") -and (Get-Content "$films\both.mp4") -eq "the film of the other page")
+}
+
+Step "a stick is pulled while an export writes to it" {
+	$script:films = Join-Path $env:RUNNER_TEMP "pulled"
+	New-Item -ItemType Directory -Force $films | Out-Null
+	$script:first = $null
+	subst Q: $films
+	try {
+		Open-Window
+		Show-Front
+		Start-Long "Q:\pulled.mp4"
+	} finally { subst Q: /D }
+	Use-Page pulled
+	"on it: $(Get-Films)"
+	$isKnown = (Test-Path "$data\window-exports.txt") -and (Get-Content "$data\window-exports.txt" -Raw) -match "pulled\.mp4"
+	subst Q: $films
+	try { Close-Window } finally { subst Q: /D }
+	Test-That "the window does not forget what it could not take away" $isKnown
+	Test-That "it goes when the stick is there again: $(Get-Films)" (-not (Test-Path "$films\pulled.mp4"))
 }
 
 Step "the window is ended hard" {

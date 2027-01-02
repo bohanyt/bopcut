@@ -18,6 +18,7 @@
 //   const folders = foldersHandler(agents);               // the folders the person opens (folders-http.js)
 //   const versions = versionsHandler(agents);             // the earlier versions of a project (versions-http.js)
 //   const projects = projectsHandler(agents);             // a project as one file, what takes space (projects-http.js)
+//   const older = olderHandler(agents);                   // those of the editor before this one (older-http.js)
 //   const sounds = soundsHandler(agents);                 // hearing a found sound first (sounds-http.js)
 //   const given = givenHandler(agents);                   // what a message needs from outside (given-http.js)
 //   const voice = voiceHandler(agents);                   // the sound of a file for the speech model (voice-http.js)
@@ -63,6 +64,7 @@ export { scriptHandler } from "./script-http.js";
 export { versionsHandler } from "./versions-http.js";
 export { voiceHandler } from "./voice-http.js";
 export { projectsHandler } from "./projects-http.js";
+export { olderHandler } from "./older-http.js";
 export { Small } from "./small.js";
 export { OwnFonts } from "./fonts.js";
 export { Sounds } from "./sounds.js";

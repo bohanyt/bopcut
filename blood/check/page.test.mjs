@@ -6,6 +6,7 @@ import { boxesOf, cursorOf, held, inBox, isIn, pulled, turned } from "../web/box
 import { ChangeList } from "../web/change-list.js";
 import { partsBetween } from "../web/changes.js";
 import { cornersOf, pathOf, withCorner, written } from "../web/corner-path.js";
+import { chooseInWindow, overInWindow } from "../web/in-window.js";
 import { folded } from "../web/look-first.js";
 import { inStyle } from "../web/names.js";
 import { slid, stepAt } from "../web/scale.js";
@@ -279,4 +280,36 @@ test("an export that is stopped takes its empty file along, and never the film a
 		await target.giveUp(Error("stopped"));
 		assert.equal(size, left, `${before} bytes before, ${meanwhile} at the end`);
 	}
+});
+
+test("the window is told before its file is written to, and one that says nothing afterwards keeps no export waiting", async (t) => {
+	const said = [];
+	const host = new EventTarget();
+	let whenOver = null;
+	host.postMessage = (one) => {
+		said.push(one.ask);
+		const answer = one.ask === "save" ? { saves: one.id, chosen: true, key: 7 } : one.ask === "writes" ? { writes: one.key } : whenOver;
+		if (answer) queueMicrotask(() => host.dispatchEvent(Object.assign(new Event("message"), { data: answer, additionalObjects: one.ask === "save" ? [file] : [] })));
+		if (one.ask === "save") assert.equal(one.tells, true);
+	};
+	const file = { name: "film (2).wav", getFile: async () => ({ size: 0 }), createWritable: async () => (said.push("written"), { write: async () => {}, close: async () => {} }) };
+	Object.assign(globalThis, { window: { chrome: { webview: host }, bopcutWindow: { saves: true, writes: true } }, document: { documentElement: { lang: "en" } } });
+	t.after(() => {
+		delete globalThis.window;
+		delete globalThis.document;
+	});
+	const exported = async () => {
+		assert.equal(await chooseInWindow({ name: "film", ending: "wav" }), file);
+		await (await openTarget({ file })).close();
+	};
+	await exported();
+	assert.deepEqual(said, ["save", "writes", "written"]);
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const over = overInWindow(file, true);
+	t.mock.timers.tick(60000);
+	assert.deepEqual(await over, { file, name: "film (2).wav", stays: "" });
+	// It is in its place, and the window could not make a handle of it.
+	await exported();
+	whenOver = { over: 7, stays: "", at: "film.wav" };
+	assert.deepEqual(await overInWindow(file, true), { file, name: "film.wav", stays: "" });
 });

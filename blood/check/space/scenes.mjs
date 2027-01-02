@@ -19,14 +19,15 @@ export const effect = (kind, some, more = {}) => ({ ...clip("effect", kind, {}, 
 /** A mask with a sharp edge, in the middle of its layer unless `some` says another place. */
 export const mask = (type, some) => ({ type, id: "m", params: { width: 0.5, height: 0.5, ...some } });
 
-/** A project of one scene: `clips` from the lowest up, each on a track of its own; a list of them is one track. `isFlat`: not a 3D scene. */
+/** A project of one scene: `clips` from the lowest up, each on a track of its own; a list of them is one track. `isFlat`: not a 3D scene. `scenes`: `[id, clips, isFlat, size]` of each compound clip's own, `size` where it is another. */
 export const scene = (clips, { isFlat = false, seconds = 4, background = "#203040", scenes = [], size = [640, 360] } = {}) => {
 	const at = "2026-01-01T00:00:00.000Z";
-	const one = (id, list, flat, isMain) => ({
+	const one = (id, list, flat, isMain, own) => ({
 		id,
 		name: id,
 		isMain,
 		...(!flat && { space: "3d" }),
+		...(own && { canvasSize: { width: own[0], height: own[1] } }),
 		bookmarks: [],
 		createdAt: at,
 		updatedAt: at,
@@ -41,6 +42,6 @@ export const scene = (clips, { isFlat = false, seconds = 4, background = "#20304
 		currentSceneId: "s1",
 		metadata: { id: "p1", name: "made up", duration: seconds * T, createdAt: at, updatedAt: at },
 		settings: { fps: { numerator: 30, denominator: 1 }, canvasSize: { width: size[0], height: size[1] }, background: { type: "color", color: background } },
-		scenes: [one("s1", clips, isFlat, true), ...scenes.map(([id, list, flat]) => one(id, list, flat, false))],
+		scenes: [one("s1", clips, isFlat, true), ...scenes.map(([id, list, flat, own]) => one(id, list, flat, false, own))],
 	});
 };

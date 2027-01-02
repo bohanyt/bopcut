@@ -56,7 +56,8 @@ export function askNew(lang) {
 	const lead = () => {
 		for (const [mode, card, frame] of [...cards, ["", plain, null]]) {
 			const shape = chosen || usual[mode];
-			card.href = `web/?${new URLSearchParams({ lang, shape, ...(mode && { mode }) })}`;
+			// A frame nobody saw on the way is none that was chosen: the first video gives it then.
+			card.href = `web/?${new URLSearchParams({ lang, ...((mode || chosen) && { shape }), ...(mode && { mode }) })}`;
 			if (!frame) continue;
 			const [drawn, name] = shapeOf(shape);
 			drawn.style.cssText += "height: 14px; border: 1px solid; border-radius: 2px";
