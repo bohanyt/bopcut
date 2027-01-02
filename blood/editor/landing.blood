@@ -37,8 +37,7 @@ priv fn Editor.lands_on(s: Editor, what: str, x: f32, y: f32) -> Option<Landing>
         let near: Option<i64> = .None
         for c in t.clips {
             if !t.clips.any({ b => can_join(b) && can_join(c) && b.start < c.start && b.end().sub(c.start).abs().ticks <= 2 }) { continue }
-            let far = tempo.Time { ticks: c.start.ticks - at }.abs().ticks
-            if near is .Some(other) && tempo.Time { ticks: other - at }.abs().ticks <= far { continue }
+            if near is .Some(other) && distance(other, at) <= distance(c.start.ticks, at) { continue }
             near = .Some(c.start.ticks)
         }
         return .Some(.At { time: near? })
@@ -54,9 +53,13 @@ priv fn Editor.lands(mut s: Editor, what: str, x: f32, y: f32, len: i64) -> Opti
     let content: project.Content = match what { "video" => .Video(""), "sound" => .Sound(""), _ => .Image("") }
     let length = time(std.num.max(s.on_frame(if len > 0 { len } else { UNKNOWN_LENGTH }), how.frame().ticks))
     let (at, track) = s.spot_for_file(x, y)
+    let beside = x == 0.0 && y == 0.0
+    if beside { at = s.playhead }
     let clip = project.Clip { id: "", content, name: "", start: time(at), duration: length }
+    at = s.begins_at(s.here, clip, at)
+    clip.start = time(at)
     // Beside the timeline and the picture files go in one after another.
-    let edits = if x == 0.0 && y == 0.0 { timeline.add_all(s.work.project.scenes[s.here], how, mut s.ids, [move clip], time(s.playhead)) catch { _why => return .None } }
+    let edits = if beside { timeline.add_all(s.work.project.scenes[s.here], how, mut s.ids, [move clip], time(at)) catch { _why => return .None } }
         else { s.put_on(s.here, how, move clip, track, at) catch { _why => return .None } }
     let new: Option<(str, Option<str>)> = .None
     for e in edits {

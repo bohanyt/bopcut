@@ -105,7 +105,7 @@ pub fn name_after_file(p: project.Project, file: str) -> Vec<project.Edit> {
 /// stickers smaller. Nothing where somebody chose a frame, and for a compound clip.
 pub fn frame_after_file(p: project.Project, scene: u64, width: f64, height: f64, still: bool) -> Vec<project.Edit> {
     let s = p.scenes[scene]
-    let shows = s.track_places().any({ place => !(place is .Audio(_)) && (if s.track_at(place) is .Some(t) { !t.clips.is_empty() } else { false }) })
+    let shows = !s.tracks.main.clips.is_empty() || s.tracks.overlay.any({ t => !t.clips.is_empty() })
     if shows || p.settings.canvas_chosen || s.canvas.is_some() || s.is_compound() || s.is_3d() || width < SMALLEST_SIDE || height < SMALLEST_SIDE { return [] }
     if still && std.num.max(width / height, height / width) > WIDEST { return [] }
     let by = if still { STILL_SIDE / std.num.min(width, height) } else { std.num.min(LARGEST_SIDE / std.num.max(width, height), 1.0) }
