@@ -17,3 +17,6 @@ green scripts 58s
 green subject captions 17s
 green subject clips 7s
 green subject daily-film 75s
+green subject retakes 67s
+green subject keys 21s
+green subject pictures 4s
