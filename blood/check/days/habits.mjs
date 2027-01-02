@@ -1,5 +1,6 @@
 // More that a person does on a working day, and the ways of others who edit: what day.mjs has not. Each is a part as there.
-import { clipsOf, S } from "./person.mjs";
+import { rmSync } from "node:fs";
+import { apart, clipsOf, S } from "./person.mjs";
 
 const end = (clip) => clip.startTime + clip.duration;
 const sorted = (clips) => clips.toSorted((a, b) => a.startTime - b.startTime);
@@ -355,6 +356,210 @@ export function habits(day) {
 			await page.mouse.up();
 			await wait(300);
 			same(before, await text(), "a drag that ended with Escape");
+		},
+		/** Everything is deleted by mistake, and is there again after one step. */
+		async all() {
+			const before = await text();
+			await key("Escape");
+			await key("Control+a");
+			await wait(150);
+			await does("Delete", "deleting everything");
+			const left = (await clips()).filter(({ locked }) => !locked).length;
+			if (left) throw Error(`${left} clips are left after everything was deleted`);
+			await p.page.screenshot({ path: `${day.pictures}/${day.label()}-empty.png` });
+			await oneStep(before, "deleting everything");
+			same(before, await does("Control+z"), "undo once more");
+			await p.whole();
+		},
+		/** The film becomes square to see how that looks, and upright again. */
+		async square() {
+			const before = await text();
+			await pressAt('#head [data-key="frame"]');
+			await pressAt('#scene-card [data-key="size:1:1"]');
+			await wait(400);
+			if (plain(await text()) === plain(before)) throw Error(`the frame is the same. The page says "${await p.note()}"`);
+			await key("Escape");
+			if (await page.locator("#scene-card").isVisible()) await pressAt('#head [data-key="frame"]');
+			await p.still(`${day.label()}-square`);
+			await day.focus();
+			same(before, await does("Control+z"), "one undo after another frame");
+		},
+		/** A version is kept, pieces go, and the version comes back. */
+		async version() {
+			const before = await text();
+			const open = async () => {
+				await press(t("Project", "Proyek"), "#head");
+				await press(t("Earlier versions", "Versi sebelumnya"), "#menu");
+			};
+			const rows = page.locator("#versions li button");
+			await open();
+			await press(t("Save this one", "Simpan yang ini"), "#versions");
+			await wait(700);
+			await page.screenshot({ path: `${day.pictures}/${day.label()}-versions.png` });
+			await key("Escape");
+			await day.focus();
+			for (let i = 0; i < 2; i++) {
+				await pick((await main()).at(-2));
+				await does("Delete", "deleting a piece");
+			}
+			const after = await text();
+			await open();
+			await rows.first().click();
+			await becomes("the version", (_, __, all) => plain(JSON.stringify(all)) === plain(before));
+			await wait(300);
+			await day.focus();
+			same(after, await does("Control+z"), "undo of an earlier version");
+			await does("Control+z");
+			same(before, await does("Control+z"), "three undos after an earlier version");
+		},
+		/** Pauses of a piece are closed by one press. */
+		async pauses() {
+			const clip = (await long()).toSorted((a, b) => b.duration - a.duration)[0];
+			const before = await text();
+			await pick(clip);
+			await press(t("Tighten pauses", "Rapatkan jeda"), "#settings");
+			await page.waitForFunction(() => /\d|long|panjang/.test(document.querySelector("#pauses p")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
+			await wait(300);
+			const go = page.locator("#pauses button").last();
+			const has = await go.isEnabled();
+			await (has ? go : page.locator("#pauses button").first()).click();
+			await wait(800);
+			const said = has ? await p.note() : "no pause";
+			await day.focus();
+			if (plain(await text()) === plain(before)) {
+				if (!said) throw Error("nothing happens and nothing is said");
+				return said;
+			}
+			await oneStep(before, "closing the pauses");
+			return said;
+		},
+		/** Captions are made again after the film was cut in another way. */
+		async captionsAgain() {
+			if (!(await clips()).some(({ caption }) => caption)) return "no captions";
+			const before = await text();
+			await key("Escape");
+			await openTab("Captions", "Caption");
+			await pressAt('#bin [data-key="caption"]');
+			await wait(1500);
+			await day.focus();
+			const now = (await clips()).filter(({ caption }) => caption);
+			if (now.length < 3) throw Error(`${now.length} captions after they were made again. The page says "${await p.note()}"`);
+			if (plain(await text()) !== plain(before)) await oneStep(before, "captions made again");
+			return `${now.length} captions`;
+		},
+		/** The server dies while an AI works. What it was told is done is there. */
+		async aiCut() {
+			const before = (await main()).length;
+			let done = 0;
+			const work = (async () => {
+				for (let i = 0; i < 60; i++) {
+					await day.agent([{ do: "text.add", text: `cut off ${i}`, start: 0.1 + i * 0.1, duration: 0.1 }]);
+					done++;
+				}
+			})().catch(() => {});
+			await wait(40 + chance() * 250);
+			await day.server.away();
+			await work;
+			await day.server.back();
+			await wait(300);
+			const now = await clips();
+			const there = now.filter(({ params }) => /^cut off \d+$/.test(params?.content ?? "")).length;
+			if (there < done) throw Error(`the AI heard that ${done} texts are there, and ${there} are`);
+			if (now.filter(({ type }) => type === "video").length < before) throw Error("pieces are gone");
+			return `${done} of 60 texts`;
+		},
+		/** A held key goes back far, and a held key comes again. */
+		async heldUndo() {
+			const last = await length();
+			for (let i = 0; i < 8; i++) {
+				await go(last * (0.05 + 0.1 * i) + 0.03);
+				await does("m", "a note");
+				await key("Escape");
+			}
+			const now = await text();
+			const hold = async (keys, letter) => {
+				for (const one of keys) await page.keyboard.down(one);
+				for (let i = 0; i < 8; i++) await page.keyboard.down(letter), await wait(35);
+				await page.keyboard.up(letter);
+				for (const one of keys) await page.keyboard.up(one);
+				await wait(500);
+			};
+			await hold(["Control"], "z");
+			if (plain(await text()) === plain(now)) throw Error("a held undo does nothing");
+			await hold(["Control", "Shift"], "z");
+			same(now, await text(), "as many redos as undos with a held key");
+		},
+		/** A small window, as on a laptop with the browser's bars, for a while. */
+		async small() {
+			const size = page.viewportSize();
+			await page.setViewportSize({ width: 1200, height: 620 });
+			try {
+				await wait(500);
+				await pick((await main())[1]);
+				await page.screenshot({ path: `${day.pictures}/${day.label()}-small.png` });
+				const before = await text();
+				await does("Control+d", "a copy in a small window");
+				same(before, await does("Control+z"), "undo in a small window");
+			} finally {
+				await page.setViewportSize(size);
+				await wait(400);
+			}
+		},
+		async reverse() {
+			const clip = (await long()).toSorted((a, b) => a.duration - b.duration)[0];
+			const before = await text();
+			await choose(clip, "Edit", t("Reverse", "Balik"));
+			await becomes("a piece that plays backwards", (_, now) => JSON.stringify(now.find(({ id }) => id === clip.id)) !== JSON.stringify(clipsOf(p.sceneIn(before)).find(({ id }) => id === clip.id)), 90000);
+			await p.whole();
+			await oneStep(before, "playing backwards");
+		},
+		/** The project goes into one file and is opened from that, as on another computer. */
+		async oneFile() {
+			const got = page.waitForEvent("download", { timeout: 60000 });
+			got.catch(() => {});
+			await press(t("Project", "Proyek"), "#head");
+			await press(t("Save as one file", "Simpan jadi satu file"), "#menu");
+			const file = await got;
+			const path = `${day.pictures}/${day.label()}-${file.suggestedFilename()}`;
+			await file.saveAs(path);
+			await day.focus();
+			const moments = [0.2, 0.5, 0.8];
+			const last = await length();
+			const look = async (who, name) => {
+				const out = [];
+				for (const [i, part] of moments.entries()) {
+					await who.go(Math.round(part * last * 30) / 30);
+					await who.wait(100);
+					out.push(await who.still(`${day.label()}-${name}-${i}`));
+				}
+				return out;
+			};
+			const here = await look(p, "here");
+			const other = await day.fresh();
+			try {
+				await other.page.locator("#new").waitFor();
+				await other.dropFiles([path], [700, 500]);
+				await other.page.waitForURL(/shared=/, { timeout: 60000 });
+				await other.page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report() && !document.querySelector("#opening[open]"), null, { timeout: 60000, polling: 50 });
+				await wait(1500);
+				// The files have other ids there, and the project a name of its own.
+				const bare = (text) => {
+					const all = JSON.parse(text);
+					const names = new Map();
+					return JSON.stringify(all.scenes, (key, value) => (["mediaId", "createdAt", "updatedAt", "revision"].includes(key) ? (value && !names.has(value) && names.set(value, names.size), 0) : value));
+				};
+				same(bare(await text()), bare(await other.text()), "the project out of one file");
+				const there = await look(other, "there");
+				for (const [i, one] of here.entries()) {
+					const by = apart(one, there[i]);
+					if (by.average > 2 || by.off > 1) throw Error(`out of one file the picture at ${(moments[i] * last).toFixed(2)} s is off by ${by.average.toFixed(1)} and ${by.off.toFixed(1)} %`);
+				}
+			} finally {
+				await other.page.close();
+				await page.bringToFront();
+				rmSync(path, { force: true });
+			}
+			return file.suggestedFilename();
 		},
 	};
 }

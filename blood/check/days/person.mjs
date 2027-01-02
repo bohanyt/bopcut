@@ -222,7 +222,7 @@ export function person(page, { tongue, pictures }) {
 		for (let i = 0, k = 0; i < from.length; i += 4) for (let c = 0; c < 3; c++) rgb[k++] = from[i + c];
 		return { width: got.width, height: got.height, data: rgb };
 	}
-	return { page, t, tongue, wait, key, note, until, text, project, scene, clips, main, report, becomes, placeOf, press, pressAt, go, inView, pick, drag, dropFiles, openTab, whole, still };
+	return { sceneIn: (text) => sceneOf(JSON.parse(text)), page, t, tongue, wait, key, note, until, text, project, scene, clips, main, report, becomes, placeOf, press, pressAt, go, inView, pick, drag, dropFiles, openTab, whole, still };
 }
 
 /** How far two pictures of one size are apart: the average, and the share of pixels that are clearly off, in percent. */

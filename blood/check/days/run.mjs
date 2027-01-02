@@ -180,6 +180,8 @@ Object.assign(day, {
 	pictures,
 	isOpen,
 	label: () => String(steps).padStart(2, "0"),
+	/** The keys go to the timeline. */
+	focus: () => p.page.evaluate(() => document.getElementById("surface").focus()),
 	/** What the page said that a part wanted to hear. */
 	expected: (words) => (wrong = wrong.filter((text) => !words.test(text))),
 	/** Undo has nothing from before: the page was opened anew. */
@@ -192,6 +194,14 @@ Object.assign(day, {
 		page.setDefaultTimeout(10000);
 		await page.goto(address(), { timeout: 60000 });
 		await page.waitForFunction(() => window.editor?.seat()?.online && window.editor.report() && !document.querySelector("#opening[open]"), null, { timeout: 60000, polling: 50 });
+		return person(page, { tongue, pictures });
+	},
+	/** The first page in one more tab. */
+	async fresh() {
+		const page = await context.newPage();
+		listenTo(page);
+		page.setDefaultTimeout(10000);
+		await page.goto(`${at}/`);
 		return person(page, { tongue, pictures });
 	},
 	server: {
@@ -672,7 +682,7 @@ async function exported(number) {
 
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
 const LATER = ["locked", "titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
-const HABITS = ["branch", "reload", "offline", "tabs", "speed", "freeze", "compound", "carry", "range", "recaption", "sound", "bin", "playing", "shove", "onPhone", "regret"];
+const HABITS = ["branch", "reload", "offline", "tabs", "speed", "freeze", "compound", "carry", "range", "recaption", "sound", "bin", "playing", "shove", "onPhone", "regret", "all", "square", "version", "pauses", "captionsAgain", "aiCut", "heldUndo", "small", "reverse", "oneFile"];
 const SHORT_DAY = ["locked", "titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
 const beside = { undo: longUndone, kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, away: lookedWhileAway, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 
