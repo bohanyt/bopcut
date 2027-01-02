@@ -218,6 +218,8 @@ pub struct Editor {
     on_sign: bool = false
     /// It was taken at the button for its keyframes, and is held still.
     on_turn: bool = false
+    /// The playhead went to a join with the last cut: its label, where the playhead was and where it is.
+    joined: Option<(str, i64, i64)> = .None
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     /// The files of the project that are not where they were, by their ids, see `missing.blood`.

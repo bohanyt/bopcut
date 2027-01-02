@@ -173,6 +173,7 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 	await check("undo and redo stand under the preview", async () => {
 		await press("player", "undo");
 		equal(await clips(), 2, "clips after undo");
+		equal((await page.report()).selected, 1, "the clip that came back is selected");
 		await press("player", "redo");
 		equal(await clips(), 1, "clips after redo");
 		await press("player", "undo");
@@ -346,7 +347,8 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 	async function tapClip() {
 		const spot = await tab.evaluate(() => {
 			const clip = [...document.querySelectorAll("#access button")].find((button) => /^clip/.test(button.ariaLabel)).getBoundingClientRect();
-			return [clip.left + 24, clip.top + clip.height / 2];
+			// A selected clip beside it is held for a finger's width over this one too.
+			return [clip.left + Math.min(24, clip.width / 4), clip.top + clip.height / 2];
 		});
 		await hand.tap(...spot);
 		equal((await page.report()).selected, 1, "selected clips");

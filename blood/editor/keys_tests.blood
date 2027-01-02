@@ -31,7 +31,13 @@ test "Q and E take away what is left or right of the playhead, and what follows 
     assert p.spot(2) == (3000, 2200)
     assert p.spot(3).0 < 8000
     assert p.app.playhead == 360000
+    // Undone, it is where the cut was made, so that the other side can be taken instead. Who went on is left alone.
     p.letter('z', CTRL)
+    assert p.app.playhead == 600000
+    p.letter('q', 0)
+    p.app.show_time(480000)
+    p.letter('z', CTRL)
+    assert p.app.playhead == 480000
     p.app.show_time(600000)
     p.letter('w', 0)
     assert p.spot(2) == (3000, 2000) && p.spot(3).0 < 8000
