@@ -5,7 +5,7 @@ name: Blood voice
 on:
   workflow_dispatch:
   push:
-    branches: [blood-sound, blood-gabung, blood-wtrash]
+    branches: [blood-sound, blood-gabung]
     paths: ['blood/web/voice/**', 'blood/check/voice/**', 'blood/check/sound/lib.mjs', '.github/workflows/blood-voice.yml']
 
 permissions:
