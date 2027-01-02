@@ -24,5 +24,6 @@ green host 28s
 green subject finish 24s
 green subject cards 55s
 green subject fonts 45s
+green server on the real module 280s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-cutout, blood-fonts, blood-long, blood-measure, blood-speech-card, blood-voice
