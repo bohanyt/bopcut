@@ -1,6 +1,11 @@
 // A microphone of this computer. It is opened only after a person pressed something, and closed as soon as it is not
 // needed: the browser shows a light all the while.
 
+import { Ring, sharedRing } from "./tail.js";
+
+/** So long may the browser take to let go of the microphone, in milliseconds. After a computer slept it may never say that it did. */
+const CLOSES = 2000;
+
 /** Why it didn't open, as a word of the panel (`blood/sound/recorder.blood`). */
 function reason(error) {
 	if (["NotFoundError", "OverconstrainedError", "DevicesNotFoundError"].includes(error?.name)) return "none";
@@ -46,7 +51,7 @@ async function streamOf(devices, device, quieter) {
 
 /**
  * Opens a microphone. `heard({ frame, ms, samples })` gets ten pieces a second, `ended()` is called when it was
- * unplugged. Answers `{ rate, latency, device, name, flush, close }`; when it can't, it throws an error with `told`.
+ * unplugged. Answers `{ rate, latency, device, name, tail, flush, close }`; when it can't, it throws an error with `told`.
  */
 export async function openMicrophone({ device = "", quieter = false, heard, ended, devices = navigator.mediaDevices }) {
 	let stream = null;
@@ -56,7 +61,7 @@ export async function openMicrophone({ device = "", quieter = false, heard, ende
 			track.onended = null;
 			track.stop();
 		}
-		if (context && context.state !== "closed") await context.close().catch(() => {});
+		if (context && context.state !== "closed") await Promise.race([context.close().catch(() => {}), new Promise((done) => setTimeout(done, CLOSES))]);
 	};
 	try {
 		if (!devices?.getUserMedia) throw new Error("This page may not use a microphone.");
@@ -69,7 +74,9 @@ export async function openMicrophone({ device = "", quieter = false, heard, ende
 		throw Object.assign(new Error(error?.message ?? String(error)), { told: reason(error) });
 	}
 	const [track] = stream.getAudioTracks();
-	const node = new AudioWorkletNode(context, "bopcut-voice", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+	const ring = sharedRing(context.sampleRate);
+	const node = new AudioWorkletNode(context, "bopcut-voice", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit", processorOptions: { ring } });
+	const heardSoFar = ring && new Ring(ring);
 	// Without this the browser may take the source away while it still sounds.
 	const source = context.createMediaStreamSource(stream);
 	source.connect(node);
@@ -86,6 +93,8 @@ export async function openMicrophone({ device = "", quieter = false, heard, ende
 		latency: Number(set.latency) > 0 && set.latency < 1 ? set.latency : 0.01,
 		device: set.deviceId ?? device,
 		name: track.label,
+		/** What was heard from this frame on, at once: also what did not come as a piece yet. Null when that is nothing, or can't be told. */
+		tail: (from) => heardSoFar?.after(from, context.sampleRate) ?? null,
 		/** Everything that was said until now has gone to `heard` when this is done. */
 		flush() {
 			return new Promise((resolve) => {
