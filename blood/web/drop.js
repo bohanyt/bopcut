@@ -6,6 +6,7 @@ import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, takeLink } from "./links.js";
 import { isForServer, isTable, lottieOf } from "./open-file.js";
 import { media } from "./media.js";
+import { infoFor } from "./rate.js";
 import { draggedTile, TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
 import { swapFor } from "./swap.js";
@@ -148,7 +149,7 @@ async function take(file, x, y, drop, group) {
 			send({ kind: "failed", ticket, why: "" });
 			if (taken && taken.what !== "font" && !/\.hdr$/i.test(file.name)) await placeFile(taken.info.id, x, y);
 			else note("");
-		} else if (taken) send({ kind: "opened", ticket, what: taken.what, media: taken.info });
+		} else if (taken) send({ kind: "opened", ticket, what: taken.what, media: (await infoFor(taken.info.id)) ?? taken.info });
 		return taken?.isSame ? "same" : "";
 	} catch (error) {
 		send({ kind: "failed", ticket, why: error.message });

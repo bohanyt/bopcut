@@ -3,6 +3,7 @@
 import { ready, send, wake } from "./bridge.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
+import { infoFor } from "./rate.js";
 import { howMany, missingFiles, RELINK } from "./missing.js";
 import { bringPicture, openLinks } from "./links.js";
 import { isPicture } from "./drop-parse.js";
@@ -205,5 +206,7 @@ export async function placeFile(id, x, y, drop = 0, part = null, seen = null) {
 		if (media.get(id) !== file) return send({ kind: "failed", ticket, why: say("another project was opened", "proyek lain dibuka") });
 		if (shape) send({ kind: "shape", media: id, json: JSON.stringify(shape) });
 	}
-	send({ kind: "opened", ticket, what: file.what, media: file.info });
+	const info = await infoFor(id);
+	if (!info) return send({ kind: "failed", ticket, why: say("another project was opened", "proyek lain dibuka") });
+	send({ kind: "opened", ticket, what: file.what, media: info });
 }

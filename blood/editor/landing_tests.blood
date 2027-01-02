@@ -113,6 +113,23 @@ test "the first video gives the project its frame, in the step that brings it in
     assert p.app.clips == 0 && p.app.work.project.settings.canvas.width == 1920.0
 }
 
+test "a large video of 60 pictures a second gives a film of 1080 that plays as many, and lies on them" {
+    let p = open_empty()
+    p.drop_file(1, "phone.mp4", 500.0, 100.0)
+    p.opened(1, "video", "{\"id\":\"ph\",\"name\":\"phone.mp4\",\"len\":482001,\"first\":50,\"count\":4,\"width\":2160,\"height\":3840,\"fps\":59.94}")
+    let now = p.app.work.project.settings
+    assert now.canvas.width == 1080.0 && now.canvas.height == 1920.0 && now.fps == tempo.Rate.AT_60
+    // 241 pictures of 2000 ticks.
+    assert p.app.scene().clip(p.picked()) is .Some(c) && c.duration.ticks == 482000 && c.source_duration == .Some(tempo.Time { ticks: 482000 })
+    p.tool("undo")
+    assert p.app.clips == 0 && p.app.work.project.settings.fps == tempo.Rate.AT_30
+    // Several at once, and one of them a song.
+    for (ticket, name) in [(2u64, "song.wav"), (3u64, "phone.mp4")] { p.drop_with(ticket, name, 0.0, 0.0, 9) }
+    p.opened(2, "sound", "{\"id\":\"s9\",\"name\":\"song.wav\",\"len\":480000,\"first\":0,\"count\":0}")
+    p.opened(3, "video", "{\"id\":\"pal\",\"name\":\"pal.mp4\",\"len\":480000,\"first\":50,\"count\":4,\"width\":1920,\"height\":1080,\"fps\":25}")
+    assert p.app.clips == 2 && p.app.work.project.settings.fps == tempo.Rate.AT_25
+}
+
 test "of files that come together the video gives the frame, and a later one changes nothing" {
     let p = open_empty()
     for (ticket, name) in [(1u64, "song.wav"), (2u64, "photo.jpg"), (3u64, "phone.mp4")] { p.drop_with(ticket, name, 0.0, 0.0, 9) }

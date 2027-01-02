@@ -80,7 +80,7 @@ export const media = {
 	 * `original`: whether the server knows the file of the person that it was made of, as the browser can't play that one.
 	 * `sounds`: how many audio tracks it has, where the server counted them.
 	 */
-	add({ id, name, what, seconds, url, paint, width, height, silent, credit, words, unheard, light, original, font, role, sounds }) {
+	add({ id, name, what, seconds, url, paint, width, height, fps, silent, credit, words, unheard, light, original, font, role, sounds }) {
 		const length = what === "image" ? seconds || PICTURE : what === "model" ? MODEL : Math.max(seconds || 0, 0.001);
 		const count = what === "image" || what === "model" ? 1 : what === "video" ? Math.max(1, Math.round(length * PICTURES)) : 0;
 		const file = { what, url, paint, seconds: length, width, height, silent, credit, words, unheard, light, original, font, role, sounds };
@@ -94,12 +94,18 @@ export const media = {
 			sound: !!url && !silent && (what === "video" || what === "sound"),
 			wide: width > height,
 			...framed({ what, name, width, height, light }),
+			...(fps > 0 && { fps }),
 		};
 		// Another file may take the place of one that is here.
 		files.get(id)?.film.close();
 		files.set(id, file);
 		media.changes++;
 		return file.info;
+	},
+	/** How many pictures a second it has, where nobody knew when it came. */
+	rated(id, fps) {
+		const file = files.get(id);
+		if (file) file.info = { ...file.info, fps };
 	},
 	rename(id, name) {
 		const file = files.get(id);
