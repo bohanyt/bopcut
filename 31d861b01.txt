@@ -80,3 +80,5 @@ green subject text 6s
 green subject tracks 11s
 green subject voices 22s
 green subject texts 29s
+green subject waves 31s
+green subject words 24s
