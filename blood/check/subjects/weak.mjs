@@ -1,6 +1,9 @@
 // A computer without a graphics card and with a slow processor. Nothing here goes by the clock of this machine: it counts how
 // often the costly things are done, and looks that what stands still is what it always was.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { equal } from "../lib/checks.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { tone, wav } from "../lib/sounds.mjs";
@@ -13,8 +16,35 @@ const FILM = { id: "c1", name: "Colors", type: "video", mediaId: "v1", startTime
 const TONE = { id: "a1", name: "Tone", type: "audio", sourceType: "upload", mediaId: "s1", startTime: 0, duration: 6 * S, sourceDuration: 6 * S, trimStart: 0, trimEnd: 0, params: {} };
 const MADE = project("Weak", [scene("s", "Main scene", [track("t2", "Texts", "text", [TEXT])], track("m", "Video", "video", [FILM]), [track("t3", "Sound", "audio", [TONE])], { isMain: true })]);
 
+/** How long the large one is, in seconds. */
+const LONG = 60;
+/** A large one, upright as a phone records it: red, then green. */
+function large() {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), "weak-"));
+	try {
+		const of = (color) => ["-f", "lavfi", "-i", `color=${color}:s=1080x1920:r=10:d=${LONG / 2}`];
+		execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...of("red"), ...of("lime"), "-filter_complex", "concat=n=2,format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", `${folder}/tall.mp4`]);
+		return fs.readFileSync(`${folder}/tall.mp4`);
+	} finally {
+		fs.rmSync(folder, { recursive: true });
+	}
+}
+
 /** Runs in the page before anything else. */
 const counts = () => {
+	// What the page stands still for: a large video that is painted onto a canvas. And what is made while the film plays.
+	window.painted = 0;
+	window.seeks = [];
+	const draw = CanvasRenderingContext2D.prototype.drawImage;
+	CanvasRenderingContext2D.prototype.drawImage = function (image, ...rest) {
+		if (image instanceof HTMLVideoElement && image.videoHeight > 1000) window.painted++;
+		return draw.call(this, image, ...rest);
+	};
+	const { set, get } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+	Object.defineProperty(HTMLMediaElement.prototype, "currentTime", { get, set(at) {
+		window.seeks.push(!!window.editor?.report()?.playing);
+		set.call(this, at);
+	} });
 	window.sent = [];
 	window.told = [];
 	const copy = GPUQueue.prototype.copyExternalImageToTexture;
@@ -106,6 +136,34 @@ export default async function (first, check, { steps }) {
 		const cut = JSON.parse(await tab.evaluate(() => editor.projectText())).scenes[0].tracks.main.elements[0].duration / S;
 		if (!(cut >= clock - 0.02 && cut < clock + 0.5)) throw Error(`the film was at ${clock} s and the cut is at ${cut} s`);
 		return `${pictures} pictures, ${moves} moves, cut at ${cut.toFixed(2)} s with the film at ${clock.toFixed(2)} s`;
+	});
+	await check("the strip of a large video is made beside the page, and not while the film plays", async () => {
+		const other = `${id}-tall`;
+		const tall = { ...FILM, mediaId: "v2", duration: LONG * S, sourceDuration: LONG * S };
+		await steps.make(other, JSON.stringify(project("Tall", [scene("s", "Main scene", [], track("m", "Video", "video", [tall]), [track("t3", "Sound", "audio", [TONE])], { isMain: true })])));
+		steps.fill(other, [
+			{ id: "v2", name: "tall.mp4", kind: "video", duration: LONG, width: 1080, height: 1920, audio: 0, bytes: large() },
+			{ id: "s1", name: "tone.wav", kind: "audio", duration: 6, bytes: wav(6, tone(0.2)) },
+		]);
+		await tab.evaluate(() => void ((window.painted = 0), (seeks.length = 0)));
+		equal(await tab.evaluate((id) => editor.openShared(id), other), true, "opened");
+		await page.settle();
+		await whole();
+		const made = await tab.evaluate(() => seeks.length);
+		equal(await tab.evaluate(() => painted), 0, "how often a large video was painted in the page");
+		// Closer, the strip wants pictures it does not have. They come once the film stands.
+		await tab.locator("#surface").focus();
+		await page.key("Space");
+		await page.until(() => editor.report().playhead > 0.3 * 120000, "the film to play", 20000);
+		await tab.evaluate(() => void (seeks.length = 0));
+		for (let i = 0; i < 3; i++) await page.press("Zoom in");
+		await page.wait(900);
+		const during = await tab.evaluate(() => seeks.filter(Boolean).length);
+		await page.key("Space");
+		await page.settle();
+		const after = await tab.evaluate(() => seeks.length);
+		if (during > 1 || !(after > during)) throw Error(`${during} pictures while it played, ${after} in all`);
+		return `${made} pictures at first, ${during} while it played, ${after - during} after that`;
 	});
 	await check("no errors in the page", () => page.noErrors());
 	await page.close();

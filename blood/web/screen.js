@@ -6,6 +6,7 @@ import { held } from "./hands.js";
 import { hearLevels, levelsPlay, showLevels } from "./levels.js";
 import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
+import { pictureCame } from "./quiet.js";
 import { ear, onHeardOtherwise } from "./sound/ear.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
@@ -56,6 +57,8 @@ export class Screen {
 	/** The playhead this told the interface, or was told by it. */
 	#at = -1;
 	#told = new Set();
+	/** A whole picture was there. */
+	#isSeen = false;
 	/** The clock of what is told next. */
 	#telling = null;
 	/** The state of the parts when the selected texts were measured last, and whether that is to come. */
@@ -307,7 +310,14 @@ export class Screen {
 	}
 
 	#hear({ kind }) {
-		if (kind === "picture") this.#measure();
+		if (kind === "picture") {
+			this.#measure();
+			const { left } = (!this.#isSeen && this.#show?.stats) || {};
+			if (left && left.sources + left.spaces === 0) {
+				this.#isSeen = true;
+				pictureCame();
+			}
+		}
 		if (kind === "note") this.#tellSoon();
 	}
 

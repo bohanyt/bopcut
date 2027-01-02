@@ -1,10 +1,11 @@
 // The small pictures of film strips. Each is made when the interface draws it for the first time, one
 // after the other: first the ones that are on the screen now. Until then the closest picture of the
 // same file stands in.
-import { report, wake } from "./bridge.js";
+import { wake } from "./bridge.js";
 import { pictures } from "./draw/pictures.js";
 import { withFrame } from "./frames.js";
 import { modelPicture } from "./model-picture.js";
+import { plays, restsFor, waitWhile } from "./quiet.js";
 
 const SMALL_W = 128;
 const SMALL_H = 72;
@@ -20,8 +21,6 @@ const LATER = 400;
 /** Where a picture takes longer than this, in milliseconds, none is begun this long after something the person did. */
 const SLOW = 80;
 const HAND = 400;
-/** And it looks this often whether the film stands. */
-const LOOK = 150;
 
 let films = [];
 let made = [];
@@ -124,19 +123,11 @@ function wish(film, index) {
 		wishes.push({ film, index });
 }
 
-/** How long the last picture took from a file that was open, and when the person did something last, by the clock of the page. */
+/** How long the last picture took from a file that was open. */
 let took = 0;
-let touched = -Infinity;
-for (const kind of ["pointerdown", "pointerup", "keydown", "wheel"]) addEventListener(kind, () => (touched = performance.now()), { capture: true, passive: true });
-addEventListener("pointermove", ({ buttons }) => buttons && (touched = performance.now()), { capture: true, passive: true });
 
-/**
- * Waits for a moment in which a picture is in nobody's way. To look one up in a large video takes a slow computer as long as
- * many pictures of the film, and an answer to a press would come after it. A strip without any gets its first one all the same.
- */
-async function quiet(film) {
-	while (!film.closed && ((film.have.size && report()?.playing) || (took > SLOW && performance.now() - touched < HAND))) await new Promise((done) => setTimeout(done, LOOK));
-}
+/** Waits for a moment in which a picture is in nobody's way. A strip without any gets its first one all the same. */
+const goodMoment = (film) => waitWhile(() => !film.closed && ((film.have.size > 0 && plays()) || (took > SLOW && restsFor() < HAND)));
 
 /** So often a picture may fail before a film counts as one that can't be opened. */
 const TRIES = 3;
@@ -147,7 +138,7 @@ async function work() {
 	while (wishes.length) {
 		// Opening a file takes longest, so first all of the one that is open.
 		const next = Math.max(wishes.findIndex(({ film }) => film === open), 0);
-		await quiet(wishes[next].film);
+		await goodMoment(wishes[next].film);
 		// Others may be wanted by now.
 		if (!wishes[next]) continue;
 		const [{ film, index }] = wishes.splice(next, 1);
@@ -157,7 +148,7 @@ async function work() {
 		try {
 			const began = performance.now();
 			const seconds = ((index + 0.5) * film.file.seconds) / film.count;
-			const picture = await pictured(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)]);
+			const picture = await pictured(film.file, seconds, (paint) => [smallPicture(paint, SMALL_W, SMALL_H), film.whole && smallPicture(paint, ...film.whole)], [SMALL_W, SMALL_H]);
 			if (isOpen) took = performance.now() - began;
 			// The picture of a 3D model waits for a quiet moment, and no other film waits for it.
 			if (!picture && !film.closed) film.waits = setTimeout(() => {
@@ -183,8 +174,8 @@ async function work() {
 }
 
 /** What `use` makes of the picture of a file at a second of it, or null when a 3D model has none yet. */
-async function pictured(file, seconds, use) {
-	if (file.what !== "model") return withFrame(file, seconds, use);
+async function pictured(file, seconds, use, most) {
+	if (file.what !== "model") return withFrame(file, seconds, use, most);
 	const seen = modelPicture(file);
 	if (seen === null) throw Error("the model could not be drawn");
 	return seen ? use((ink, width, height) => ink.drawImage(seen, 0, 0, width, height)) : null;

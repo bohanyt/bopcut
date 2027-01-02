@@ -15,14 +15,17 @@ let timer = 0;
 /** The end of the last one that asked: two at once would each move the one video to their own moment. */
 let last = Promise.resolve();
 
-/** Calls `use(paint)`, where `paint(ink, width, height)` fills a box with the file at that moment. */
-export function withFrame(file, seconds, use) {
-	const mine = last.then(() => frameOf(file, seconds, use));
+/**
+ * Calls `use(paint)`, where `paint(ink, width, height)` fills a box with the file at that moment. `most` is the largest box that
+ * is filled, `[width, height]`: then the browser makes a large video small beside the page, which stood still for it before.
+ */
+export function withFrame(file, seconds, use, most = null) {
+	const mine = last.then(() => frameOf(file, seconds, use, most));
 	last = mine.catch(() => {});
 	return mine;
 }
 
-async function frameOf({ what, url, paint }, seconds, use) {
+async function frameOf({ what, url, paint }, seconds, use, most) {
 	if (paint) return use((ink, w, h) => paint(ink, w, h, seconds));
 	if (what === "image") {
 		const bitmap = await openPicture(url);
@@ -42,7 +45,22 @@ async function frameOf({ what, url, paint }, seconds, use) {
 	if (!shown.videoWidth) throw Error("it has no picture");
 	await showFrame(shown, seconds);
 	const { videoWidth, videoHeight } = shown;
+	const small = most && (await smallOf(shown, most));
+	if (small) {
+		const answer = use((ink, w, h) => cover(ink, w, h, small, small.width, small.height));
+		small.close();
+		return answer;
+	}
 	return use((ink, w, h) => cover(ink, w, h, shown, videoWidth, videoHeight));
+}
+
+/** What a video shows, still twice as large as it has to be for a box, so that it can be made smaller evenly. Null when it is no larger, or the browser can't. */
+async function smallOf(shown, [width, height]) {
+	const { videoWidth, videoHeight } = shown;
+	const share = 2 * Math.max(width / videoWidth, height / videoHeight);
+	if (share > 0.6) return null;
+	const size = { resizeWidth: Math.round(videoWidth * share), resizeHeight: Math.round(videoHeight * share), resizeQuality: "medium" };
+	return createImageBitmap(shown, size).catch(() => null);
 }
 
 function release() {
