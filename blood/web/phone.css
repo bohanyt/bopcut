@@ -77,6 +77,8 @@ body.fingers {
 #chosen button { flex: none; height: 44px; }
 /* The bar lies over the end of the sheet. What it adds is not wanted meanwhile. */
 .phone #bin.choosing { z-index: 2; }
+/* Else the last files can be scrolled out from under it. */
+.phone:not(.sideways) #bin:not(.choosing) > .panel { padding-bottom: 76px; scroll-padding-bottom: 68px; }
 #chosen button.signed { width: 44px; }
 #chosen button.go { padding: 0 18px; background: var(--accent); color: #fff; }
 .fingers .panel .easing .row .keep { height: 40px; padding: 0 14px; }
