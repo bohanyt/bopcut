@@ -384,11 +384,12 @@ export function showPageChrome(surface, player, recordKey) {
 	onFrame(({ state, surfaces }) => {
 		corner = surface.getBoundingClientRect();
 		let changed = state.chrome !== seen;
-		if (!state.playing) rest = "";
+		const runs = state.playing || goesQuick();
+		if (!runs) rest = "";
 		if (changed) {
 			seen = state.chrome;
 			const laid = chrome();
-			if (laid && state.playing && onlyTime(laid)) changed = false;
+			if (laid && runs && onlyTime(laid)) changed = false;
 			else if (laid) show(laid);
 		}
 		const slot = (id) => surfaces.find((slot) => slot.slotId === id);

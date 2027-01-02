@@ -2,8 +2,9 @@
 // host passes a plain letter or sign on by itself; this passes on the rest: keys with Ctrl or Alt, keys
 // with a name, signs with Shift, and letters of keyboards without Latin letters. In a text field all but
 // saving are the browser's own work.
-import { ALT, CTRL, inject, ready, send, SHIFT } from "./bridge.js";
+import { ALT, CTRL, inject, ready, send, SHIFT, tell } from "./bridge.js";
 import { pasteKey } from "./links.js";
+import { keyQuick } from "./quick.js";
 import { EV } from "./ui/abi.js";
 
 /** What a key with a name is called in a shortcut, and its code on the wire (ui/window/core.blood). */
@@ -223,10 +224,11 @@ export function passKeys() {
 			const f = /^f(\d+)$/.exec(name);
 			const code = f ? F1 + Number(f[1]) - 1 : (CODES[name] ?? name.codePointAt(0));
 			if (ONE_STEP.has(tool)) {
-				send({ kind: "keyHeld", again: event.repeat && isMoving });
+				// The key itself draws it.
+				tell({ kind: "keyHeld", again: event.repeat && isMoving });
 				isMoving = true;
 			}
-			const give = () => inject(EV.key, mods, code, 0);
+			const give = () => (event.repeat ? keyQuick(mods, code) : inject(EV.key, mods, code, 0));
 			if (mayPaste) pasteKey(give);
 			else give();
 		},
