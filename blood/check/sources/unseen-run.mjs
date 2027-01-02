@@ -17,7 +17,8 @@ const files = [{ id: "steady.mp4", width: 320, height: 180, silent: true }, { id
 const t = tally();
 const { server } = await serve();
 // The driver tells the browser to leave such pages alone. Here it may do as it does on a person's computer, only sooner.
-const launch = { ignoreDefaultArgs: ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] };
+// A browser without a screen shows every page, so this one needs a screen, such as that of xvfb-run.
+const launch = { headless: false, ignoreDefaultArgs: ["--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding"] };
 process.env.CHROME_ARGS = "--enable-features=Vulkan,IntensiveWakeUpThrottling:grace_period_seconds/1 --use-angle=swiftshader --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist";
 const { chrome, tab, said } = await open("long.html", { gpu: true, launch });
 const secondsOf = async (name, gently) => {

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-joined, blood-w10-shots]
-    paths: ['blood/web/sources/export.js', 'blood/web/sources/show.js', 'blood/web/sources/video.js', 'blood/web/sources/lean.js', 'blood/web/sources/sound.js', 'blood/web/sources/clock*.js', 'blood/web/sources/breaks.js', 'blood/check/sources/ten-run.mjs', 'blood/check/sources/unseen-run.mjs', 'blood/check/sources/sync-run.mjs', 'blood/web/gpu/stage.js', '.github/workflows/blood-long.yml']
+    paths: ['blood/web/sources/export.js', 'blood/web/sources/show.js', 'blood/web/sources/video.js', 'blood/web/sources/lean.js', 'blood/web/sources/sound.js', 'blood/web/sources/clock*.js', 'blood/web/sources/breaks.js', 'blood/check/sources/ten-run.mjs', 'blood/check/sources/unseen-run.mjs', 'blood/check/sources/sync-run.mjs', 'blood/check/sources/card-run.mjs', 'blood/web/gpu/stage.js', '.github/workflows/blood-long.yml']
 
 permissions:
   contents: read
@@ -65,7 +65,14 @@ jobs:
       - name: Listen
         run: |
           sh "$GITHUB_WORKSPACE/blood/check/packages.sh" ffmpeg
-          SCRATCH="$RUNNER_TEMP/sync" node sync-run.mjs hear "$RUNNER_TEMP"/written/*/sync.mp4
+          set -o pipefail
+          SCRATCH="$RUNNER_TEMP/sync" node sync-run.mjs hear "$RUNNER_TEMP"/written/*/sync.mp4 | tee "$RUNNER_TEMP/heard.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: blood-long-heard
+          path: ${{ runner.temp }}/heard.txt
+          retention-days: 3
 
   long:
     name: ${{ matrix.name }}
@@ -78,6 +85,7 @@ jobs:
           - { name: ten minutes with an effect from end to end, part: ten }
           - { name: four minutes in 1080p, part: ten, large: 1, minutes: 4 }
           - { name: a page nobody sees, part: unseen }
+          - { name: the card alone, part: card }
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -112,7 +120,7 @@ jobs:
       - name: Check
         run: |
           set -o pipefail
-          node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
+          ${{ matrix.part == 'unseen' && 'xvfb-run -a ' || '' }}node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
         env:
           LARGE: ${{ matrix.large }}
           MINUTES: ${{ matrix.minutes || 10 }}

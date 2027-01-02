@@ -156,7 +156,7 @@ test("an agent hears where a video would be cut into its shots, leaves a cut out
 		const got = await agents.tool("do", { ops });
 		return got.text ?? got.why;
 	};
-	assert.match(await ask({ do: "new", name: "Film" }, { do: "media.add", path: "scenes.mp4" }, { do: "place", media: "scenes", duration: scenes.count / FPS, id: "take" }), /3 place: ok/);
+	assert.match(await ask({ do: "new", name: "Film" }, { do: "media.add", path: "scenes.mp4" }, { do: "place", media: "scenes", duration: (scenes.count - 1) / FPS, id: "take" }), /3 place: ok/);
 	const told = await ask({ do: "moments.shots", clip: "take", try: true });
 	const seconds = scenes.cuts.map((at) => String(Math.round((at / FPS) * 1000) / 1000));
 	assert.deepEqual([...told.matchAll(/([\d.]+) sure/g)].map(([, at]) => at), seconds, told);
