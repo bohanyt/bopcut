@@ -154,10 +154,13 @@ priv fn collides(s: project.Scene, w: Work, i: u64) -> bool {
     false
 }
 
-/// For each piece, whether another one of its row plays at the same time.
+/// For each piece that follows another, whether another one of its row plays at the same time.
 priv fn who_meets(w: Work) -> Vec<bool> {
     let out: Vec<bool> = [false for _ in 0..w.pieces.len()]
+    let asked: Vec<bool> = [false for _ in 0..w.rows.len()]
+    for p in w.pieces { if p.follows && p.row < asked.len() { asked[p.row] = true } }
     for row in 0..w.rows.len() {
+        if !asked[row] { continue }
         let open: Vec<u64> = []
         for i in on_row(w, row) {
             let start = w.pieces[i].start
@@ -206,7 +209,9 @@ priv fn check_room(s: project.Scene, w: Work) fails { Refusal } {
     for i in 0..w.pieces.len() {
         if !w.pieces[i].gone && end_of(w.pieces[i]) >= tempo.Time.MOST && (i >= w.old || old_clip(s, w, i).end() < tempo.Time.MOST) { fail .TooLate }
     }
+    let other = other_rows(s, w)
     for row in 0..w.rows.len() {
+        if !other[row] { continue }
         let open: Vec<u64> = []
         for i in on_row(w, row) {
             let start = w.pieces[i].start
@@ -215,6 +220,22 @@ priv fn check_room(s: project.Scene, w: Work) fails { Refusal } {
             open.push(i)
         }
     }
+}
+
+/// For each row, whether a clip came to it or has other times. On the others nothing can meet that did not before.
+priv fn other_rows(s: project.Scene, w: Work) -> Vec<bool> {
+    let out: Vec<bool> = [false for _ in 0..w.rows.len()]
+    for i in w.old..w.pieces.len() { if w.pieces[i].row < out.len() { out[w.pieces[i].row] = true } }
+    let i: u64 = 0
+    for r in w.rows {
+        let t = s.track_at(r.at ?? continue) ?? continue
+        for c in t.clips {
+            let p = w.pieces[i]
+            if (p.row != p.was || p.start != c.start || p.duration != c.duration) && p.row < out.len() { out[p.row] = true }
+            i += 1
+        }
+    }
+    out
 }
 
 priv fn edits_of(s: project.Scene, mut w: Work) -> Vec<project.Edit> {
@@ -232,7 +253,11 @@ priv fn edits_of(s: project.Scene, mut w: Work) -> Vec<project.Edit> {
         }
         below = .Some(row)
     }
-    for i in 0..w.old { if w.pieces[i].gone { emit_clip_gone(mut e, w.pieces[i].id) } }
+    // From the last one on: then none of the others moves up for each that goes, nor makes way when it comes back.
+    for k in 0..w.old {
+        let i = w.old - 1 - k
+        if w.pieces[i].gone { emit_clip_gone(mut e, w.pieces[i].id) }
+    }
     for i in 0..w.pieces.len() {
         let p = w.pieces[i]
         if p.gone { continue }

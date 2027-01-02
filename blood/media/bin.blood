@@ -26,6 +26,8 @@ priv struct File {
     link_to: Option<f64>
     /// Of a found sound: its source and what it is called there, and who made it.
     origin: Option<str>
+    /// Of a file that was made of another one, which the browser can't play: where that one lies, outside of the project.
+    original: Option<str>
     credit: Option<Credit>
     /// What is there is a small copy, and the size is that of the full one, which takes its place.
     light: Option<Light>
@@ -98,7 +100,8 @@ priv fn read_file(n: std.json.DocNode, mut out: Vec<File>) {
     let link_from = number_in(n, "linkFrom")
     let link_to = number_in(n, "linkTo")
     let origin = text_in(n, "origin")
-    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, credit: credit_in(n), light: light_in(n), font: face_in(n), role: text_in(n, "for") ?? "" })
+    let original = text_in(n, "original")
+    out.push(File { id, name, path, kind, copied, duration, width, height, fps, audio, bytes, words, heard, link, link_from, link_to, origin, original, credit: credit_in(n), light: light_in(n), font: face_in(n), role: text_in(n, "for") ?? "" })
 }
 
 priv fn light_in(n: std.json.DocNode) -> Option<Light> {
@@ -186,6 +189,7 @@ priv fn file_json(f: File) -> str {
     if f.link_from is .Some(x) { v.number("linkFrom", x) }
     if f.link_to is .Some(x) { v.number("linkTo", x) }
     if f.origin is .Some(from) { v.text("origin", from) }
+    if f.original is .Some(at) { v.text("original", at) }
     if f.credit is .Some(c) { v.json("credit", credit_json(c)) }
     if f.light is .Some(l) { v.json("light", light_json(l)) }
     if !f.role.is_empty() { v.text("for", f.role) }

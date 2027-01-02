@@ -459,6 +459,7 @@ test("a film that is too slow for the computer has the rest move seldom, until i
 });
 
 test("a dropped folder gives what lies in it: all of a hundred files without a word, and a file that can't be read costs only itself", async () => {
+	globalThis.document ??= { documentElement: { lang: "en" } };
 	const file = (name, isBroken) => ({ name, isDirectory: false, file: (done, fail) => (isBroken ? fail(Error("gone")) : done({ name })) });
 	const folder = (name, entries) => ({ name, isDirectory: true, createReader: () => ({ readEntries: (done) => done(entries.splice(0, 40)) }) });
 	const dropped = (...all) => openDropped({ items: all.map((entry) => ({ kind: "file", webkitGetAsEntry: () => entry, getAsFile: () => ({ name: entry.name }) })) });

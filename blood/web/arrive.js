@@ -1,6 +1,6 @@
 // A video or a link that a person puts on a page of projects: it gets a new project, and the editor opens with it
 // (arrived.js). Nothing of the editor itself is loaded for it, so that the first page can use it too.
-import { asKnown, isForServer, openOrRemake, remaking } from "./open-file.js";
+import { asKnown, isForServer, openOrRemake } from "./open-file.js";
 import { sendFile } from "./send-file.js";
 import { withTool } from "./tools.js";
 import { say } from "./words.js";
@@ -29,48 +29,71 @@ async function factsOf(file) {
 
 const isWhole = ({ name }) => /\.bopcut$/i.test(name);
 
+/** What is heard of a file where there is no line for each. */
+const silent = () => ({ far() {}, gone() {} });
+
 /**
  * Opens the editor with these files on the timeline, or with the window for this link. The first project file is the
- * project they go into, and each other one gets its own. Files that are added to `files` meanwhile come too. `tell`
- * hears what happens in a line, and `why` is what was left out already. Answers false when nothing could be used; the line says why then.
+ * project they go into, and each other one gets its own. `given.add` takes more files meanwhile, until the editor opens. `tell`
+ * hears what happens in a line, and `row(name, stopped)` gives a file that takes long a line of its own, as `coming` does in the
+ * editor. `given.why` is what was left out already. Answers false when nothing could be used; the line says why then.
  */
-export async function arrive({ files = [], link, why }, tell) {
+export async function arrive(given, tell, row = silent) {
+	const { files = [], link, why } = given;
 	const go = (id, more = []) => {
 		location.assign(new URL(`web/?${new URLSearchParams([["shared", id], ...more])}`, AT));
 		return true;
 	};
 	const cannot = (file, error) => `${say(`Can't open ${file.name}`, `${file.name} tidak bisa dibuka`)}: ${error.message}`;
+	let project = null;
+	let made = null;
+	let hasFonts = false;
+	let hasWhole = false;
+	const missed = why ? [why] : [];
+	/** One question for a tool, and one answer, for all of them. */
+	const group = {};
+	const projectNow = async () => (project ??= await (made ??= newProject()));
+	const sends = async (given) => {
+		let file = given;
+		let line = null;
+		try {
+			file = await asKnown(given);
+			const far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
+			if (isWhole(file)) {
+				far(0);
+				const { id, fonts } = await sendFile(new URL("projects/file", AT), file, { far });
+				if (!project) [project, hasFonts] = [id, !!fonts];
+				hasWhole = true;
+				return null;
+			}
+			const { remake: isOther, ...facts } = await factsOf(file);
+			const address = new URL(`media/${encodeURIComponent(await projectNow())}`, AT);
+			if (!isOther) {
+				far(0);
+				return (await withTool(() => sendFile(new URL(`?${new URLSearchParams(facts)}`, address), file, { far }), group)).media;
+			}
+			let isStopped = false;
+			line = row(file.name, () => (isStopped = true));
+			line.far(say("waiting", "menunggu"));
+			const { remake } = await import("./remake.js");
+			return (await withTool(() => remake(address, file, { far: line.far, isStopped: () => isStopped }), group)).media;
+		} catch (error) {
+			if (!error.isStop) tell(missed[missed.push(cannot(file, error)) - 1]);
+			return null;
+		} finally {
+			line?.gone();
+		}
+	};
 	try {
 		if (link) return go(await newProject(), [["link", link]]);
-		files.sort((one, other) => isWhole(other) - isWhole(one));
-		let project = null;
-		const there = [];
-		const missed = why ? [why] : [];
-		let hasWhole = false;
-		let hasFonts = false;
-		for (const given of files) {
-			let file = given;
-			try {
-				file = await asKnown(given);
-				let far = (part) => tell(`${file.name}: ${Math.floor(part * 100)}%`);
-				if (isWhole(file)) {
-					far(0);
-					const { id, fonts } = await sendFile(new URL("projects/file", AT), file, { far });
-					if (!project) [project, hasFonts] = [id, !!fonts];
-					hasWhole = true;
-					continue;
-				}
-				const facts = await factsOf(file);
-				project ??= await newProject();
-				if (facts.remake) far = (part) => tell(part < 1 ? `${file.name}: ${Math.floor(part * 100)}%` : remaking(file));
-				far(0);
-				const { media } = await withTool(() => sendFile(new URL(`media/${encodeURIComponent(project)}?${new URLSearchParams(facts)}`, AT), file, { far }));
-				there.push(["place", media]);
-			} catch (error) {
-				missed.push(cannot(file, error));
-				tell(missed.at(-1));
-			}
-		}
+		// The project that the others go into comes first.
+		for (const file of files.filter(isWhole)) await sends(file);
+		const all = files.filter((file) => !isWhole(file)).map(sends);
+		given.add = (more) => void all.push(...more.map(sends));
+		// Those that come meanwhile are waited for too.
+		for (let n = 0; n < all.length; ) await Promise.all(all.slice(0, (n = all.length)));
+		given.add = null;
+		const there = (await Promise.all(all)).filter(Boolean).map((media) => ["place", media]);
 		if (!there.length && !hasWhole) return false;
 		if (missed.length) sessionStorage.setItem(MISSED, missed.join(". "));
 		else tell("");

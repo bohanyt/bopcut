@@ -203,6 +203,7 @@ pub struct Editor {
     /// What the sounds say for the timeline, and of which state of the project, see `heard.blood`.
     pub heard: Heard = Heard.none()
     heard_for: str = ""
+    heard_said: str = ""
     /// The drawings of the sound of the clips in view, see `waves.blood`: by the clip, for which opened scene, and how
     /// far the numbers of their pictures, the drawings and what the page knows of them have come.
     pub waves: Map<str, Wave> = Map.new()
@@ -288,6 +289,8 @@ pub struct Editor {
     scrubbing: bool = false
     bar: Option<Held> = .None
     pub widths: Widths = Widths.none()
+    /// Goes up when something changed that clips are drawn with and that no track knows of, see `row_stamp`.
+    looks: u64 = 0
     pub menu: Option<Menu> = .None
     pub quality: Sharpness = .Automatic
     /// How large the picture stands in its card.
@@ -503,7 +506,7 @@ priv fn Editor.played_to(mut s: Editor, told: i64) {
 
 priv fn Editor.hear(mut s: Editor, move n: News) {
     match move n {
-        .Widths { face, size, texts, widths } => s.widths.learn(face, size, texts, widths)
+        .Widths { face, size, texts, widths } => { s.widths.learn(face, size, texts, widths); s.looks += 1 }
         // `on` sends what these mean.
         .Press { .. } => {}
         .Typed { .. } => {}
@@ -534,7 +537,10 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
             s.delete()
         }
         .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
-        .Shots { clip, at, off } => s.shots = ShotMarks { clip, at, off }
+        .Shots { clip, at, off } => {
+            let now = ShotMarks { clip, at, off }
+            if now != s.shots { s.shots = move now; s.looks += 1 }
+        }
         .Known { field, json } => s.learn(field, json)
         .Tile { feature, key, x, y } => s.panel_drop(feature, key, x, y)
         .Swap { clip, x, y, file } => s.swap_in(clip, x, y, file)

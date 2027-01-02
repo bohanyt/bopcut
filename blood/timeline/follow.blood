@@ -4,10 +4,15 @@ namespace timeline
 
 priv fn follow(s: project.Scene, how: How, mut ids: Ids, mut w: Work) {
     let cuts: Vec<(u64, u64)> = []
+    let changed = changed_clips(s, w)
     for i in 0..w.old {
         let c = old_clip(s, w, i)
         if c.links.caption_of is .Some(id) {
-            if find_piece(s, w, id) is .Some(j) { follow_words(s, how, mut ids, mut w, i, j) }
+            // Most captions belong to a clip that stays what it is.
+            if !changed.has(id) { continue }
+            let owner = find_piece(s, w, id)
+            if owner is .Some(j) { follow_words(s, how, mut ids, mut w, i, j) }
+            if !is_same(s, w, i) { changed.add(old_clip(s, w, i).id) }
         } else if c.links.transition_of is .Some(id) {
             if find_piece(s, w, id) is .Some(j) { cuts.push((i, j)) }
         }
@@ -17,6 +22,33 @@ priv fn follow(s: project.Scene, how: How, mut ids: Ids, mut w: Work) {
     for (i, j) in cuts { follow_cut(s, how, mut w, i, j) }
     follow_picture(s, mut w)
     relink(s, how, mut ids, mut w)
+}
+
+/// Ids, mostly very few: then comparing them is quicker than a table.
+priv struct Names { few: Vec<str> = [], all: Set<str> = Set.new() }
+
+priv fn Names.has(n: Names, id: str) -> bool { if n.all.is_empty() { n.few.contains(id) } else { n.all.contains(id) } }
+
+priv fn Names.add(mut n: Names, id: str) {
+    if n.all.is_empty() && n.few.len() < 8 { n.few.push(id.clone()); return }
+    for one in std.mem.take(mut n.few) { let _ = n.all.insert(one.clone()) }
+    let _ = n.all.insert(id.clone())
+}
+
+/// The clips of the scene that are not what and where they were, see `is_same`.
+priv fn changed_clips(s: project.Scene, w: Work) -> Names {
+    let out = Names {}
+    for i in w.old..w.pieces.len() { if w.pieces[i].cut_from is .Some(j) { out.add(w.pieces[j].id) } }
+    let i: u64 = 0
+    for r in w.rows {
+        let t = s.track_at(r.at ?? continue) ?? continue
+        for c in t.clips {
+            let p = w.pieces[i]
+            if p.gone || p.clip.is_some() || p.start != c.start || p.duration != c.duration || p.trim_start != c.trim_start { out.add(c.id) }
+            i += 1
+        }
+    }
+    out
 }
 
 /// What is left of the clip `j` of the scene: itself and the parts cut off from it, in the order of time.

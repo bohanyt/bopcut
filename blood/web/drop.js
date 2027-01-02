@@ -8,6 +8,7 @@ import { draggedIn, holdsFiles } from "./drop-parse.js";
 import { bringPicture, takeLink } from "./links.js";
 import { isForServer, isTable, lottieOf } from "./open-file.js";
 import { media } from "./media.js";
+import { infoFor } from "./rate.js";
 import { draggedTile, TILE } from "./panel.js";
 import { positionIn } from "./pointer.js";
 import { swapFor } from "./swap.js";
@@ -136,8 +137,9 @@ export function putFiles(files, x, y) {
 	// One file goes where it was dropped, and beside the timeline and the picture after the end.
 	const drop = others.length > 1 || (!x && !y) ? newDrop() : 0;
 	const same = [];
+	const group = {};
 	const all = others.map(async (file) => {
-		const how = await take(file, x, y, drop);
+		const how = await take(file, x, y, drop, group);
 		if (how === "same") same.push(file.name);
 		return how;
 	});
@@ -153,20 +155,22 @@ function putTile({ feature, key, keys = [key] }, [x, y], isSwap) {
 }
 
 /** Answers "same" for a file the project had already, and "missed" for one that can't be opened. */
-async function take(file, x, y, drop) {
+async function take(file, x, y, drop, group) {
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.name, x, y, drop });
 	try {
-		const taken = await bring(file);
+		const taken = await bring(file, group);
 		// What it is, is known when it is there. A font has no clip, and a photo with its light is for a 3D scene.
 		if (isTable(file) || isForServer(file)) {
 			send({ kind: "failed", ticket, why: "" });
 			if (taken && taken.what !== "font" && !/\.hdr$/i.test(file.name)) await placeFile(taken.info.id, x, y);
 			else note("");
-		} else if (taken) send({ kind: "opened", ticket, what: taken.what, media: taken.info });
+		} else if (taken) send({ kind: "opened", ticket, what: taken.what, media: (await infoFor(taken.info.id)) ?? taken.info });
 		return taken?.isSame ? "same" : "";
 	} catch (error) {
-		send({ kind: "failed", ticket, why: error.message });
-		return "missed";
+		// Who stopped it knows that, and "Opening" is not true any more.
+		if (error.isStop) note("");
+		send({ kind: "failed", ticket, why: error.isStop ? "" : error.message });
+		return error.isStop ? "" : "missed";
 	}
 }

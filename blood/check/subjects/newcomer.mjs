@@ -19,7 +19,10 @@ const S = 120_000;
 /** The phone's video: three parts of so many seconds, and the one in the middle is boring. */
 const PART = 4;
 
-export const seconds = 480;
+export const seconds = 660;
+
+/** What the bright recording shows, from top to bottom: skin, leaves, sky and a white wall. */
+const COLOURS = [[200, 120, 90], [60, 140, 60], [70, 110, 190], [235, 235, 235]];
 
 /** The files of this person. */
 function makeFiles(folder) {
@@ -32,6 +35,16 @@ function makeFiles(folder) {
 	ffmpeg(...made("testsrc2=s=1280x720:r=30:d=3"), ...made("sine=300:d=3"), ...packed, `${folder}/lying.mp4`);
 	ffmpeg("-display_rotation", "90", "-i", `${folder}/lying.mp4`, "-c", "copy", `${folder}/turned.mp4`);
 	ffmpeg(...made("testsrc2=s=720x1280:r=30:d=2"), ...made("sine=300:d=2"), "-c:v", "libx265", "-x265-params", "log-level=none", "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-c:a", "aac", `${folder}/IMG_0001.MOV`);
+	const phone = ["-c:v", "libx265", "-preset", "ultrafast", "-tag:v", "hvc1"];
+	ffmpeg(...made("testsrc=s=720x1280:r=30:d=2"), ...phone, "-x265-params", "log-level=none", "-pix_fmt", "yuv420p", `${folder}/IMG_0002.MOV`);
+	ffmpeg("-stream_loop", "89", "-i", `${folder}/IMG_0002.MOV`, "-c", "copy", `${folder}/IMG_0004.MOV`);
+	// As a phone writes bright light: HLG in ten bits. Four colours stand above each other.
+	const light = "zscale=tin=iec61966-2-1:pin=bt709:min=gbr:rin=pc:p=bt709:t=linear:m=gbr:npl=203,format=gbrpf32le,zscale=tin=linear:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le";
+	const colours = COLOURS.flatMap((rgb) => made(`color=0x${Buffer.from(rgb).toString("hex")}:s=720x320:r=30:d=2,format=gbrp`));
+	const named = ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_range", "tv"];
+	ffmpeg(...colours, "-filter_complex", `vstack=${COLOURS.length},${light}`, ...phone, "-x265-params", "log-level=none:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", ...named, `${folder}/IMG_0003.MOV`);
+	// Lines of one pixel: only the whole file has them.
+	ffmpeg(...made("color=black:s=3840x2160:r=60000/1001:d=0.5,format=gray,geq=lum='255*mod(X,2)'"), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p", `${folder}/large.mp4`);
 	ffmpeg(...made("sine=660:d=90"), "-c:a", "libmp3lame", `${folder}/song.mp3`);
 	fs.writeFileSync(`${folder}/letter.docx`, "PK no film");
 	fs.writeFileSync(`${folder}/broken.mp4`, Buffer.alloc(20000, 7));
@@ -155,17 +168,79 @@ export default async function (_, check) {
 			equal(await tab.locator("#tools").count(), 0, "questions");
 		});
 
-		await check("a video of an iPhone that the browser can't play asks for FFmpeg, and is there after a yes", async () => {
-			await drop(["IMG_0001.MOV"], [600, 400]);
+		await check("videos of an iPhone ask for FFmpeg once, are seen waiting, also one dropped meanwhile, and are all there after a yes", async () => {
+			await drop(["IMG_0001.MOV", "IMG_0002.MOV"], [600, 400]);
 			await tab.locator("#tools .yes").waitFor({ timeout: 15000 });
+			await drop(["IMG_0003.MOV"], [600, 400]);
+			await page.until(() => document.querySelectorAll("#arriving li").length === 3, "a line for each", 10000);
+			equal((await tab.locator("#arriving li").allTextContents()).every((text) => /waiting/.test(text)), true, "they wait");
+			equal(await tab.locator("#tools").count(), 1, "questions");
 			await page.look("needs");
 			await click(await middle("#tools .yes"));
-			await tab.waitForURL(/shared=/, { timeout: 60000 });
-			await inEditor(1);
+			await tab.waitForURL(/shared=/, { timeout: 90000 });
+			await inEditor(3);
 			const { frame, main } = await film();
 			equal(frame, "720 x 1280", "the frame");
-			equal(JSON.stringify(main), '[["IMG_0001.mp4",0,2]]', "the film");
+			equal(JSON.stringify(main), '[["IMG_0001.mp4",0,2],["IMG_0002.mp4",2,2],["IMG_0003.mp4",4,2]]', "the film");
 			return counted();
+		});
+
+		await check("the bright recording of a phone has its colours in the picture", async () => {
+			const at = await page.stillAt(5, "bright", { width: 180, height: 320 });
+			const seen = [];
+			for (const [i, wanted] of COLOURS.entries()) {
+				const got = await at(90, 40 + i * 80);
+				seen.push(got.join(" "));
+				if (wanted.some((v, k) => Math.abs(v - got[k]) > 26)) throw Error(`${wanted} became ${got}`);
+			}
+			return seen.join(" | ");
+		});
+
+		const copies = (name) => fs.readdirSync(data, { recursive: true }).filter((file) => path.basename(`${file}`).startsWith(name));
+		await check("the same recording dropped again is not converted again, and is the same file", async () => {
+			await page.key("End");
+			await drop(["IMG_0001.MOV"], await middle("#preview"));
+			await inEditor(4);
+			const used = await tab.evaluate(() => new Set(JSON.parse(editor.projectText()).scenes[0].tracks.main.elements.map(({ mediaId }) => mediaId)).size);
+			equal(used, 3, "the files of the four clips");
+			equal(copies("IMG_0001").filter((name) => name.endsWith(".mp4")).length, 1, "converted ones");
+		});
+
+		await check("a long one says how far it is, and can be stopped", async () => {
+			await drop(["IMG_0004.MOV"], await middle("#preview"));
+			await page.until(() => /converting [1-9]\d?%/.test(document.querySelector(".coming")?.textContent), "how far it is", 60000);
+			await page.look("converting");
+			await click(await middle(".coming button"));
+			await page.until(() => !document.querySelector(".coming"), "the line to go", 5000);
+			await page.wait(1500);
+			equal((await page.report()).clips, 4, "clips");
+			equal(copies("IMG_0004").length, 1, "only the one of the person");
+			equal(await note(), "", "what is said");
+		});
+
+		await check("a large video gives a frame of 1080 at 60 a second, and is whole in an export of 4K", async () => {
+			await tab.goto(`${editor.at}/`);
+			await tab.locator("li a").first().waitFor();
+			await drop(["large.mp4"], [900, 600]);
+			await tab.waitForURL(/shared=/, { timeout: 20000 });
+			await inEditor(1);
+			equal((await film()).frame, "1920 x 1080", "the frame");
+			equal(await tab.evaluate(() => JSON.stringify(JSON.parse(editor.projectText()).settings.fps)), '{"numerator":60,"denominator":1}', "the rate");
+			await tab.evaluate(() => (window.showSaveFilePicker = undefined));
+			await tab.locator('#head [data-key="export"]').click();
+			await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 20000);
+			await tab.locator('#export select[aria-label="Size"]').selectOption("2160");
+			await page.until(() => /4K/.test(document.querySelector("#export")?.textContent), "the plan for 4K", 10000);
+			const download = tab.waitForEvent("download", { timeout: 120000 });
+			await tab.locator("#export .go").click();
+			const made = await (await download).path();
+			const raw = execFileSync("ffmpeg", ["-v", "error", "-i", made, "-frames:v", "1", "-vf", "crop=256:16:1000:1000,format=gray", "-f", "rawvideo", "pipe:1"]);
+			equal(execFileSync("ffprobe", ["-v", "error", "-of", "csv=p=0", "-select_streams", "v", "-show_entries", "stream=width,height", made], { encoding: "utf8" }).trim(), "3840,2160", "the size of the file");
+			let sharp = 0;
+			for (let i = 1; i < 256; i++) sharp += Math.abs(raw[i] - raw[i - 1]) / 255;
+			if (!(sharp > 90)) throw Error(`the lines are gone: ${sharp.toFixed(1)}`);
+			await page.key("Escape");
+			return `lines ${sharp.toFixed(0)}`;
 		});
 
 		await check("the phone's video is a film that stands, from a drop anywhere on the first page", async () => {
@@ -552,8 +627,8 @@ export default async function (_, check) {
 			equal(y + height <= 560, true, "the button of the export is in the window");
 		});
 		await check("no errors in the tab", () => {
-			// The video that needs FFmpeg is refused once, and what was being read when the page is left is cut off: the reader says so in one of two ways.
-			page.errors = page.errors.filter((error) => !/remake=1|Retrying failed fetch|Attempting to resume/.test(error));
+			// Each video that needs FFmpeg is refused once, and what was being read when the page is left is cut off: the reader says so in one of two ways.
+			page.errors = page.errors.filter((error) => !/status of 4\d\d.*\/media\/|Retrying failed fetch|Attempting to resume/.test(error));
 			page.noErrors();
 		});
 	} finally {

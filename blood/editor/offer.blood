@@ -61,8 +61,9 @@ fn Editor.look_offer(mut s: Editor) {
     // In another scene it waits until they are back.
     if s.offer_here() is .Some(now) { if !upright || !s.came(now.media).contains(now.clip) { s.end_offer() } }
     let files: Vec<str> = []
-    for c in s.scene().tracks.main.clips { if source_of(c) is .Some(id) { if !files.contains(id) { files.push(id) } } }
-    for t in s.scene().tracks.overlay { for c in t.clips { if c.content is .Video(id) { if !files.contains(id) { files.push(id.clone()) } } } }
+    // The rows were just brought in line: only a track that changed was looked through for it.
+    for r in s.rows { if r.place == .Main { files = r.films.clone() } }
+    for r in s.rows { if r.place != .Main { for id in r.films { if !files.contains(id) { files.push(id.clone()) } } } }
     let at = s.had.find_index({ one => one.scene == scene }) ?? { s.had.push(Had { scene, files, upright }); return }
     let turned = upright && !s.had[at].upright
     s.had[at].upright = upright
