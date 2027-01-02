@@ -108,10 +108,13 @@ report.still = async (seconds) => {
 report.export = async (from, to) => {
 	const made = await show.export({ from, to, sound: false });
 	const video = Object.assign(document.createElement("video"), { muted: true, src: URL.createObjectURL(new Blob([made.bytes], { type: "video/mp4" })) });
+	const at = (to - from) / 2;
 	await new Promise((done, fail) => {
-		video.onseeked = done;
+		// "seeked" can come before the frame does: on a busy computer there is no picture to draw by then.
+		const look = () => video.requestVideoFrameCallback((_, { mediaTime }) => (Math.abs(mediaTime - at) < 0.1 ? done() : look()));
+		look();
 		video.onerror = () => fail(Error(video.error?.message));
-		video.currentTime = (to - from) / 2;
+		video.currentTime = at;
 	});
 	ink.drawImage(video, 0, 0);
 	return made.notes;
