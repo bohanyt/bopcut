@@ -58,7 +58,7 @@ const PEN_LENGTH = 7.5;
 const PEN_PART = 0.55;
 /**
  * A ring that is wider than a curve of the letter is round has holes in Chrome, at some sizes and not at others: over the dot
- * of an i what lies behind the text shows. So it is drawn once more at these shares of its width, inside itself.
+ * of an i what lies behind the text shows. So one that is not see-through is drawn once more at these shares of its width, inside itself.
  */
 const WITHIN = [0.85, 0.6, 0.3];
 /** The room between a text and the edge of its box, and the line around the box, are given for a text of this `fontSize` and grow with the size. */
@@ -859,22 +859,10 @@ export class Texts {
 					};
 					ink.strokeStyle = style[`stroke.${pass}.color`];
 					stroke(1);
-					// A canvas names a colour that is not see-through as #rrggbb. Letters on their way in would show the rings through each other.
-					const isSolid = ink.strokeStyle.startsWith("#");
-					if (ink.globalAlpha >= 1 && (isSolid || pass === "outer"))
-						for (const share of WITHIN) {
-							// Nearer to its edge than a point it would make the edge itself darker, and a thin line in a small picture wider.
-							if (((1 - share) * whole * p.grow * q) / 2 < 1) continue;
-							if (!isSolid) {
-								// What is there is taken away first, so that the ring stays as see-through as it is.
-								ink.globalCompositeOperation = "destination-out";
-								ink.strokeStyle = "#000";
-								stroke(share);
-								ink.globalCompositeOperation = "source-over";
-								ink.strokeStyle = style[`stroke.${pass}.color`];
-							}
-							stroke(share);
-						}
+					// A canvas names a colour that is not see-through as #rrggbb. Through any other, and through letters on their way in, the rings would show.
+					// Nearer to its edge than a point it would make the edge itself darker, and a thin line in a small picture wider.
+					if (ink.globalAlpha >= 1 && ink.strokeStyle.startsWith("#"))
+						for (const share of WITHIN) if (((1 - share) * whole * p.grow * q) / 2 >= 1) stroke(share);
 				}
 				ink.restore();
 			}

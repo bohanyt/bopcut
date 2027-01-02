@@ -92,7 +92,8 @@ report.paint = async (c) => {
 
 /**
  * Of an outlined text at each of these scales: the points inside the outline through which one sees what lies behind, the
- * most opacity of the outline itself, and how much of it there is, as on a picture of the whole size.
+ * most opacity of the outline itself, the points of finer lines inside it, and how much of it there is, as on a picture of the
+ * whole size.
  */
 report.holes = async (c, scales) => {
 	await texts.ready([c.settings]);
@@ -117,13 +118,17 @@ report.holes = async (c, scales) => {
 		let holes = 0;
 		let most = 0;
 		let ink = 0;
+		let lines = 0;
 		for (let at = 0; at < outside.length; at++) {
 			ink += opacity(at);
+			// Less there than two points to the left and to the right, which are alike: a line inside the outline.
+			const beside = opacity(at - 2);
+			if (at % width > 1 && at % width < width - 2 && beside > 64 && Math.abs(beside - opacity(at + 2)) < 2 && beside - opacity(at) > 8) lines++;
 			if (!outside[at] && opacity(at) < 64) holes++;
 			// The outline is black, the letters are not.
 			if (data[at * 4] < 8 && data[at * 4 + 1] < 8 && data[at * 4 + 2] < 8) most = Math.max(most, opacity(at));
 		}
-		return { holes, most, ink: ink / 255 / scale ** 2 };
+		return { holes, most, lines, ink: ink / 255 / scale ** 2 };
 	});
 };
 
