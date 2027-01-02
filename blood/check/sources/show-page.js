@@ -274,7 +274,9 @@ report.late = ({ text, files, release = null, to = null, stopAt = null, after = 
 				out.at = second.stop();
 				out.played = await read();
 				// It went to its end, where there is no picture any more: the one before it is looked at.
-				if (out.at >= made.seconds) second.at((out.at = made.seconds - 0.1));
+				if (out.at >= made.seconds) out.at = made.seconds - 0.1;
+				// As a page does: the canvas has the last picture before it was stopped.
+				second.at(out.at);
 				await whole(second, out.at);
 				second.resize(320, 180);
 			}

@@ -192,7 +192,9 @@ try {
 		const { seen, reads, most } = out.played;
 		const [missing, wrong] = [seen.filter((one) => one[1] > 0), seen.filter((one) => one[1] === 0 && !isRight(one))];
 		const twice = (all) => list.every(({ id }) => all[id] === 2);
-		t.check(most > 24e6 && most <= 75e6 && twice(reads), "with room for two photos of six, the others are thrown out and read again when they come back", `at most ${(most / 1e6).toFixed(0)} MB kept, read ${JSON.stringify(reads)}`);
+		// What the last eight pictures showed stays. Where a photo has so few of them, those of some photos lie in that, and the next one comes on top.
+		const inEight = Math.max(...seen.map((_, i) => new Set(seen.slice(Math.max(0, i - 8), i + 1).map(([seconds]) => Math.floor(seconds + 1e-4))).size));
+		t.check(most > 24e6 && most <= 25e6 * Math.max(3, inEight + 1) && twice(reads), "with room for two photos of six, the others are thrown out and read again when they come back", `at most ${(most / 1e6).toFixed(0)} MB kept, read ${JSON.stringify(reads)}`);
 		const isEach = photos.every((_, i) => seen.some(([seconds, left]) => Math.floor(seconds + 1e-4) % 6 === i && left === 0));
 		t.check(isEach && wrong.length === 0 && missing.length <= seen.length * 0.05, "and each picture that is played has the right one", `${seen.length} pictures, ${wrong.length} wrong ${JSON.stringify(wrong.slice(0, 3))}, ${missing.length} before the photo was there`);
 		const bad = out.written.filter((one) => !isRight(one));

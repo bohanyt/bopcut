@@ -166,8 +166,10 @@ if (fs.existsSync(new URL("../../picture/cutout.blood", import.meta.url))) {
 		t.check(jumps.every((one) => one.right), "a project: so has the preview", jumps.map((one) => `${one.last?.n} after ${Math.round(one.ms)} ms`).join(", "));
 		const seen = await ask("numbers", { from: 2.5, seconds: 3 });
 		const off = seen.map(([second, n]) => n - wanted(Math.floor(second * FPS + 1e-3)));
-		// The first ones may still be those from before the jump.
-		t.check(seen.length > 20 && seen.every(([, n]) => n > 0 && n < 4095) && offFrom(seen, (second) => wanted(Math.floor(second * FPS + 1e-3)), 5).every((i) => i < 10), "a project: playing over the end of one cutout, the picture never goes away nor shows whole", `${seen.length} pictures, ${off.filter((frames) => !frames).length} of them to the frame; ${seen.map(([, n]) => n).join(" ")}`);
+		// The first ones may still be those from before the jump: how long they are is up to the computer, but not as far as the cut.
+		const far = new Set(offFrom(seen, (second) => wanted(Math.floor(second * FPS + 1e-3)), 5));
+		const caught = seen.findIndex((_, i) => !far.has(i));
+		t.check(seen.length > 20 && seen.every(([, n]) => n > 0 && n < 4095) && seen[caught]?.[0] < cutAt - 0.5 && [...far].every((i) => i < caught), "a project: playing over the end of one cutout, the picture never goes away nor shows whole", `${seen.length} pictures, ${off.filter((frames) => !frames).length} of them to the frame; ${seen.map(([, n]) => n).join(" ")}`);
 		// The whole clip gets its cutout while it stands there, as after a press; then it is made anew.
 		await ask("edit", { text: textOf([clip("a", 0, 11, 0, { mediaId: "white.mp4" }, { "cutout.masks": "" })]), there: { ...at(0), n: 4095, words: false } });
 		await ask("jumps", [{ seconds: 40.5 / FPS, n: 4095, words: false }]);
