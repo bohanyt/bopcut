@@ -482,7 +482,7 @@ async function closedWhileRecording() {
 	});
 	await p.wait(300);
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-voice-back.png` });
-	await p.page.locator("#voice-during").getByRole("button", { name: p.t("Try again", "Coba lagi"), exact: true }).click();
+	await p.page.locator("#voice-during").getByRole("button", { name: p.t("Keep it", "Simpan"), exact: true }).click();
 	const scene = await p.becomes("the recording that was cut off", (_, now) => now.length > before.size);
 	const { duration } = clipsOf(scene).find(({ id }) => !before.has(id));
 	if (duration / S < stored - 0.3) throw Error(`${duration / S} s of it came back, and ${stored.toFixed(2)} were stored`);

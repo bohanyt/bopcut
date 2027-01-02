@@ -234,7 +234,7 @@ export default async function (first, check, { steps }) {
 		if (await tab.locator("#script").isVisible()) await page.press("Script", "#bar");
 		await tab.locator("#script").waitFor({ state: "hidden", timeout: 4000 });
 		equal(await whole(page), before, "the film before it is kept");
-		await tab.locator("#voice-during").getByRole("button", { name: "Try again" }).click();
+		await tab.locator("#voice-during").getByRole("button", { name: "Keep it" }).click();
 		await panel(page).waitFor({ timeout: 9000 });
 		equal(await panel(page).locator("h3").textContent(), "4 lines have the new voice", "what it says");
 		if (!(await clips(page)).get("l1").name.endsWith("A01")) throw Error("the first line has another name");

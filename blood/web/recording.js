@@ -245,6 +245,8 @@ export function recordVoices(view) {
 		},
 		async whole(project, fields) {
 			own(project);
+			// It was about all lines, and the script stays where it is.
+			isFound = false;
 			try {
 				return await post("sound.script", { ...fields, script: scriptOf.text(), lang: document.documentElement.lang, person: true });
 			} catch (error) {
