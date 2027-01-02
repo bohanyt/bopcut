@@ -20,7 +20,7 @@
 // with one id), a few times, and then the agent is told to read and send again.
 
 import { createHash } from "node:crypto";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { copyFile, open as openFile, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
 import { buildingModel } from "./buildings.js";
@@ -63,7 +63,8 @@ import { Pictures } from "./pictures.js";
 import { SOURCES, Sounds } from "./sounds.js";
 import { FIELDS } from "./fields.js";
 import { renamed, Templates } from "./templates.js";
-import { Films, shownFilm } from "./films.js";
+import { Films, shownFilm, shownShots } from "./films.js";
+import { SUBTITLES, wordsOfFile } from "./subtitles.js";
 import { drawn } from "./timeline-picture.js";
 import { loadWants } from "./wants.js";
 import { fetchPicture } from "./web-picture.js";
@@ -208,6 +209,12 @@ function withLoudness(name, op) {
 /** What stands at "x" and "y" pixels from the middle of the frame. A share of it would leave it in the middle, on whatever is there. */
 const PLACED = new Set(["text.add", "text.title", "text.style", "text.caption", "text.template", "place", "place.set", "transform", "shapes.add", "shapes.set", "shapes.emoji"]);
 function inPixels(name, op) {
+/** `text.hear` calls its file "file", and every other operation "media": both are understood. */
+function heardFile(name, op, idOf) {
+	if (name !== "text.hear" || typeof op?.media !== "string" || op.file !== undefined) return op;
+	const { media, ...rest } = op;
+	return { ...rest, file: idOf(media) };
+}
 	const key = !op?.[REFUSED] && PLACED.has(name) && ["x", "y"].find((one) => typeof op[one] === "number" && op[one] !== 0 && Math.abs(op[one]) < 1);
 	if (!key) return op;
 	return { do: op.do, [REFUSED]: `"${key}" is in pixels from the middle of the frame, not a share of it: ${key === "y" ? "300 is below the middle, -300 above it" : "200 is right of the middle, -200 left of it"}. ${op[key]} would stay in the middle.` };
@@ -338,6 +345,8 @@ function unreadBy(name, sent, given) {
 	return `${left.map((key) => `"${key.slice(0, 40)}"`).join(", ")} ${left.length > 1 ? "mean" : "means"} nothing to ${plain}. ${names.length <= 16 ? `It reads: ${names.join(", ")}. ` : ""}guide ${plain} tells what they do.`;
 }
 /** What every clip can do, asked for under the name of a package: "text.move" is `move`. */
+	const where = plain === "move" && left.some((key) => ["x", "y", "scale", "turn", "dx", "dy"].includes(key));
+	if (where) return `move is for its time and its track. Where it is in the picture and how large: ${JSON.stringify({ do: "transform", clip: sent.clip ?? "a1", ...Object.fromEntries(left.filter((key) => ["x", "y", "scale", "turn"].includes(key)).map((key) => [key, sent[key]])) })}.`;
 const EVERY_CLIPS = /^(?!(?:model\.move|text\.split|review\.delete|scenes\.delete)$)[a-z][a-z0-9]*\.(move|trim|split|delete)$/;
 /** Those that have a `duration` themselves: `end` in its place is worked out here, so a label stays until a clip ends. */
 const LASTS = new Set(["place", "text.title", "text.add", "text.ticker", "text.template", "shapes.add", "shapes.emoji"]);
@@ -2188,6 +2197,7 @@ export class Agents {
 		if (name !== "media.add" && name !== "media.found") return this.#sought(seat, project, name, op, until, before);
 		let may = null;
 		try {
+		if (name === "media.words" && typeof op.path === "string" && op.words === undefined) return this.#fromSubtitles(project, op);
 			// Where a file was fetched from is the server's to say.
 			const { copy, area, sun, copied: _, origin: _o, credit: _c, link: _l, linkFrom: _f, linkTo: _t, light: _s, url, ...fields } = op;
 			if (name === "media.add" && fields.ref !== undefined && url === undefined && fields.path === undefined && fields.file === undefined) return await this.#fromCommons(seat, project, fields, until);
@@ -2215,6 +2225,7 @@ export class Agents {
 			if (known.kind === null) throw new Refusal("call", `"${file}" is no video, picture, sound, 3D model, file of colors or font.`);
 			// A file found again is asked for its length by the package, which knows how long it was.
 			if (name === "media.add" && unread && fields.duration === undefined && !PICTURE.test(file))
+			if (known.kind === null && SUBTITLES.test(file)) throw new Refusal("call", `"${file}" is subtitles. It gives a recording its words: {"do":"media.words","media":"ID","path":${JSON.stringify(fields.path)}}, with the id of the recording.`);
 				throw new Refusal("call", `The server can't read "${file}": ffprobe of FFmpeg is not installed. Send "duration" in seconds too, and "width" and "height" for a video.`);
 			const own = await this.files.own(project);
 			const there = (this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === real);
@@ -2232,7 +2243,8 @@ export class Agents {
 				copied = path;
 			}
 			// What the caller says of the file itself wins over what was read; where it is does not.
-			return { ...was, ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }), ...(may && { [MAY]: may }) };
+			const told = name === "media.add" && !there && (known.kind === "video" || known.kind === "audio") ? this.#wordsBeside(real, file) : [];
+			return { ...was, ...known, ...fields, path, ...(below(own, path) && { copied: true }), ...(copied && { [COPIED]: copied }), ...(may && { [MAY]: may }), ...(told.length && { [NOTES]: told }) };
 		} catch (error) {
 			if (error?.name !== "Refusal") throw error;
 			return { do: name, [REFUSED]: error.message, ...((error.may ?? may) && { [MAY]: error.may ?? may }), ...(error.fetching && { [FETCHING]: error.fetching }) };
@@ -2242,6 +2254,23 @@ export class Agents {
 	/** What the folder of `media.renew` holds, and copies of the newer files whose old one is a copy. One that is not taken goes again. */
 	async #newer(seat, project, op) {
 		try {
+	/** `media.words` with the "path" of a file of subtitles in place of the words. */
+	async #fromSubtitles(project, { path, ...op }) {
+		try {
+			const real = await this.files.find(project, path);
+			return { ...op, words: await wordsOfFile(real, basename(real)), [NOTES]: ["The file says when a line is said: the seconds of each word are its share of the line."] };
+		} catch (error) {
+			if (error?.name !== "Refusal") throw error;
+			return { do: op.do, [REFUSED]: error.message };
+		}
+	}
+
+	/** What an agent is told when subtitles of the same name lie beside a recording. */
+	#wordsBeside(path, file) {
+		const beside = [".srt", ".vtt"].map((ending) => path.slice(0, -extname(path).length) + ending).find((one) => existsSync(one));
+		return beside ? [`"${basename(beside)}" lies beside it. For its words: ${JSON.stringify({ do: "media.words", media: file, path: beside })}`] : [];
+	}
+
 			const bin = this.outside.kept(project, "media")?.files ?? [];
 			const renew = op.path === undefined ? undefined : await this.files.newer(project, op.path, bin);
 			const own = await this.files.own(project);
@@ -2843,7 +2872,7 @@ export class Agents {
 	/** The operation with seconds where it says a time by a word that is said: `"at":"easy"`, `"start":{"after":"easy"}`. */
 	#timed(seat, project, sent) {
 		const name = String(sent?.do).replace(/^agent\./, "");
-		const op = inPixels(name, withLoudness(name, sent));
+		const op = inPixels(name, withLoudness(name, heardFile(name, sent, (media) => this.#idOf(project, media))));
 		const keys = TIMES[name] ?? TIMES[EVERY_CLIPS.exec(name)?.[1]];
 		if (!keys || op[REFUSED]) return op;
 		let timed = op;
