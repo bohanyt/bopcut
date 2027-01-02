@@ -37,7 +37,7 @@ FFMPEG AND YT-DLP
   stills, some kinds of files and links wait.
 
 AGENTS
-  Press "Let an AI edit too" on the first page: it has all that an agent needs. By hand:
+  Press "Connect your AI" on the first page: it has all that an agent needs. By hand:
   Model Context Protocol over HTTP, at the address in your browser with /agent/mcp behind it.
 
 LICENCES
