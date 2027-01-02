@@ -260,8 +260,9 @@ export default async function (first, check, { steps }) {
 			}
 			return ends;
 		}, [id, all]);
-		// A breath of 0.15 seconds stays beside each word, up to the next frame, and no piece of silence after it.
-		if (silent.some((one) => one > 0.15 + 1 / 30 + 0.01)) throw Error(`silent at their ends: ${silent.map((one) => one.toFixed(2)).join(" and ")} s`);
+		// A breath of 0.15 seconds stays beside each word, and no piece of silence after it. Levels are measured for a fiftieth
+		// of a second, in which the word may end anywhere, and a cut goes up to the next frame.
+		if (silent.some((one) => one > 0.15 + 1 / 50 + 1 / 30 + 0.001)) throw Error(`silent at their ends: ${silent.map((one) => one.toFixed(2)).join(" and ")} s`);
 		const texts = (await page.texts()).join("\n");
 		if (!texts.includes("Trek utama")) throw Error(`no "Trek utama" among ${JSON.stringify(texts.slice(0, 600))}`);
 		await page.look("indonesian");
