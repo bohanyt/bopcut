@@ -138,7 +138,7 @@ priv fn Editor.bin_words(s: Editor) -> Vec<str> {
 
 /// What a menu is about, for a screen reader.
 fn about_name(about: About) -> str {
-    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Fine { .. } => "Fine trim", .Leaders { .. } => "Attach to…", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview", .Cuts => "More ways to cut", .Hands => "Fine trim", .Frame => "Frame size", .Sharp => "Preview quality", .Closer => "Preview zoom", .Notes => "Notes", .Into => "Add to scene", .Marks => "Keyframes" }
+    match about { .Clip { .. } => "Clip", .Speed { .. } => "Speed", .Count { .. } => "Words per caption", .Fine { .. } => "Fine trim", .Leaders { .. } => "Attach to…", .Track { .. } => "Track", .Gear => "Settings", .Project => "Project", .View => "Preview", .Cuts => "More ways to cut", .Hands => "Fine trim", .Frame => "Frame size", .Sharp => "Preview quality", .Closer => "Preview zoom", .Notes => "Notes", .Into => "Add to scene", .Marks => "Keyframes" }
 }
 
 /// Reads what `Editor.laid` holds.
@@ -168,6 +168,7 @@ fn Editor.ask_focus(mut s: Editor, key: str) {
 /// What typing in a field of the page sends. Nothing for a field that is not there any more.
 fn Editor.typed(s: Editor, key: str, text: str) -> Option<Msg> {
     if key == "name" { return .Some(Msg.DialogText(text.clone())) }
+    if key == NOW { return .Some(Msg.TypeTime(text.clone())) }
     if key == ANSWER { return if s.noted.is_some() { .Some(Msg.TypeAnswer(text.clone())) } else { .None } }
     if key == NOTE_BOX { return .Some(Msg.NoteBoxed(text.clone())) }
     if key == PROJECT_NAME { return .Some(Msg.NameProject(text.clone())) }

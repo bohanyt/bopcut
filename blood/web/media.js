@@ -39,6 +39,18 @@ const files = new Map();
 export const lent = new Map();
 
 let changes = 0;
+/** The shorter side of most recordings, in pixels. */
+const FULL = 1080;
+/**
+ * The frame of a film that begins with this file. A small copy stands for the large one that comes after it. What moves by
+ * itself is laid over a film, as a drawing is: it gives none.
+ */
+function framed({ what, name, width, height, light }) {
+	if (!(width > 0 && height > 0) || (what === "image" && (MOVES.test(name) || /\.svg$/i.test(name)))) return {};
+	const by = light ? Math.max(1, FULL / Math.min(width, height)) : 1;
+	return { width: Math.round(width * by), height: Math.round(height * by) };
+}
+
 export const media = {
 	/** Goes up with every new file, and whoever shows the files is asked to look: a page at rest draws no frames. */
 	get changes() {
@@ -80,6 +92,7 @@ export const media = {
 			count,
 			sound: !!url && !silent && (what === "video" || what === "sound"),
 			wide: width > height,
+			...framed({ what, name, width, height, light }),
 		};
 		// Another file may take the place of one that is here.
 		files.get(id)?.film.close();

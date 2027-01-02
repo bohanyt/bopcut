@@ -204,7 +204,7 @@ export class Texts {
 	firsts = [];
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
-	/** Goes up with each font that came, or could not come: the letters of a mask may look different now. */
+	/** Goes up with each font of a mask that came, or could not come: its letters may look different now. */
 	fontsCame = 0;
 	#of = new WeakMap();
 	#early = new Early();
@@ -218,6 +218,8 @@ export class Texts {
 	#families = new Set();
 	/** What is on its way, by the promise the fonts gave for it. */
 	#waits = new Map();
+	/** Those of them that a mask waits for. */
+	#ofMasks = new Set();
 	#changed;
 	#ends;
 
@@ -258,17 +260,18 @@ export class Texts {
 
 	/**
 	 * Whether `text` can be drawn in the font of `style` now. If not its letters are on their way, and
-	 * `changed()` is called when they are here: nothing is drawn in another font meanwhile.
+	 * `changed()` is called when they are here: nothing is drawn in another font meanwhile. `isMask`: they are the shape of a mask.
 	 */
-	has(style, text) {
+	has(style, text, isMask = false) {
 		this.#families.add(String(style.fontFamily || PLAIN));
 		// The height of a line is that of "Hg", whatever letters it has.
 		const coming = fonts.wait(fontOf(style, 16), `Hg ${text}`);
 		if (!coming) return true;
+		if (isMask) this.#ofMasks.add(coming);
 		if (!this.#waits.has(coming)) {
 			const done = () => {
 				this.#waits.delete(coming);
-				this.fontsCame++;
+				if (this.#ofMasks.delete(coming)) this.fontsCame++;
 				this.#widths.clear();
 				this.#changed();
 			};

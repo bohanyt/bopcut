@@ -8,6 +8,9 @@
 //   large     a large file is downloaded
 //   film      the whole film is, in the project from before
 //   beside    what it says when another program has the film from before open
+//   waits     a file is chosen for an export that does not begin yet, and waits-on says which
+//   older     a page of the version before asks for a file, and older-writes writes to it
+//   pulled    the disk is gone that an export writes to: it ends, or is stopped
 //   own-on    captions or a cutout are made in this page, and own-off no more
 //   picked    what the window says then          without   it is ready where the page has no such window, and press presses it
 //   refusing  or has one that refuses           downloaded  what the window says then
@@ -194,7 +197,7 @@ const DOES = {
 		await page.waitForFunction((media) => window.editor.projectText().includes(`"${media}"`), sent.media, { timeout: 10000 });
 	},
 	async export(page) {
-		assert.deepEqual(await page.evaluate(() => [typeof window.showSaveFilePicker, window.bopcutWindow]), ["function", { saves: true }]);
+		assert.deepEqual(await page.evaluate(() => [typeof window.showSaveFilePicker, window.bopcutWindow]), ["function", { saves: true, writes: true }]);
 		await exports(page);
 	},
 	async again(page) {
@@ -226,7 +229,38 @@ const DOES = {
 		assert.match(await exported(page), /in the folder you chose/);
 	},
 	async beside(page) {
-		assert.match(await exported(page), /^Done: first one \(2\)\.wav, .*in the folder you chose\. first one\.wav is open in another program/);
+		assert.match(await exported(page), /^Done: first one \(3\)\.wav, .*in the folder you chose\. first one\.wav is open in another program/);
+	},
+	async waits(page) {
+		await page.evaluate(() => {
+			window.waits = import("/web/in-window.js").then(({ chooseInWindow }) => chooseInWindow({ name: "waits", ending: "wav" }));
+		});
+	},
+	async "waits-on"(page) {
+		assert.equal(await page.evaluate(async () => (await window.waits)?.name), "waits.wav");
+	},
+	async older(page) {
+		await page.evaluate(() => {
+			const { webview } = window.chrome;
+			window.older = new Promise((done) => webview.addEventListener("message", ({ data, additionalObjects }) => data?.saves === 99 && done(additionalObjects?.[0])));
+			webview.postMessage({ ask: "save", id: 99, name: "older", ending: "wav", lang: "en" });
+		});
+	},
+	async "older-writes"(page) {
+		const name = await page.evaluate(async () => {
+			const file = await window.older;
+			const to = await file.createWritable();
+			await to.write("the film of the older page");
+			await to.close();
+			return file.name;
+		});
+		assert.equal(name, "older.wav");
+	},
+	async pulled(page) {
+		await page.click("#export .go.stops", { timeout: 1500 }).catch(() => console.log("it ended by itself"));
+		await page.waitForSelector("#export .go:not(.stops)", { state: "attached", timeout: 30000 });
+		await sleep(500);
+		console.log(`the export says "${await page.textContent("#export footer .line")}"`);
 	},
 	async "own-on"(page) {
 		await page.evaluate(async () => {

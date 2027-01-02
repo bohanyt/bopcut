@@ -45,6 +45,20 @@ test "the bin adds a text and a title at the playhead, in the language of the pa
     assert undone(mut c) == project.save(tall().project)
 }
 
+test "a word that was written another way is offered for the other texts that have it, as one step" {
+    let c = captioned()
+    let _ = send(mut c, "add", r#"{"text":"(Halo) lagi","start":6,"id":"hi"}"#)
+    assert wrote(mut c, "cap-1", "words", "Hai, semua, apa").starts_with("ok")
+    let about = "\"place\":\"settings\",\"clips\":[\"cap-1\"],\"at\":0,\"lang\":\"en\",\"heard\":\"Halo\",\"written\":\"Hai,\""
+    assert shown(c, "{$about}").contains("|button elsewhere=|")
+    assert send(mut c, "press", "{$about,\"key\":\"elsewhere\"}").starts_with("ok")
+    assert setting(c.project, "hi", "content") == "\"(Hai) lagi\"" && !shown(c, "{$about}").contains("elsewhere")
+    let _ = try c.undo(.Strict)
+    assert setting(c.project, "hi", "content") == "\"(Halo) lagi\"" && setting(c.project, "cap-1", "content") == "\"Hai, semua, apa\""
+    // Without a word that changed nothing is offered.
+    assert !shown(c, r#"{"place":"settings","clips":["cap-1"],"at":0,"lang":"en"}"#).contains("elsewhere")
+}
+
 test "the settings show the selected text, and nothing without one" {
     let c = captioned()
     assert shown(c, r#"{"place":"settings","clips":["take"],"at":0,"lang":"en"}"#) == "||" && shown(c, r#"{"place":"settings","clips":[],"at":0}"#) == "||"

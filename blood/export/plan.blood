@@ -1,6 +1,9 @@
 /// The plan of an export: all that the worker has to do, as data. The same project and message give the same plan.
 namespace export
 
+/// So long nothing shows at the end before anybody is asked whether the film ends with its picture. Less is a sound that fades.
+priv const SONG_GOES_ON: tempo.Time = tempo.Time { ticks: 360000 }
+
 /// What each kind of file takes from the line, besides "as", "name", "from", "to", "media" and "allowMissing".
 priv const FOR_VIDEO: [str; 10] = ["size", "fps", "quality", "bitrate", "preview", "sound", "loudness", "subtitles", "limit", "pace"]
 priv const FOR_GIF: [str; 6] = ["width", "fps", "colors", "loop", "limit", "pace"]
@@ -80,6 +83,13 @@ priv fn make_plan(ask: std.json.DocNode, body: [u8], p: project.Project) -> feat
             for x in shown { if is_seen(x) { first = first.min(x.from) } }
             let opens = fps.grid().ceil(first)
             if opens >= fps.grid().frame() && opens < part.to { v.number("emptyStart", opens.to_seconds()) }
+        }
+        if !is_there(ask, "to") {
+            // The same for the end: a song is longer than most films, and the rest of it would play to a black picture.
+            let last = part.from
+            for x in shown { if is_seen(x) { last = last.max(x.to) } }
+            let closes = fps.grid().ceil(last).min(part.to)
+            if part.to.sub(closes) >= SONG_GOES_ON { v.number("emptyEnd", closes.to_seconds()) }
         }
     }
     let loud = loudness_asked(ask)?

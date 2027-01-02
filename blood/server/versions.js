@@ -7,9 +7,10 @@
 //
 // Which are kept, and for how long, are the rules of the package `review` (review/versions.blood);
 // agents.js asks it. A text is written before the list that names it, and goes after it: a list never
-// names a version that is not there, whenever the server stops.
+// names a version that is not there, whenever the server stops. A list that is gone or can't be read, nor its copy
+// (outside.js), is made anew from the texts. No text is ever taken away for that a list does not name it.
 
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { put, read } from "./outside.js";
 import { Refusal } from "./refusal.js";
 
@@ -28,8 +29,16 @@ export class Versions {
 
 	/** The versions of a project, the newest first. */
 	list(project) {
-		const all = read(`${this.#in(project)}/list.json`);
-		return Array.isArray(all) ? all.filter((one) => ID.test(one?.id)) : [];
+		const folder = this.#in(project);
+		const all = read(`${folder}/list.json`);
+		return Array.isArray(all) ? all.filter((one) => ID.test(one?.id)) : this.#found(folder);
+	}
+
+	/** The texts that are there, for a list that is gone or can't be read: when each was written is what is known of it. */
+	#found(folder) {
+		if (!existsSync(folder)) return [];
+		const ids = readdirSync(folder).flatMap((name) => /^(v[1-9][0-9]{0,8})\.json$/.exec(name)?.[1] ?? []);
+		return ids.sort((a, b) => Number(b.slice(1)) - Number(a.slice(1))).map((id) => ({ id, at: statSync(`${folder}/${id}.json`).mtime.toISOString(), kind: "saved" }));
 	}
 
 	/** The text of one, as bytes. */
@@ -48,11 +57,10 @@ export class Versions {
 		const id = `v${Math.max(0, ...taken, ...all.map((one) => Number(one.id.slice(1)))) + 1}`;
 		put(`${folder}/${id}.json`, text);
 		const stay = [{ id, ...facts }, ...all.filter((one) => !gone.includes(one.id))];
-		put(`${folder}/list.json`, JSON.stringify(stay));
-		// What a server that stopped left behind goes too.
-		for (const name of readdirSync(folder)) {
-			if (name !== "list.json" && !stay.some((one) => name === `${one.id}.json`)) rmSync(`${folder}/${name}`, { force: true });
-		}
+		put(`${folder}/list.json`, JSON.stringify(stay), { copy: true });
+		// What a server that stopped left half written goes too.
+		const old = gone.filter((one) => ID.test(String(one)) && one !== id).map((one) => `${one}.json`);
+		for (const name of readdirSync(folder)) if (name.endsWith(".new") || old.includes(name)) rmSync(`${folder}/${name}`, { force: true });
 		return id;
 	}
 
@@ -60,6 +68,6 @@ export class Versions {
 	change(project, id, change) {
 		const all = this.list(project);
 		if (!all.some((one) => one.id === id)) return;
-		put(`${this.#in(project)}/list.json`, JSON.stringify(all.map((one) => (one.id === id ? { ...one, ...change(one), id } : one))));
+		put(`${this.#in(project)}/list.json`, JSON.stringify(all.map((one) => (one.id === id ? { ...one, ...change(one), id } : one))), { copy: true });
 	}
 }
