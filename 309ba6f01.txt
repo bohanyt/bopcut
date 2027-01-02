@@ -50,4 +50,20 @@ green sources server 4s
 green sources letgo 15s
 green sources keeps 89s
 green host and server 672s
+red sources light 62s
+    ! Error: EEXIST: file already exists, link 'slot1/sources/media/large-0.mp4' -> 'slot1/sources/media/large-1.mp4'
+    ---- log
+    | node:fs:1923
+    |   binding.link(
+    |           ^
+    | 
+    | Error: EEXIST: file already exists, link 'slot1/sources/media/large-0.mp4' -> 'slot1/sources/media/large-1.mp4'
+    |     at Object.linkSync (node:fs:1923:11)
+    |     at file://slot1/tree/blood/check/sources/light-run.mjs:32:67
+    |     at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+    |   errno: -17,
+    |   code: 'EEXIST',
+    |   syscall: 'link',
+    |   path: 'slot1/sources/media/large-0.mp4',
+    |   dest: 'slot1/sources/media/large-1.mp4'
 not run (time): space letters, gpu player, space answer, subject kept, space smooth, gpu draw, space building, space still, subject stills, subject pictures, subject scenes, subject panels, space film, space acted, sources process, subject times, subject files, subject first, space characters, space space, subject fonts, subject texts, space film3d, subject text, subject again, space model, space joints, subject parts
