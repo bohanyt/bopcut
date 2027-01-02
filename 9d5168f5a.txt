@@ -23,32 +23,6 @@ green subject again 15s
 green subject chrome 10s
 green subject first 15s
 green server on the real module 247s
-red subject scrub 127s
-    ! FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
-    ! FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
-    ---- log
-    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
-    | To eliminate this warning, add "type": "module" to slot3/package.json.
-    | (Use `node --trace-warnings ...` to show where the warning was created)
-    | 
-    | scrub
-    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
-    |   warning: [.WebGL-0x2b7404936000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
-    |   warning: [.WebGL-0x2b7404932400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
-    |   warning: [.WebGL-0x2b7404933c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
-    |   ok    plain: a held key does not fall behind, and the picture that stays is the one of its place  (2 pictures for 30 presses, one takes 435 ms, the last place was drawn after 986 ms and the number of the time came at most 654 ms after its key)
-    |   FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
-    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
-    |   warning: [.WebGL-0x2b7400ea3400]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
-    |   FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
-    |   ok    a playhead that is pulled, and a press far away, end at a whole picture of their place  (6 pictures for 30 moves)
-    |   ok    no errors in the page
-    |   ok    no errors in the page
-    |   scrub took 125.8 s
-    | 
-    | 6 checks, 2 failed, 127 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green subject keys 20s
 green subject panels 21s
 green subject pictures 3s
@@ -169,4 +143,30 @@ red sources light 258s
     | 1 failed
 green sources process 218s
 green gpu 335s
+red subject scrub 114s  (red twice, the second time alone)
+    ! FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    ! FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    ---- log
+    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | To eliminate this warning, add "type": "module" to slot3/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | scrub
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x110400dd0800]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x110404937e00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x1104029d3c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   ok    plain: a held key does not fall behind, and the picture that stays is the one of its place  (3 pictures for 30 presses, one takes 223 ms, the last place was drawn after 357 ms and the number of the time came at most 177 ms after its key)
+    |   FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0x1104029d3c00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+    |   FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (waited too long for the picture to come to rest)  at scrub.mjs:39
+    |   ok    a playhead that is pulled, and a press far away, end at a whole picture of their place  (6 pictures for 30 moves)
+    |   ok    no errors in the page
+    |   ok    no errors in the page
+    |   scrub took 113.0 s
+    | 
+    | 6 checks, 2 failed, 113 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 note not run here, though their files changed: blood-beside, blood-fonts
