@@ -3,7 +3,7 @@
 // what makes sense for all of them, and nothing else.
 import { findAgain, renewFrom } from "./again.js";
 import { goesOnTimeline, placeFiles } from "./bin.js";
-import { projectText, send } from "./bridge.js";
+import { send } from "./bridge.js";
 import { choosesIn } from "./choosing.js";
 import { allChosen, choose, chooseByTaps, isChosen, offersTaps, takeForMenu } from "./chosen.js";
 import { missingFiles, RELINK } from "./missing.js";
@@ -12,6 +12,7 @@ import { media } from "./media.js";
 import { canHear, hearFile } from "./needs.js";
 import { askMedia, isShared } from "./projects.js";
 import { openModel } from "./model-view.js";
+import { removeFiles } from "./removing.js";
 import { camerasItem, camerasOfChosen } from "./recordings.js";
 import { fullOf, getFull } from "./full.js";
 import { templateItems } from "./templates.js";
@@ -111,7 +112,7 @@ export function tileMenus(bin) {
 		event.preventDefault();
 		all.at(to % all.length).focus();
 	});
-	choosesIn(bin, { add: addAll, remove: (keys) => removeAll(filesOf(keys)), goes: goesOnTimeline, menu: (keys, button) => keys.length && show(keys.length > 1 ? itemsOfMany(keys) : itemsOf(tileOf(bin, keys[0]), keys[0]), button) });
+	choosesIn(bin, { add: addAll, remove: (keys) => removeFiles(filesOf(keys)), goes: goesOnTimeline, menu: (keys, button) => keys.length && show(keys.length > 1 ? itemsOfMany(keys) : itemsOf(tileOf(bin, keys[0]), keys[0]), button) });
 }
 
 const tileOf = (bin, key) => bin.querySelector(`[data-key="${CSS.escape(key)}"]`);
@@ -135,7 +136,7 @@ function itemsOfMany(keys) {
 	const unheard = keys.filter(canGetWords);
 	if (unheard.length) items.push([unheard.length < keys.length ? say(`Get words of ${unheard.length}`, `Ambil kata dari ${unheard.length}`) : say("Get words", "Ambil kata"), () => hearAll(unheard)]);
 	const files = filesOf(keys);
-	if (files.length) items.push([say(`Remove ${files.length} from the project`, `Keluarkan ${files.length} dari proyek`), () => removeAll(files)]);
+	if (files.length) items.push([say(`Remove ${files.length} from the project`, `Keluarkan ${files.length} dari proyek`), () => removeFiles(files)]);
 	return items;
 }
 
@@ -146,42 +147,6 @@ function addAll(keys) {
 
 async function hearAll(ids) {
 	for (const id of ids) await hearFile(id);
-}
-
-/** How many clips of all scenes use one of these files: as their own, in a mask, or as the font of their text. */
-function usersOf(files) {
-	const names = files.flatMap(({ id }) => [id, ...(media.get(id)?.font ? [media.get(id).font.family] : [])]);
-	const tracks = JSON.parse(projectText()).scenes.flatMap(({ tracks: { overlay = [], main, audio = [] } }) => [...overlay, ...(main ? [main] : []), ...audio]);
-	return tracks.flatMap(({ elements = [] }) => elements).filter((clip) => {
-		const text = JSON.stringify({ ...clip, id: "" });
-		// "mask-1 0 4.5;mask-2 4.5 9": the masks of a clip and the seconds they are for.
-		return names.some((name) => text.includes(JSON.stringify(name)) || text.includes(`"${name} `) || text.includes(`;${name} `));
-	}).length;
-}
-
-/** Takes files out of the project. Those that clips use stay, and that is said once. */
-async function removeAll(files) {
-	if (!files.length) return;
-	if (files.length === 1) return remove(files[0]);
-	const stay = [];
-	let gone = 0;
-	for (const file of files) {
-		// The server would refuse it.
-		if (usersOf([file])) stay.push(file);
-		else
-			try {
-				await askMedia({ do: "remove", media: file.id });
-				gone++;
-			} catch (error) {
-				if (!error.refused) return note(error.message);
-				stay.push(file);
-			}
-	}
-	const taken = say(`${gone} ${gone === 1 ? "file" : "files"} removed.`, `${gone} file dikeluarkan.`);
-	if (!stay.length) return note(taken);
-	const clips = usersOf(stay);
-	const why = clips === 1 ? say(`1 clip still uses ${stay.length === 1 ? stay[0].name : `${stay.length} files`}. Delete that clip first.`, `1 klip masih memakai ${stay.length === 1 ? stay[0].name : `${stay.length} file`}. Hapus klipnya dulu.`) : say(`${clips} clips still use ${stay.length === 1 ? stay[0].name : `${stay.length} files`}. Delete those clips first.`, `${clips} klip masih memakai ${stay.length === 1 ? stay[0].name : `${stay.length} file`}. Hapus klipnya dulu.`);
-	note(gone ? `${taken} ${why}` : why);
 }
 
 function itemsOf(tile, key) {
@@ -212,7 +177,7 @@ function itemsOf(tile, key) {
 		...picks,
 		...(["stopped", "failed"].includes(fullOf(key)) ? [[say("Get full quality", "Ambil kualitas penuh"), () => getFull(key)]] : []),
 		[say("Rename", "Ganti nama"), () => rename(tile, file)],
-		[say("Remove", "Keluarkan"), () => remove(file)],
+		[say("Remove", "Keluarkan"), () => removeFiles([file])],
 	];
 }
 
@@ -250,12 +215,4 @@ function rename(tile, { id, name }) {
 		if (event.isComposing) return;
 		if (event.key === "Enter" || event.key === "Escape") done(event.key === "Enter");
 	});
-}
-
-async function remove({ id, name }) {
-	try {
-		await askMedia({ do: "remove", media: id });
-	} catch {
-		note(say(`A clip still uses ${name}. Delete that clip first.`, `${name} masih dipakai klip. Hapus klipnya dulu.`));
-	}
 }

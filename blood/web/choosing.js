@@ -1,11 +1,12 @@
 // How a person chooses several files of Media: with Ctrl or Shift and a press, with a box pulled over the empty ground,
-// with Ctrl+A, or with Shift and the arrow keys; under fingers from the menu of a file on, and then each tap chooses one.
+// with Ctrl+A once one is chosen, or with Shift and the arrow keys; under fingers from the menu of a file on, and then each tap chooses one.
 // What is chosen is in chosen.js.
 import { onFrame } from "./bridge.js";
 import { allChosen, choose, choosesFrom, hasTiles, isChosen, keyOf, nowChosen, stretch, tileAt, tiles, toggle } from "./chosen.js";
 import { held } from "./hands.js";
 import { keysFirst, toEditor, toolOf, typesIn } from "./keys.js";
 import { TILE } from "./panel.js";
+import { undoesRemoval } from "./removing.js";
 import { sign } from "./signs.js";
 import { say } from "./words.js";
 
@@ -13,6 +14,12 @@ import { say } from "./words.js";
 const PULL = 4;
 /** So many points a frame the files go by at most, when the box is pulled past their edge. */
 const FAST = 24;
+
+/**
+ * Whether a press brought the keys to the files. Then those that play and cut are still the timeline's. The browser's
+ * `:focus-visible` can't tell: it holds from the next key on.
+ */
+let byPress = false;
 
 /** Under fingers: a row below the files with how many are chosen, and what to do with them. */
 function rowBelow({ add, goes, menu }) {
@@ -57,8 +64,10 @@ export function choosesIn(panel, acts) {
 	const bar = rowBelow(acts);
 	choosesFrom(panel, bar.show);
 	panel.after(bar.row);
-	// A press beside the files leaves the keys with them, so that Ctrl+A is theirs.
+	// A press beside the files leaves the keys with them.
 	panel.tabIndex = -1;
+	panel.addEventListener("pointerdown", () => (byPress = true), true);
+	window.addEventListener("keydown", ({ key }) => key === "Tab" && (byPress = false), true);
 	// Another tab of the bin has no files, and other files come and go.
 	new MutationObserver(bar.show).observe(panel, { childList: true });
 	let opened = -1;
@@ -190,14 +199,14 @@ function takesKey(event, bin, { remove }) {
 	const withCtrl = event.ctrlKey || event.metaKey;
 	if (event.altKey) return false;
 	// Whoever pressed one file with the pointer goes on with the timeline: these keys are still the editor's.
-	const isOne = allChosen().length < 2 && !(tile && tile.matches(":focus-visible"));
+	const isOne = allChosen().length < 2 && (!tile || byPress);
 	if (key === " ") {
 		if (withCtrl && tile) {
 			if (!event.repeat) toggle(keyOf(tile));
 			return true;
 		}
 		// Whoever chose by the pointer plays the film with it, as after any other press.
-		if (withCtrl || shiftKey || (tile && tile.matches(":focus-visible"))) return false;
+		if (withCtrl || shiftKey || (tile && !byPress)) return false;
 		toEditor(event);
 		return true;
 	}
@@ -207,7 +216,9 @@ function takesKey(event, bin, { remove }) {
 		if (/^(Arrow|Home|End|Delete|Backspace)/.test(key)) return false;
 	}
 	if (withCtrl) {
-		if (shiftKey || key.toLowerCase() !== "a" || !tiles().length) return false;
+		if (toolOf(event) === "undo") return !event.repeat && undoesRemoval();
+		// With none chosen it is the timeline's.
+		if (shiftKey || key.toLowerCase() !== "a" || !allChosen().length) return false;
 		choose(tiles().map(keyOf), nowChosen().from);
 		return true;
 	}
@@ -220,6 +231,7 @@ function takesKey(event, bin, { remove }) {
 		if (!to) return true;
 		if (shiftKey) stretch(keyOf(to), false);
 		else choose([keyOf(to)]);
+		byPress = false;
 		to.focus();
 		return true;
 	}

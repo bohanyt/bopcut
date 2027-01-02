@@ -8,6 +8,9 @@
 //   <project>/exports/                 what an agent had written for another program: a timeline, captions
 //   <project>/chat/<file id>.json    how much was written beside it, for one of a stream (chat.js)
 //   <project>/versions/              the earlier versions (versions.js)
+//   <project>/removed.json           the files the person took out of the bin, as they stood in it, the oldest first. Their
+//                                    copies lie in <project>/media until the space is cleared (bundle.js)
+//   <project>/removed/<file id>.json   what was known of such a file: its words, how loud it is
 //   .library/<package>.json          what a package keeps for the person, for every project
 //   .library/fonts/<family>/         fonts that were fetched, each family with its licence (fonts.js)
 //   .library/templates/<id>.json     the person's own templates, a file each. One that somebody copies there counts too
@@ -266,6 +269,54 @@ export class Outside {
 
 	setLoud(project, file, value) {
 		write(this.#in(project, "loud", file, FILE), value);
+	}
+
+	/** What was taken out of the bin and can come back, the oldest first: `[{ at, file }]`, `file` as the bin had it in the place `at`. */
+	removed(project) {
+		const list = read(this.#removed(project));
+		if (!Array.isArray(list)) return [];
+		const there = list.filter((one) => one?.file && typeof one.file.id === "string");
+		const { files } = atHome({ files: there.map(({ file }) => file) }, `${this.root}/${project}`);
+		return there.map(({ at }, i) => ({ at: Number(at) || 0, file: files[i] }));
+	}
+
+	#removed(project) {
+		return `${this.copies(project).replace(/media$/, "")}removed.json`;
+	}
+
+	#setRemoved(project, list) {
+		write(this.#removed(project), list.length ? list : null, { copy: true });
+	}
+
+	/** Keeps what brings a file back. Its words and its loudness go there from their own places: another file can get its id. */
+	keepRemoved(project, { at, file }) {
+		this.#setRemoved(project, [...this.removed(project).filter((one) => one.file.id !== file.id), { at, file }]);
+		if (!isFileId(file.id)) return;
+		const [words, loud] = [this.words(project, file.id), this.loud(project, file.id)];
+		write(this.#in(project, "removed", file.id, FILE), words || loud ? { words, loud } : null);
+		this.setWords(project, file.id, null);
+		this.setLoud(project, file.id, null);
+	}
+
+	/** These files are in the bin again: what was known of them goes back to its place. */
+	putBack(project, ids) {
+		for (const id of ids.filter(isFileId)) {
+			const was = this.#in(project, "removed", id, FILE);
+			const { words, loud } = read(was) ?? {};
+			if (words) this.setWords(project, id, words);
+			if (loud) this.setLoud(project, id, loud);
+			write(was, null);
+		}
+		this.#setRemoved(project, this.removed(project).filter(({ file }) => !ids.includes(file.id)));
+	}
+
+	/** Forgets the removed files whose copies are gone: nothing brings them back. */
+	forgetCleared(project) {
+		const all = this.removed(project);
+		const left = all.filter(({ file }) => !file.copied || existsSync(file.path));
+		if (left.length === all.length) return;
+		for (const { file } of all) if (!left.some((one) => one.file === file) && isFileId(file.id)) write(this.#in(project, "removed", file.id, FILE), null);
+		this.#setRemoved(project, left);
 	}
 
 	/** The chat of the stream a file was fetched from, counted (chat.js); `{}` when it has none, null when nobody asked yet. */
