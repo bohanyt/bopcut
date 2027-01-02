@@ -306,3 +306,11 @@ test "a camera shakes and has the keyframes of where it is, and a lamp comes and
     let lamp = shown(as_stage(project.Client.alone(film()), "box", "light3d"), asked(r#""box""#, 0, ""))
     assert lamp.starts_with("|choice in=none|") && lamp.contains("|number opacity=100-|") && !lamp.contains("scale") && !lamp.contains("shake")
 }
+
+test "of several clips the locked one stays as it is" {
+    let p = film()
+    p.scenes[0].tracks.overlay[1].locked = true
+    let c = project.Client.alone(p)
+    assert pressed(mut c, r#""box","dot""#, 120000, "keyed x").starts_with("ok")
+    assert c.project.scenes[0].tracks.overlay[1].changed == 0
+}

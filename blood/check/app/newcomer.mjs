@@ -304,7 +304,7 @@ const PARTS = {
 	async offered() {
 		await step("what was said is offered again, and goes into the project", async () => {
 			await openProject();
-			const again = page.locator("#voice-during, #script").getByRole("button", { name: "Try again", exact: true }).first();
+			const again = page.locator("#voice-during, #script").getByRole("button", { name: /^(Keep it|Try again)$/ }).first();
 			await again.waitFor({ timeout: 30000 });
 			await page.screenshot({ path: join(pictures, "offered-again.png") }).catch(() => {});
 			const before = await text();

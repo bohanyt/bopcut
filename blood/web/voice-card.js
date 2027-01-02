@@ -49,8 +49,16 @@ export const overTip = () => say("Misread? The take begins again where it began,
 /** The same while the whole script is read. */
 export const lineTip = () => say("Misread? Say this line once more. Backspace does the same.", "Salah baca? Ucapkan baris ini sekali lagi. Backspace juga bisa.");
 export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "slept", "full", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
+/** A voice that is hard to hear, while it is recorded and after: that is told too. */
+export const isLow = (phase, told) => (phase === "recording" && told === "quiet") || (phase === "review" && told === "take-quiet");
+/** What the button does that says a take once more. */
+export const againTip = () => say("Says it once more, and the other takes stay. R does the same.", "Ucapkan sekali lagi, take lainnya tetap ada. Tombol R juga bisa.");
+/** What the button does that plays it. */
+export const listenTip = () => say("Space does the same.", "Tombol Spasi juga bisa.");
+/** What the button is called that puts a take on the timeline which is not there yet. */
+export const retryName = (told) => (told === "before" ? ["Keep it", "Simpan"] : ["Try again", "Coba lagi"]);
 
-/** `recorder` is the recorder, and `script` `{ isOpen(), turn(), focus() }` its neighbour, the card of the script. */
+/** `recorder` is the recorder, and `script` `{ isOpen(), turn(), focus(), meter() }` its neighbour, the card of the script, with an element that shows how loud it is. */
 export function voiceCard(recorder, script) {
 	const does = (what, value) => () => void recorder.do({ do: what, ...(value !== undefined && { value }) });
 	const button = (does, className = "") => {
@@ -93,7 +101,7 @@ export function voiceCard(recorder, script) {
 	const takeBar = bar();
 	const micName = make("span");
 	const mic = make("p", { className: "mic quiet" }, sign("record"), micName);
-	const takes = make("div", { className: "takes", role: "group" });
+	const takes = make("div", { className: "voices", role: "group" });
 	const line = make("p", { role: "status" });
 	const tighten = tick("tighten");
 	const buttons = make("div", { className: "buttons" });
@@ -179,6 +187,7 @@ export function voiceCard(recorder, script) {
 			const number = takes.children.length + 1;
 			const one = button(does("swap", number));
 			one.textContent = `Take ${number}`;
+			if (number < 10) one.dataset.tip = say(`Key ${number}`, `Tombol ${number}`);
 			takes.append(one);
 		}
 		[...takes.children].forEach((one, i) => (one.ariaPressed = String(i + 1 === now)));
@@ -199,14 +208,16 @@ export function voiceCard(recorder, script) {
 		}
 		drawTakes(phase === "review" ? many : 0, take);
 		// Its text is read meanwhile: only what is wrong.
-		line.textContent = ["review", "recovery"].includes(phase) || isTrouble(what) ? toldLine(what) : "";
-		line.classList.toggle("trouble", isTrouble(what));
+		const isTold = isTrouble(what) || isLow(phase, what);
+		line.textContent = ["review", "recovery"].includes(phase) || isTold ? toldLine(what) : "";
+		line.classList.toggle("trouble", isTold);
 		const shorter = Math.round(saves * 10) / 10;
 		tighten.row.hidden = phase !== "review" || !shorter;
 		tighten.box.checked = !!tightens;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
 		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => (key === "retry" ? retry : key !== "anew" || !retry));
-		const wanted = under.map(([, english]) => english).join() + isWhole + document.documentElement.lang;
+		const [keeps] = retryName(what);
+		const wanted = under.map(([, english]) => english).join() + keeps + isWhole + document.documentElement.lang;
 		if (buttons.dataset.has === wanted) return;
 		buttons.dataset.has = wanted;
 		buttons.replaceChildren(
@@ -214,7 +225,9 @@ export function voiceCard(recorder, script) {
 				const one = button(does(key), isFirst ? "first" : "");
 				one.dataset.key = key;
 				const isLine = isWhole && key === "over";
-				one.textContent = isLine ? say("This line again", "Ulangi baris ini") : say(english, indonesian);
+				one.textContent = isLine ? say("This line again", "Ulangi baris ini") : key === "retry" ? say(...retryName(what)) : say(english, indonesian);
+				if (key === "again") one.dataset.tip = againTip();
+				if (key === "listen") one.dataset.tip = listenTip();
 				if (key === "stop" && isFirst) one.prepend(make("i"));
 				if (key === "keep") one.dataset.tip = say("Keeps this take and stops here", "Simpan take ini dan berhenti di sini");
 				if (key === "over") {
@@ -274,8 +287,10 @@ export function voiceCard(recorder, script) {
 		/** How loud the microphone is now, from 0 to 1. */
 		level(peak) {
 			loudest = Math.max(peak, loudest * 0.88);
-			meter.style.width = `${Math.min(100, Math.sqrt(loudest) * 100)}%`;
-			meter.classList.toggle("high", loudest > 0.85);
+			for (const one of [meter, script.meter()]) {
+				one.style.width = `${Math.min(100, Math.sqrt(loudest) * 100)}%`;
+				one.classList.toggle("high", loudest > 0.85);
+			}
 		},
 	};
 }

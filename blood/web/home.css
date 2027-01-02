@@ -216,3 +216,13 @@ body.over::after { content: ""; position: fixed; z-index: 6; inset: 8px; border:
 .what small::first-letter { text-transform: uppercase; }
 /* Nothing to look for, sort or pick yet. */
 .bare :is(#tools-row, #views, #search) { display: none; }
+/* Fingers need about 44 points. */
+@media (pointer: coarse) {
+	:is(#tabs button, #lang, #open-file, #new, #search input, .plain, .main, .card select, .card input, #older summary, #older .link, .changed .plain, #menu button, .shapes label, #picked button) { min-height: 44px; }
+	:is(#lang, #open-file, #picked button) { min-width: 44px; }
+	#views { height: auto; padding: 0; }
+	#views button, .of { width: 44px; height: 44px; }
+	/* Under 16 points a phone makes the whole page larger for what is typed in. */
+	:is(input:not([type="checkbox"], [type="radio"]), select, textarea) { font-size: 16px !important; }
+}
+@media (pointer: coarse) and (max-width: 767px) { #search { flex: 1 0 100%; order: 1; } }

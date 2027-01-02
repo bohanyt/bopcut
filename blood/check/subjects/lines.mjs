@@ -182,6 +182,9 @@ export default async function (first, check, { steps }) {
 		await shows("Stop recording", record);
 		await phone.wait(1200);
 		await phone.look("script-phone-records");
+		// That it is heard is seen where one reads.
+		const meter = phone.tab.locator("#script .level");
+		if (!((await meter.locator("i").boundingBox()).width > 40)) throw Error("the level under the buttons shows nothing");
 		await hand.press("#script .record");
 		await shows("Keep and next", record);
 		await hand.press("#script .record");
@@ -205,6 +208,17 @@ export default async function (first, check, { steps }) {
 		await hand.press("#script .record");
 		const [one, ...more] = await spokenOn(phone.tab);
 		equal(`${more.length} ${one.params["voice.takes"].length}`, "0 2", "other clips with a voice, and the takes of this one");
+		// So softly that nobody would hear it: that is told while it is read and after.
+		await phone.tab.evaluate(() => speaks(0.003));
+		await hand.press("#script .record");
+		await shows("Stop recording", record);
+		const told = phone.tab.locator("#script header .told");
+		await told.filter({ hasText: "Only very soft sound so far." }).waitFor({ timeout: 8000 });
+		await hand.press("#script .record");
+		await told.filter({ hasText: "This take is very soft." }).waitFor({ timeout: 8000 });
+		await shows("Keep and next", record);
+		await hand.press("#script .record");
+		await phone.wait(300);
 		await hand.press('#script [data-key="close"]');
 		await phone.wait(300);
 		equal(await phone.tab.locator("#script").isVisible(), false, "the sheet after it was shut");
