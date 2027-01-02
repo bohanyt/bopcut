@@ -313,6 +313,15 @@ async function brief(first, check, steps) {
 		equal(await tab.locator("#export select").first().inputValue(), "mp4", "the format of the next export");
 		await page.key("Escape");
 	});
+	await check("every size in the window of the storage stands in one column", async () => {
+		await page.press("Settings", "#head");
+		await page.press("Storage", "#menu");
+		await tab.locator("#storage h3 + ul .side").first().waitFor();
+		await page.look("storage-sizes");
+		const ends = await tab.locator("#storage li .side").evaluateAll((all) => all.filter((one) => one.textContent && one.checkVisibility()).map((one) => Math.round(one.getBoundingClientRect().right)));
+		if (ends.length < 2 || new Set(ends).size > 1) throw Error(`the sizes end at ${ends.join(", ")}`);
+		await page.key("Escape");
+	});
 	await check("the shape in the header has the scenes, the frame and what is behind it", async () => {
 		const card = tab.locator("#scene-card");
 		const at = (key) => card.locator(`[data-key="${key}"]`);
