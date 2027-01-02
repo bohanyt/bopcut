@@ -8,19 +8,24 @@ Plain modules, no build step. A page needs `show.js` only.
 | `film.js` | `openFilm`: a film from a project's text. `show.js` hands it on; by itself it needs no page |
 | `sources.js` | `Sources`: what the player asks for, from the files below |
 | `text.js`, `graphics.js`, `moving.js` | texts, shapes, hit effects and marks drawn by hand, painted when they change |
+| `rows-of.js` | where each letter of a painted text stands, for who types in it on the picture |
 | `emoji.js` | stickers without a file: emoji and plain shapes |
 | `pictures.js`, `video.js` | pictures, moving pictures, stickers with a file; frames of videos by time |
 | `lottie.js`, `lottie-facts.js` | a Lottie animation at a moment, as sharp as it is shown (its player loads with the first one); what one is, from its bytes |
 | `sound.js` | `Mix`: the sounds, played or mixed without a loudspeaker, through the effects of `web/sound` |
 | `files.js` | reads a file in parts, all of them from one version of it |
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |
+| `lead.js` | the silence a browser packs before a sound, measured and left out |
 | `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
+| `onward.js` | `Onward`: a sound file piece after piece with the same decoder, so that they join without a seam |
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
+| `clock.js`, `clock-worker.js` | a wait that is not held back in a page nobody sees |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
 | `cutout.js` | `Cutouts`: a picture and what is kept of it, always of one moment |
 | `breaks.js` | Breaks in long work, so that the computer stays usable |
 | `look.js` | `lookThrough`: a finished file beside its timeline |
 | `frame.js`, `quality.js` | a moment as a file; how many pixels the preview draws |
+| `chase.js` | draws a paused film whose playhead moves faster than its pictures come |
 | `ahead.js`, `cast.js`, `soon.js`, `early.js` | gets ready what shows soon: when, what is new in a frame, its sources, what was painted early |
 | `rooms.js` | the rooms in the module's memory that frames and sounds are written into |
 | `slowest.js` | the slowest pictures while a film plays, and what had to be made in each |
@@ -50,19 +55,23 @@ show.close();
 | `use(device)` | Goes on with the page's next device after its own was lost |
 | `resize(width, height)` | Sets the canvas and draws again. Keep the shape of the film. Fewer pixels are quicker: texts are painted for the size they are seen at |
 | `at(seconds)` | Shows that moment at once with what is there. What is still on its way comes into the picture when it arrives; nothing has to be called again. While playing it goes on from there |
+| `follow(seconds)` | The same for who says one moment after another: see "A playhead that moves" |
 | `play(seconds)` | Plays, with the clock of the sound leading the picture. Resolves when the sound starts. Fails when the browser wants a click first |
 | `stop()` | Stops picture and sound at once. Answers the second |
 | `changed()` | Asks the film for its picture and sounds once more. Call it after every change of the project; it costs one frame. Sound that is already on its way is mixed anew |
+| `changedAgain()` | The same where it can change many times in a row, as with a key that is held: only the last of it is drawn |
 | `forget(name)` | A file has other bytes or is back: it is read again |
 | `lookFrom(camera)` | The open 3D scene is seen from there in place of through its camera, in this canvas only: `still`, `save` and `export` never are. `camera` as `cameraOf` in `web/space/scene.js` answers one; `null` goes back |
 | `textSizes([clip, …])` | How large texts stand in the picture that is shown now, such as for lining them up: `{ clip: [width, height] }`, in pixels of the frame before the clip's own scale. It is the block of letters, or its box when it has one, without outline and shadow, and all of it also while its letters are still coming. A clip that is not in the picture is left out. When a font arrives sizes change: ask again after `"picture"` |
 | `textMiddles([clip, …])` | Where the middle of such a text is from the place of its clip, before its scale and its turn: `{ clip: [x, y] }`, y down. `[0, 0]` for most. The place is the left edge of a text aligned to the left and the right edge of one to the right, as in the first editor, and `fit.grow` moves it up or down |
+| `typeIn(clip, words)` | Somebody types in this text of the scene on the picture: it is shown whole, also where its letters would only come or leave, and `written` says where they stand. `words`, when they are given, show in place of its own: for a text that is empty for now, which a project can't hold. `null` ends it |
+| `written` | That text in the picture that is shown now: `{ says, rows, space, block, look, frame, version }`, or `null` when it is not in it, runs along the frame or stands in 3D. `rows` has for each line what `rows-of.js` says, in pixels of the frame from the place of the clip, before the scale and the turn in `look`. `version` changes with each painting |
 | `still({ seconds, width, height, transparent, notes })` | That moment as an `ImageBitmap`, with every frame of a video exact. For a cover or a picture for an agent. With `transparent` nothing lies behind the clips: the background of the project is left out. The canvas is not touched. `notes`, when it is given, is a list that gets what could not be shown |
 | `save({ seconds, type, transparent, width, height, times, quality, name })` | That moment as a file, a PNG with `transparent` as `still` has it: `{ bytes, type, width, height, name, notes }`. `type` is `"png"` or `"jpeg"`, `quality` of a JPEG 0 to 1 (0.92). As large as the film, or `times` that, or with a `width` or a `height`; it keeps the shape of the film, and texts and shapes are painted for that size. `name` is the start of the file's name, such as that of the project: the answer has it with the moment, `My film 02-05-14.png` (minutes, seconds, picture), without signs a system refuses |
 | `export(…)` | See below |
 | `close()` | Lets go of everything. Not of a `device` or a `film` you gave |
 
-`show.time`, `show.playing`, `show.notes`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
+`show.time`, `show.playing`, `show.shown`, `show.notes`. `shown` is the second of the picture that the canvas has: with `follow` it can be behind `time`. **`notes`** is a list of `{ name, problem }` in plain words: files that cannot be read, sound effects that could not be loaded, kinds that are not drawn. Show them; the film goes on without those parts.
 
 `told({ kind })` is called when something happened by itself: `"picture"` with its `seconds` each time the canvas has a new picture, so also when something arrived, `"ended"`, `"note"` when `notes` grew, `"lost"` when the graphics card could not be had again, or the device the page gave is gone.
 
@@ -71,6 +80,12 @@ show.close();
 `show.quality = "full"`, `"half"`, `"quarter"` or `"automatic"`; `QUALITIES` is the list. It is a setting of the page and stands in no project. `half` draws half the width and half the height. **Give the canvas its size on the page with CSS** and tell `resize` the pixels there is room for, as always: `show` sets `canvas.width` and `canvas.height` to its share of them, and the browser stretches the picture. Texts, boxes and `textSizes` stay where they are. `still`, `save` and `export` are full whatever is set. With `weak` given to `open`, for a phone, `automatic` begins at half while it plays, and takes more when that went well for a while.
 
 `automatic` is full while it stands still. While it plays it goes a step down when more than one picture in eight is missing over 0.7 seconds, and a step up again after 4 smooth seconds; when that was too much, it waits twice as long before the next try, up to a minute. A step down that did not bring the pictures at least 15 % sooner is taken back, and none is tried for 5 seconds, then 10, up to a minute; and no step leaves less than 50,000 points, which are never what is slow. The next play begins with the step the last one ended with. `show.share` is what is drawn now: 1, 0.5 or 0.25.
+
+### A playhead that moves
+
+A key that is held and a playhead that is pulled ask for more pictures than a slow computer draws. `follow(seconds)` only writes down the newest place (`time` is that at once); `chase.js` draws it with the next frame of the screen, and not before the card is done with the picture before. So nothing queues up, and of the places in between none is begun. A picture that takes the page more than 8 ms is drawn after that frame of the screen, so that the time and the playhead are seen first.
+
+Where a whole picture takes more than 40 ms with the card, those on the way have no motion blur, which can be 32 pictures of a 3D scene for one. The first one is whole, as it may be the only one. 200 ms after the last one it is drawn whole. Everything else is the same, and so is its size: texts and flat clips of a 3D scene are painted for the size they are seen at, and another one would have all of them painted anew. `at` draws at once and whole, as it always did; `still`, `save` and `export` know nothing of this.
 
 ### What is got ready
 
@@ -98,7 +113,7 @@ const made = await show.export({ file, signal: stop.signal, progress, film: open
 | `sound` | `false` for a film without sound |
 | `bitrate`, `soundBitrate` | Bits a second |
 | `encoder(settings)` | Opens an encoder outside the browser for an MP4 with a `bitrate`, or answers `null`: `openEncoder` of [`web/encode`](../encode/README.md). When it fails the film is written once more by the browser's own |
-| `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Not for a GIF |
+| `loudness`, `ceiling` | LUFS, such as -14, and the highest true peak in dB, -1 unless given. The mix is heard once, then gets one gain, and a limiter where that goes over the ceiling. `ceiling` alone only limits. Without either, what is too loud together is held 0.3 dB below full level, and nothing else is changed. Not for a GIF |
 | `colors`, `loop` | For a GIF: `"smaller"`, one table of 255 colours for all pictures, or `"better"`, one for each; and whether it begins again, `true` unless given. Give it a small `width` and `height` too |
 | `gently` | `true`: after each stretch of work comes a break as long, so that the computer stays usable (`breaks.js`). It takes up to twice as long; `made.times.breaks` are the milliseconds of them |
 | `progress(share, by)`, `signal` | How far, 0 to 1, and the name of the encoder outside the browser while it works; an `AbortSignal` that stops it |
@@ -166,7 +181,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 - A word that never comes keeps its room. There is no setting for a glow in the frame; a glow is a layer effect.
 - `texts.widths(list, style, height)` answers how wide each text is in one line, once `texts.ready([style])` has brought its font.
 
-**Shapes.** Rectangle, ellipse, polygon, star, line, arrow, path, icon. Corner radius: a share of the shorter side. Depth of a star: how far its inner corners go in. Dash and line width: pixels of the film. Head of an arrow: a share of its length. A line may reach out of its box and is not cut. **The scale of a clip makes the shape larger and not its line**: a box of 600 by 60 has sides as thick as its top, and round corners. `docs/agent/models.md` gives the width in pixels and nothing else; that a scale does not count is taken for granted. A path is stretched by an uneven scale, an icon too, line and all.
+**Shapes.** Rectangle, ellipse, polygon, star, line, arrow, path, icon. Corner radius: a share of the shorter side. Depth of a star: how far its inner corners go in. Dash and line width: pixels of the film. Head of an arrow: a share of its length. A line may reach out of its box and is not cut. **The scale of a clip makes the shape larger and not its line**: a box of 600 by 60 has sides as thick as its top, and round corners. `docs/agent/models.md` gives the width in pixels and nothing else; that a scale does not count is taken for granted. A path is stretched by an uneven scale, an icon too, line and all. **A shape of an older project** (`ofBox`, which `picture` says by the settings that are stored with it) is the other way around, as it looked there: drawn in a square box of 512 and stretched with its line and corners, the line inside of the box, a star's depth counted from the middle, an arrow's line first and then its head.
 
 **Stickers.** `emoji:🐱`, `1f431`, `emoji:1f468-200d-1f4bb` and `flags:id` are painted with the emoji font of the computer, as large as their box lets them be; nothing is fetched. `shapes:circle`, `square`, `triangle`, `diamond`, `pentagon`, `hexagon` and `star` are painted white, which is a guess: the project says no colour. Every other name is the picture of a file, and `notes` says when there is none. Windows has no pictures of flags: their two letters show, and `notes` says so.
 
@@ -186,7 +201,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **What is behind a box.** The effect `erase` with the fill `behind` names a still picture, `plate`, of the file's whole picture without the thing. Until it is there the frame counts as not ready; when it cannot be read, the box is filled from around it.
 
-**Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
+**Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard, and a sound of more than two channels is put on two sides (`web/sound/sides.js`).
 
 ## A source of its own: 3D
 
@@ -194,7 +209,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 - `address(kind, name)`, as above, and `changed()`: call it when something arrived and the same moment looks different now.
 - `exact`: true for a still or an export. Then answer nothing until everything of the moment is there.
-- `arrived()`: a number that is another one when a picture, a font or a file has come: a flat clip whose settings are the same can look different then.
+- `arrived(isStill)`: a number that is another one when a picture, a font, a file or a frame of a video has come: a flat clip whose settings are the same can look different then. `isStill`: for a picture or a text by itself, which no frame of a video changes.
 - `soon`: what `soonLayer` and `soonSpace` ask for the flat clips of a space that shows soon: see `soon.js`.
 - `standing(layer, frame)`: where the letters of a text stand, for one with a thickness: see `Texts.standing` in `text.js`.
 - `flat(layer, frame, scale, keep)`: the picture of a flat clip in the space (video, text, sticker, compound clip) with its effects and masks: `{ texture, width, height }`, or nothing yet. `width` and `height` are how large it stands, in pixels of the frame, with its `scale x` and `scale y` in it and the room a glow takes. Place, turns, opacity and mirroring (a scale below 0) are yours. `scale` is how many pixels you want for one of the frame. Hand the last answer in as `keep`, one for each layer and frame: its texture is used again, or destroyed and replaced. Destroy it when the clip is gone.
@@ -252,6 +267,7 @@ In [`blood/check/sources`](../../check/sources), all in Chrome with made-up medi
 - `keeps`: opened and closed 20 times, and a project of 100 files and 1,000 clips
 - `process`: what the process of the page gains in 240 rounds, beside the browser alone with the same requests
 - `long`: an export of three minutes, every frame read again, with the time each part takes
+- `ten`, `unseen`, `sync`, `card` (the workflow `blood-long`): a film of ten minutes with 300 cuts, its pace, what is held, each picture and each click read again by ffmpeg; an export in a page nobody sees; whether the sound of films from Windows and a Mac lies where its picture is; what the program in place of a card keeps by itself
 - `cutout`: a video and its cutout belong together in an export, after jumps and while it plays; one that is missing
   is told. Its edge lies within a pixel of the one in the picture, also cropped, mirrored, kept steady, turned, and in the preview at half size
 - `light`: large pictures without light copies and with them: which one shows when, the same frame in both, memory

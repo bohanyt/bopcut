@@ -13,6 +13,18 @@ export function scriptLines(text) {
 	return coded.length ? coded : raw.map((line) => line.trim()).filter(Boolean).map((said) => ({ code: null, text: said }));
 }
 
+/** Where the line number `i` of `scriptLines` ends in the text. */
+export function endOfLine(text, i) {
+	const isCoded = text.split(/\r?\n/).some((row) => CODED.test(row));
+	let [from, left] = [0, i];
+	for (const row of text.split("\n")) {
+		const long = row.replace(/\s+$/, "").length;
+		if ((isCoded ? CODED.test(row) : long > 0) && left-- === 0) return from + long;
+		from += row.length + 1;
+	}
+	return text.length;
+}
+
 const isSaid = (row) => !!row.trim() && !row.trim().startsWith("#");
 /** What is said in a line without a code, also of a list with numbers. */
 const wordsOf = (row) => /^\s*(?:\d{1,3}\s*[.)]\s+)?(.+?)\s*$/.exec(row)[1];

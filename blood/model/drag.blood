@@ -111,7 +111,8 @@ priv fn need_place(sheet: animation.Sheet, c: project.Clip) fails { animation.St
 }
 
 /// Gives the camera of this moment the view, as settings, or as keyframes where it has some. Without a camera one is added
-/// for as long as there is none.
+/// for as long as there is none. With `"keys":true` all of where it stands and looks gets a keyframe here, also with an
+/// empty view: then it stays as it is at this moment.
 priv fn see_from(ask: std.json.DocNode, view: std.json.DocNode, sheet: animation.Sheet, p: project.Project, s: project.Scene, at: tempo.Time) -> feature.Reply fails { animation.Stop } {
     let places: Vec<Short> = [Short { name: "x", key: "transform.positionX" }, Short { name: "y", key: "transform.positionY" }, Short { name: "z", key: "transform.positionZ" }]
     let from = tempo.Time.ZERO
@@ -129,8 +130,13 @@ priv fn see_from(ask: std.json.DocNode, view: std.json.DocNode, sheet: animation
         let t = animation.turn_of(p)
         let ids: Vec<str> = [id.clone()]
         sheet.need_free(s, ids)?
+        let old = s.clip(id) ?? return .Unknown
+        need_place(sheet, old)?
+        let keyed = feature.flag(ask, "keys") catch { wrong => fail animation.stop(wrong.why) }
+        hold_around(mut t, p, s, id, view, keyed ?? false, at)?
+        let p = t.now.clone()
+        let s = p.scene(s.id) ?? return .Unknown
         let c = s.clip(id) ?? return .Unknown
-        need_place(sheet, c)?
         let new = c.to_owned()
         let still = timeline.stilled(new)
         let there = timeline.seen_at(s, still, at)
@@ -149,8 +155,11 @@ priv fn see_from(ask: std.json.DocNode, view: std.json.DocNode, sheet: animation
             if std.f64.abs(was - to) < 0.0005 { continue }
             t.set(sheet, p, s, ids, key, at, .Number(within(now.limits, to)))?
         }
-        return t.done("Camera")
+        for name in STANDS { t.keep_curve(s.id, old, name, at)? }
+        t.keep_curve(s.id, old, "cameraFov", at)?
+        return t.done(if keyed ?? false { "Camera keyframe" } else { "Camera" })
     }
+    if view.len() == 0 { return .Unknown }
     if until <= from { return .Unknown }
     let name = free_name(p, "camera-")
     let c = project.Clip { id: name.clone(), content: .Graphic(CAMERA.clone()), name: "Camera", start: from, duration: until.sub(from), agent_id: .Some(name.clone()) }
@@ -161,6 +170,57 @@ priv fn see_from(ask: std.json.DocNode, view: std.json.DocNode, sheet: animation
         c.params.set(key, .Number(within(set.limits, to)))
     }
     put_on_top(ask, p, s, "Camera", move c)?
+}
+
+/// Where a camera stands and looks: what it has keyframes of as one.
+priv const STANDS: [str; 7] = ["x", "y", "z", "cameraOrbit", "cameraElevation", "cameraRoll", "cameraDistance"]
+
+/// Whether keyframes stored under this path are those of a camera's setting, by its short name.
+priv fn is_path_of(path: str, name: str) -> bool {
+    let own = match name { "x" => "transform.positionX", "y" => "transform.positionY", "z" => "transform.positionZ", _ => return (std.text.strip_prefix(path, "params.") ?? "") == name }
+    path == own
+}
+
+/// Readies a camera for a view at one moment. One that moves keeps its views at the keyframes around it: what changes now
+/// and had one value for the whole clip is held there. With `keyed` it gets a keyframe here of everything, first as it is.
+priv fn hold_around(mut t: animation.Turn, p: project.Project, s: project.Scene, id: str, view: std.json.DocNode, keyed: bool, at: tempo.Time) fails { animation.Stop } {
+    let ids: Vec<str> = [id.clone()]
+    let c = s.clip(id) ?? return
+    let before: Option<tempo.Time> = .None
+    let after: Option<tempo.Time> = .None
+    for a in c.animations {
+        if !(a.path.starts_with("params.camera") || a.path.starts_with("transform.position")) { continue }
+        let .One(channel) = a.channels else { continue }
+        for k in channel.keys {
+            let time = c.start.add(k.time)
+            // One that close is the one that changes now.
+            if time.sub(at).abs() <= animation.nearly(p) { continue }
+            if time < at { before = .Some((before ?? time).max(time)) }
+            if time > at { after = .Some((after ?? time).min(time)) }
+        }
+    }
+    // A clip that was trimmed has keyframes beside it: there it is held at its own end.
+    if before is .Some(time) { if time < c.start { before = if c.start < at { .Some(c.start) } else { .None } } }
+    if after is .Some(time) { if time > c.end() { after = if c.end() > at { .Some(c.end()) } else { .None } } }
+    let names: Vec<str> = [x.clone() for x in STANDS]
+    names.push("cameraFov")
+    for name in names {
+        let now = animation.setting_now(p, s, ids, name, at) ?? continue
+        let was = if now.value is .Some(x) { x.number() ?? 0.0 } else { 0.0 }
+        let to = animation.field_number(view, name)?
+        let changes = if to is .Some(x) { std.f64.abs(x - was) >= 0.0005 } else { false }
+        let moves = now.mark != "" && c.animations.any({ a => is_path_of(a.path, name) })
+        let times: Vec<tempo.Time> = []
+        if changes && !moves {
+            if before is .Some(time) { times.push(time) }
+            if after is .Some(time) { times.push(time) }
+        }
+        if keyed && now.mark == "off" && (name != "cameraFov" || changes) { times.push(at) }
+        for time in times {
+            let q = t.now.clone()
+            t.mark(q, q.scene(s.id) ?? return, ids, name, time)?
+        }
+    }
 }
 
 priv const VIEW: [str; 5] = ["cameraOrbit", "cameraElevation", "cameraRoll", "cameraDistance", "cameraFov"]

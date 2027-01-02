@@ -139,7 +139,7 @@ priv fn short_name(path: str) -> str {
 }
 
 /// Keys are taken by a time that is less than half a frame away.
-priv fn nearly(p: project.Project) -> tempo.Time { p.settings.fps.grid().frame().div(2) }
+pub fn nearly(p: project.Project) -> tempo.Time { p.settings.fps.grid().frame().div(2) }
 
 priv fn no_keys(s: project.Scene, c: project.Clip) -> Stop {
     let there = keys_said(s, c)

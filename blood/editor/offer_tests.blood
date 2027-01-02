@@ -80,3 +80,42 @@ test "game and face asks the page for a box in the clip, also from its menu" {
     p.right_click(clip(0, 1))
     assert p.offers("halves")
 }
+
+fn photo(media: str) -> str { "\"type\":\"image\",\"mediaId\":\"$media\"" }
+
+test "a photo story is offered to fill the frame as a whole when the frame is turned up" {
+    let p = open_with(framed([clip_json(1, "Up", photo("m1"), 0, 3000), clip_json(2, "Sea", photo("m2"), 3000, 3000), clip_json(3, "Hills", photo("m3"), 6000, 3000)], false))
+    p.tell("{\"kind\":\"media\",\"list\":[${wide_file("m1", false)},${wide_file("m2", true)},${wide_file("m3", true)}]}")
+    p.app.choose(.Size { of: .Tall })
+    p.app.look()
+    assert p.offered() == "wider fill keep"
+    p.says("offer", "fill")
+    assert p.offered() == "" && p.app.picked.len() == 3
+}
+
+test "a clip that shows another scene is offered to fill the frame too" {
+    let inner = scene_json("in", "", "", [], track_json("a", "", "video", [clip_json(9, "Cam", video("m1"), 0, 4000)]), [])
+    let outer = scene_json("s", "", "\"isMain\":true,", [], track_json("m", "", "video", [clip_json(1, "Talk", compound("in"), 0, 4000)]), [])
+    let p = open_with(project_json("s", [outer, inner]))
+    p.tell("{\"kind\":\"media\",\"list\":[${wide_file("m1", true)}]}")
+    p.app.choose(.Size { of: .Tall })
+    p.app.look()
+    assert p.offered() == "wider fill keep"
+}
+
+test "several lying recordings that come one after the other are one offer" {
+    let p = open_with(framed([], true))
+    p.brings(1, "m8", true)
+    p.brings(2, "m9", true)
+    assert p.offered() == "wider fill halves keep"
+    p.says("offer", "fill")
+    assert p.app.picked.len() == 2
+}
+
+test "of several recordings the newest one is offered a game and a face" {
+    let p = open_with(framed([], true))
+    p.brings(1, "m8", true)
+    p.brings(2, "m9", true)
+    p.says("offer", "halves")
+    assert p.app.lay_out().act.contains(" m9 ") && p.offered() == ""
+}

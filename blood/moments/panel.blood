@@ -223,6 +223,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         let doc = sent_on(v.done())?
         return quick(doc.root(), p)?
     }
+    if rest_after(key, "shots:") is .Some(id) { return shots_asked(ask, s, id)? }
     if rest_after(key, "find:") is .Some(media) { return find_pressed(ask, p, s, media)? }
     let at = key.find(":") ?? return .Unknown
     let what = key[0..at].clone()

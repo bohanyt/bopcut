@@ -153,6 +153,8 @@ assert.ok(frames >= 240);
 console.log(`${frames} frames with ${layers} layers are those of the old editor, at most ${worst} apart`);
 
 let [sounds, gains] = [0, 0];
+/** 3 ms, in ticks. */
+const CUT = 360;
 const heard = samples("sounds");
 const handle = open(heard.SOUNDS_PROJECT, [
 	{ id: "quiet", silent: true },
@@ -184,7 +186,9 @@ for (const line of heard.SOUNDS.split("\n")) {
 			if (time < start || time > end) continue;
 			const now = sound.points.gainAt(time);
 			// Lines between points may be 0.0005 off, and the table is rounded.
-			assert.ok(Math.abs(now - gain) < 0.0005 + gain * 0.0001, `${words[0]} at ${time}: ${now}, not ${gain}`);
+			// Within 3 ms of a cut a sound comes and goes here, and there it stopped at once with a click.
+			if (at < CUT || at > sound.duration - CUT) assert.ok(now < gain + 0.0005, `${words[0]} at ${time}: ${now}, more than ${gain}`);
+			else assert.ok(Math.abs(now - gain) < 0.0005 + gain * 0.0001, `${words[0]} at ${time}: ${now}, not ${gain}`);
 			gains += 1;
 		}
 		sounds += 1;

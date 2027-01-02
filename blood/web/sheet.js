@@ -1,5 +1,5 @@
 // The sheet of a phone: the bin or the settings over the timeline (editor/phone.blood keeps the room for it). Here it is
-// pulled down and away by its top. Its close button is a part like any other, and a press beside it is the interface's.
+// pulled down and away by its top, and the phone's own way back shuts it. Its close button is a part like any other, and a press beside it is the interface's.
 
 /** Points: less is a press, and from so many on, or as fast as this in a millisecond, the sheet goes. */
 const SLACK = 8;
@@ -44,4 +44,23 @@ export function pullSheet(tops, isOpen, close) {
 		});
 		for (const lost of ["pointercancel", "lostpointercapture"]) top.addEventListener(lost, giveUp);
 	}
+}
+
+/** The phone's way back (a button or a swipe) shuts the sheet in place of leaving the page, where the browser can tell. */
+export function goBack(close) {
+	let watcher = null;
+	return (isOpen) => {
+		if (!window.CloseWatcher || isOpen === !!watcher) return;
+		if (!isOpen) {
+			const was = watcher;
+			watcher = null;
+			return was.destroy();
+		}
+		const mine = (watcher = new CloseWatcher());
+		mine.onclose = () => {
+			if (watcher !== mine) return;
+			watcher = null;
+			close();
+		};
+	};
 }

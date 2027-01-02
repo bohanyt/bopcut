@@ -9,6 +9,7 @@ import { addressOf, media, nearestTo, SECOND } from "./media.js";
 import { sendQuick } from "./quick.js";
 import { ear, onHeardOtherwise } from "./sound/ear.js";
 import { hasServer } from "./server-there.js";
+import { make as effects, ready as effectsReady } from "./sound/sound.js";
 import * as drawer from "./sources/show.js";
 import { space3d } from "./space/source.js";
 import { tellSizes } from "./wants.js";
@@ -87,6 +88,11 @@ export class Screen {
 			const loud = new GainNode(context, { gain: this.#silent ? 0 : 1 });
 			all.connect(loud).connect(context.destination);
 			this.#speaker = { context, all, loud };
+			// As in a file: what is too loud together is turned down and does not break.
+			effectsReady(context).then(() => {
+				all.disconnect(loud);
+				all.connect(effects(context, { limitOn: true, limitCeiling: -0.3 })).connect(loud);
+			}, () => {});
 			hearLevels(context, all).catch((error) => console.info(`No meter: ${error.message}`));
 		}
 		return this.#speaker.all;
@@ -153,11 +159,11 @@ export class Screen {
 			if (pace < 0) this.#playBack(show, seconds);
 			else this.#play(show, seconds, pace);
 		} else if (jumped && this.#back) this.#back = { since: performance.now(), from: seconds };
-		else if (jumped || stops) show.at(seconds);
+		else if (jumped || stops) show.follow(seconds);
 		const now = `${state.opened}/${state.revision}/${state.path}/${state.cut}`;
 		if (now !== this.#seen) {
 			this.#seen = now;
-			show.changed();
+			show.changedAgain();
 		}
 		if (state.chrome !== this.#chrome) {
 			this.#chrome = state.chrome;
@@ -190,7 +196,7 @@ export class Screen {
 			if (at === 0 || (at !== this.#at && (picture !== last || held().phone))) {
 				last = picture;
 				this.#at = at;
-				show.at(at / SECOND);
+				show.follow(at / SECOND);
 				sendQuick({ kind: "playedTo", at });
 			}
 			requestAnimationFrame(follow);
@@ -353,6 +359,16 @@ export class Screen {
 		return Object.fromEntries(Object.entries(sizes).map(([clip, size]) => [clip, [...size, ...(middles[clip] ?? [0, 0])]]));
 	}
 
+	/** Somebody types in this text on the picture, or in none any more: `Show.typeIn`. */
+	typeIn(clip, words) {
+		this.#show?.typeIn?.(clip, words);
+	}
+
+	/** Where its letters stand now, or null: `Show.written`. */
+	get written() {
+		return this.#show?.written ?? null;
+	}
+
 	get draws() {
 		return !!this.#show;
 	}
@@ -365,7 +381,11 @@ export class Screen {
 	/** What it shows, for the checks. */
 	get picture() {
 		const show = this.#show;
-		return show && { seconds: show.time, moving: show.playing, left: show.stats.left, notes: show.notes };
+		return show && { seconds: show.playing ? show.time : show.shown, moving: show.playing, left: show.stats.left, notes: show.notes };
+	}
+
+	get waits() {
+		return this.#show?.waits ?? null;
 	}
 
 	/** Writes down the slowest pictures while it plays, for who looks for where a film stops: `measure()`, play, `measured`. */

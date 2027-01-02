@@ -46,15 +46,24 @@ priv fn playing_of(s: project.Scene, ids: Vec<str>) -> Vec<str> {
 }
 
 priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+    if animation.all_stage(s, ids) {
+        // Where a camera looks stands with what it sees, in the tab 3D. What tilts it is said wherever it is.
+        let films = ids.any({ id => if s.clip(id) is .Some(c) { animation.is_camera(c) } else { false } })
+        for name in FIRST { if (!films || name == "turn") && animation.works_on_all(s, ids, name) { slider(mut sheet, p, s, ids, name, at) } }
+        attached_parts(mut sheet, s, ids)
+        return
+    }
     for name in FIRST { slider(mut sheet, p, s, ids, name, at) }
     let canvas = s.canvas ?? p.settings.canvas
     if !s.is_3d() {
         let sized = !ids.any({ id => if s.clip(id) is .Some(c) { !has_size(ask, p, canvas, c) } else { true } })
         let fills = sized && !ids.any({ id => if s.clip(id) is .Some(c) { !can_fill(c) } else { true } })
+        // A clip that shows another scene is filled by what is in there, so it covers the whole frame or no part of it.
+        let fills_whole = sized && !ids.any({ id => if s.clip(id) is .Some(c) { !can_fill(c) && scene_to_fill(ask, p, s, c).is_none() } else { true } })
         sheet.title("size", "Fit and fill", "Pas dan penuh")
         sheet.button("fit", "Fit", "Pas di frame", sized)
         let held = half_of(ask, s, canvas, ids)
-        for x in FILLS { one_of(mut sheet, "part:${x.0}", x.1, x.2, fills, fills && held == x.0) }
+        for x in FILLS { one_of(mut sheet, "part:${x.0}", x.1, x.2, if x.0 == "whole" { fills_whole } else { fills }, fills && held == x.0) }
         face_parts(mut sheet, s, ids, at)
         nose_part(mut sheet, s, ids, at)
         sheet.title("lines", "Align", "Ratakan")
@@ -63,13 +72,15 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
     sheet.title("mirrors", "Mirror", "Cerminkan")
     sheet.toggle("mirror", "Left to right", "Kiri-kanan", all_mirrored(s, ids, true))
     sheet.toggle("flip", "Top to bottom", "Atas-bawah", all_mirrored(s, ids, false))
-    let up = ids.any({ id => room_around(s, id).0 })
-    let down = ids.any({ id => room_around(s, id).1 })
-    sheet.title("layers", "Layer", "Lapisan")
-    sheet.button("layer:front", "Bring to front", "Ke paling depan", up)
-    sheet.button("layer:forward", "Bring forward", "Maju selapis", up)
-    sheet.button("layer:backward", "Send backward", "Mundur selapis", down)
-    sheet.button("layer:back", "Send to back", "Ke paling belakang", down)
+    // In a 3D scene what is nearer covers what is behind it, whichever track it is on.
+    if !s.is_3d() {
+        let (up, down) = room_around(s, ids)
+        sheet.title("layers", "Layer", "Lapisan")
+        sheet.button("layer:front", "Bring to front", "Ke paling depan", up)
+        sheet.button("layer:forward", "Bring forward", "Maju selapis", up)
+        sheet.button("layer:backward", "Send backward", "Mundur selapis", down)
+        sheet.button("layer:back", "Send to back", "Ke paling belakang", down)
+    }
     sheet.put("space", "room", "", feature.Values.new())
     sheet.button("reset", "Reset", "Reset", true)
     attached_parts(mut sheet, s, ids)
@@ -78,7 +89,7 @@ priv fn place_parts(mut sheet: animation.Sheet, ask: std.json.DocNode, p: projec
     if !ids.any({ id => if s.clip(id) is .Some(c) { animation.is_text(c) } else { true } }) {
         for x in CUTS {
             let side = x.0.clone()
-            sheet.number("crop:${side}", x.1, x.2, animation.same_number(s, ids) { c => cut_now(c, side) }, SHARE)
+            sheet.shared("crop:${side}", x.1, x.2, animation.same_number(s, ids) { c => cut_now(c, side) }, SHARE)
         }
         if ids.any({ id => if s.clip(id) is .Some(c) { crop_of(c).is_some() } else { false } }) { sheet.button("uncrop", "Reset crop", "Lepas crop", true) }
     }
@@ -120,6 +131,59 @@ priv fn has_size(ask: std.json.DocNode, p: project.Project, canvas: project.Size
 /// Only a photo or a video covers a part of the frame, and one that goes with another clip is where that one is.
 priv fn can_fill(c: project.Clip) -> bool { c.content is .Video(_) | .Image(_) && c.links.attached.is_none() }
 
+/// The clips of a scene that fill the frame for the whole scene to fill it: every angle of a multicam clip, and what is on
+/// the main track of another one. Only those that are as they came: what somebody placed in there stays as it is. A photo
+/// over them is there to be small.
+pub fn filled_inside(inner: project.Scene) -> Vec<str> { [c.id.clone() for c in ground_inside(inner) if is_as_it_came(c)] }
+
+priv fn ground_inside(inner: project.Scene) -> Vec<project.Clip> {
+    let out: Vec<project.Clip> = []
+    if inner.angles is .Some(angles) { for id in angles.tracks { if inner.track(id) is .Some(t) { out.append_move(free_on(t)) } } } else { out = free_on(inner.tracks.main) }
+    out
+}
+
+priv fn free_on(t: project.Track) -> Vec<project.Clip> {
+    if t.locked { return [] }
+    [c.clone() for c in t.clips if can_fill(c) && !c.locked && c.links.transition_of.is_none()]
+}
+
+/// A clip as it came: all of its picture in the frame, and nobody placed, turned, cropped or moved it.
+pub fn is_as_it_came(c: project.Clip) -> bool { stands_plain(c) && scales_of(c) == (1.0, 1.0) }
+
+priv fn scales_of(c: project.Clip) -> (f64, f64) { (c.params.number("transform.scaleX") ?? 1.0, c.params.number("transform.scaleY") ?? 1.0) }
+
+/// Whether nothing but its size was changed.
+priv fn stands_plain(c: project.Clip) -> bool {
+    if !c.masks.is_empty() || picture.box_of(c).is_some() || c.animations.any({ a => a.path.starts_with("transform") }) { return false }
+    !["transform.positionX", "transform.positionY", "transform.rotate"].any({ key => (c.params.number(key) ?? 0.0) != 0.0 })
+}
+
+/// The clips in there that fill the frame and were not placed since, so that "Fit" takes them back.
+priv fn just_filled(ask: std.json.DocNode, p: project.Project, inner: project.Scene) -> Vec<str> {
+    let canvas = inner.canvas ?? p.settings.canvas
+    let out: Vec<str> = []
+    for c in ground_inside(inner) {
+        if !stands_plain(c) || is_as_it_came(c) { continue }
+        let known: Option<project.Size> = size_of_file(ask, c.media() ?? continue) catch { _wrong => continue }
+        let one = picture.fitted(known ?? continue, canvas) ?? continue
+        let times = std.f64.max(canvas.width / one.width, canvas.height / one.height)
+        let (x, y) = scales_of(c)
+        if (x - times).abs() < 0.0001 && (y - times).abs() < 0.0001 { out.push(c.id.clone()) }
+    }
+    out
+}
+
+/// The scene that a clip shows, when it can be filled: it has the frame of the scene the clip is in, and something in there
+/// is as it came, or was filled.
+priv fn scene_to_fill(ask: std.json.DocNode, p: project.Project, s: project.Scene, c: project.Clip) -> Option<str> {
+    let .Compound { scene, .. } = c.content else { return .None }
+    if c.links.attached.is_some() { return .None }
+    let inner = p.scene(scene)?
+    if inner.is_3d() || (inner.canvas ?? p.settings.canvas) != (s.canvas ?? p.settings.canvas) { return .None }
+    if filled_inside(inner).is_empty() && just_filled(ask, p, inner).is_empty() { return .None }
+    .Some(scene.clone())
+}
+
 /// The half of the frame that all the clips cover, or "".
 priv fn half_of(ask: std.json.DocNode, s: project.Scene, canvas: project.Size, ids: Vec<str>) -> str {
     let out = ""
@@ -145,16 +209,39 @@ priv fn is_mirrored(s: project.Scene, c: project.Clip, across: bool) -> bool {
 
 priv fn all_mirrored(s: project.Scene, ids: Vec<str>, across: bool) -> bool { !ids.any({ id => if s.clip(id) is .Some(c) { !is_mirrored(s, c, across) } else { false } }) }
 
-/// Whether another clip lies over this one while it shows, and whether one lies under it that it can go below: the
+/// The clips of a track by when they start, each with the latest end up to it: whether one plays in a stretch of time
+/// is found without looking at all of them.
+priv fn stretches_of(t: project.Track) -> Vec<(i64, i64)> {
+    let out = [(c.start.ticks, c.end().ticks) for c in t.clips]
+    out.sort_by_key { x => x.0 }
+    for i in 1..out.len() { out[i].1 = std.num.max(out[i].1, out[i - 1].1) }
+    out
+}
+
+priv fn plays_within(all: Vec<(i64, i64)>, from: i64, to: i64) -> bool {
+    let low: u64 = 0
+    let high = all.len()
+    while low < high {
+        let middle = (low + high) / 2
+        if all[middle].0 < to { low = middle + 1 } else { high = middle }
+    }
+    low > 0 && all[low - 1].1 > from
+}
+
+/// Whether another clip lies over one of these while it shows, and whether one lies under one that it can go below: the
 /// main track is always the lowest.
-priv fn room_around(s: project.Scene, id: str) -> (bool, bool) {
-    let c = s.clip(id) ?? return (false, false)
-    let mine = layer_of(s, id) ?? return (false, false)
+priv fn room_around(s: project.Scene, ids: Vec<str>) -> (bool, bool) {
+    let rows = [stretches_of(t) for t in s.tracks.overlay]
     let up = false
     let down = false
-    for i in 0..s.tracks.overlay.len() {
-        if i == mine || !s.tracks.overlay[i].clips.any({ x => x.start < c.end() && c.start < x.end() }) { continue }
-        if i < mine { up = true } else { down = true }
+    for id in ids {
+        let c = s.clip(id) ?? continue
+        let mine = layer_of(s, id) ?? continue
+        for i in 0..rows.len() {
+            if i == mine || (if i < mine { up } else { down }) || !plays_within(rows[i], c.start.ticks, c.end().ticks) { continue }
+            if i < mine { up = true } else { down = true }
+        }
+        if up && down { break }
     }
     (up, down)
 }
@@ -167,7 +254,7 @@ priv fn cut_now(c: project.Clip, side: str) -> f64 {
 }
 
 priv fn pace_parts(mut sheet: animation.Sheet, s: project.Scene, ids: Vec<str>) {
-    sheet.number("speed", "Speed", "Kecepatan", animation.same_number(s, ids) { c => retime_of(c).rate }, RATE)
+    sheet.shared("speed", "Speed", "Kecepatan", animation.same_number(s, ids) { c => retime_of(c).rate }, RATE)
     if ids.any({ id => if s.clip(id) is .Some(c) { picture.is_too_fast_to_hear(c) } else { false } }) { sheet.hint("speedSound", "No sound where it is faster than 6x", "Tanpa suara di bagian yang lebih cepat dari 6x") }
     let has_ramp = ids.any({ id => if s.clip(id) is .Some(c) { !retime_of(c).points.is_empty() } else { false } })
     let list: Vec<animation.Item> = [animation.item(x.0, x.1, x.2) for x in RAMPS]

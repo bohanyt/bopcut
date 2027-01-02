@@ -44,9 +44,18 @@ priv fn add_toggle(mut sheet: Sheet, key: str, en: str, on: bool) {
 }
 
 /// A slider. Without a number the selected clips differ.
-priv fn add_number(mut sheet: Sheet, key: str, en: str, now: Option<f64>, slider: Slider) {
+priv fn add_number(mut sheet: Sheet, key: str, en: str, now: Option<f64>, slider: Slider) { add_from(mut sheet, key, en, now, 0.0, slider) }
+
+/// A number of several clips. Where they differ a person goes on from that of the first.
+priv fn add_shared(mut sheet: Sheet, key: str, en: str, clips: Vec<project.Clip>, slider: Slider, of: project.Clip -> f64) {
+    let first = of(clips[0])
+    add_from(mut sheet, key, en, shared(clips, of), first, slider)
+}
+
+priv fn add_from(mut sheet: Sheet, key: str, en: str, now: Option<f64>, first: f64, slider: Slider) {
     let v = feature.Values.new()
     v.text("side", if now is .Some(x) { num(x) } else { "" })
+    if now.is_none() { v.number("first", first) }
     v.number("least", slider.least)
     v.number("most", slider.most)
     v.number("step", slider.step)
@@ -239,7 +248,7 @@ priv fn are_recordings(s: project.Scene, ids: Vec<str>) -> bool {
     let all = clips_of(s, ids)
     if all.len() < 2 || all.any({ c => !(c.content is .Video(_) | .Sound(_)) }) || !all.any({ c => c.content is .Video(_) }) { return false }
     if !all.any({ c => source_of(c) != source_of(all[0]) }) { return false }
-    all.all({ c => all.any({ other => source_of(other) != source_of(c) && other.start < c.end() && c.start < other.end() }) })
+    all.all({ c => all.any({ other => other.start < c.end() && c.start < other.end() && source_of(other) != source_of(c) }) })
 }
 
 /// Clips that show something and follow each other on a track, while a song with beats plays.
@@ -295,9 +304,9 @@ priv fn settings_sheet(mut sheet: Sheet, ask: std.json.DocNode, p: project.Proje
         let most = LONGEST_FADE
         for c in clips { most = std.f64.min(most, c.duration.to_seconds()) }
         let fade = Slider { least: 0.0, most, step: 0.1, unit: "s" }
-        add_number(mut sheet, "fadeIn", "Fade in", shared(clips, { c => c.params.number("fadeIn") ?? 0.0 }), fade)
-        add_number(mut sheet, "fadeOut", "Fade out", shared(clips, { c => c.params.number("fadeOut") ?? 0.0 }), fade)
-        add_number(mut sheet, "pitch", "Pitch", shared(clips, { c => c.params.number("pitch") ?? 0.0 }), Slider { least: -12.0, most: 12.0, step: 0.5 })
+        add_shared(mut sheet, "fadeIn", "Fade in", clips, fade, { c => c.params.number("fadeIn") ?? 0.0 })
+        add_shared(mut sheet, "fadeOut", "Fade out", clips, fade, { c => c.params.number("fadeOut") ?? 0.0 })
+        add_shared(mut sheet, "pitch", "Pitch", clips, Slider { least: -12.0, most: 12.0, step: 0.5 }, { c => c.params.number("pitch") ?? 0.0 })
         let all = shared(clips, { c => c.params.number("pitch") ?? 0.0 })
         for v in VOICES { add_button(mut sheet, "voice:${v.key}", v.label, if all == Option.Some(v.pitch) { "now" } else { "" }, true) }
     }

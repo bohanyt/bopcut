@@ -1,40 +1,31 @@
-// Several recordings of the bin as the cameras of one clip: chosen there with Ctrl or Shift, or ticked in a small window,
+// Several recordings of the bin as the cameras of one clip: chosen there (chosen.js), or ticked in a small window,
 // which also works with fingers and by keys. They are lined up by their sound (`camerasOf` in needs.js).
 import { send, wake } from "./bridge.js";
+import { asChosen, choose } from "./chosen.js";
 import { media } from "./media.js";
 import { camerasOf } from "./needs.js";
 import { say } from "./words.js";
-
-/** The chosen files, in the order they were chosen in: the first video is the first camera. */
-const chosen = new Set();
 
 const isRecording = (file) => !!file?.url && !file.role && (file.what === "video" || file.what === "sound");
 const recordings = () => media.all().filter(isRecording);
 /** Two or more, and a picture among them. */
 const canBe = (files) => files.length > 1 && files.some(({ what }) => what === "video");
 
-export const isChosen = (id) => chosen.has(id);
-export const anyChosen = () => chosen.size > 0;
-
-/** Chooses a file, or lets go of it. Without one it lets go of all. */
-export function choose(id) {
-	if (!id) chosen.clear();
-	else if (!chosen.delete(id)) chosen.add(id);
-	media.changes++;
-	wake();
-}
-
 /** What the menu of this file has for it, or nothing. */
 export function camerasItem(id) {
-	if (!isRecording(media.get(id))) return null;
-	const mine = [...chosen].filter((one) => isRecording(media.get(one)));
-	const ready = chosen.has(id) && canBe(mine.map((one) => media.get(one)));
-	if (!ready && !canBe(recordings())) return null;
-	return [ready ? say("Make a multicam clip", "Jadikan klip multikamera") : say("Multicam clip with…", "Klip multikamera dengan…"), () => (ready ? makeOf(mine) : ask(id))];
+	if (!isRecording(media.get(id)) || !canBe(recordings())) return null;
+	return [say("Multicam clip with…", "Klip multikamera dengan…"), () => ask(id)];
+}
+
+/** What the menu of the chosen files has, when they can be the cameras of one clip. The first that was chosen is the first camera. */
+export function camerasOfChosen() {
+	const ids = asChosen();
+	const files = ids.map((id) => media.get(id));
+	return files.every(isRecording) && canBe(files) ? [say("Make a multicam clip", "Jadikan klip multikamera"), () => makeOf(ids)] : null;
 }
 
 function makeOf(ids) {
-	choose("");
+	choose([]);
 	camerasOf(ids).catch((error) => send({ kind: "note", text: error.message }));
 }
 
@@ -44,11 +35,11 @@ const make = (tag, properties = {}, ...inside) => {
 	return made;
 };
 
-/** The window with all recordings of the project, this one and the chosen ones ticked. */
+/** The window with all recordings of the project, this one ticked. */
 function ask(id) {
 	const files = recordings().sort((one, other) => (other.info.id === id) - (one.info.id === id));
 	const boxes = files.map(({ info }) => {
-		const box = make("input", { type: "checkbox", checked: info.id === id || chosen.has(info.id) });
+		const box = make("input", { type: "checkbox", checked: info.id === id });
 		box.dataset.key = info.id;
 		return box;
 	});

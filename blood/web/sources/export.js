@@ -14,6 +14,7 @@
 // middle never closes the stream either.
 
 import { AudioBufferSource, BufferTarget, EncodedPacket, EncodedVideoPacketSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, QUALITY_HIGH, StreamTarget, VideoSample, VideoSampleSource, WebMOutputFormat } from "mediabunny";
+import { leadOf, withoutLead } from "./lead.js";
 import { openTarget } from "./target.js";
 
 /** The kinds of picture and sound each file is asked for, the one every player reads first. */
@@ -85,6 +86,8 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 	/** Where the bytes go when they do not stay in memory: this function decides whether they are kept. */
 	let out = null;
 	let card = null;
+	/** How many samples of silence the browser puts before the sound: see lead.js. */
+	let lead = 0;
 
 	/** Writes the film once from its first picture to its last. With `own` the browser encodes the pictures itself. */
 	const written = async (own) => {
@@ -132,6 +135,8 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 			await output.start();
 			sounding = sounds
 				? (async () => {
+						const silence = lead ? withoutLead(output, lead, mix.rate) : null;
+						if (silence) await sounds.add(silence);
 						let at = 0;
 						for await (const piece of mix.render(0, length, { signal: halt.signal, progress: (share) => ((mixed = share), told()) })) {
 							while (at > drawn / fps + SOUND_AHEAD && !failure) await new Promise((done) => (step = done));
@@ -207,6 +212,7 @@ export async function exportFilm({ as = "mp4", width, height, fps = 30, seconds,
 	let whole = null;
 	try {
 		if (file || writable) out = await openTarget({ file, writable });
+		lead = hasSound && kinds.sound === "aac" ? await leadOf(mix.rate, soundBitrate) : 0;
 		const isForCard = !!encoder && kinds.picture === "avc" && bitrate > 0;
 		try {
 			whole = await written(!isForCard);

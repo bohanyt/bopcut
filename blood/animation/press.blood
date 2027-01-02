@@ -10,7 +10,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
     let sheet = sheet_of(ask)?
     let key = field_text(ask, "key")? ?? ""
-    if moves_key(key) is .Some(of) { return move_itself(sheet, p, s, picked(ask, s)?, of, "", playhead(ask)?)? }
+    if moves_key(key) is .Some(of) { return move_itself(sheet, p, s, sheet.free_ones(s, picked(ask, s)?)?, of, "", playhead(ask)?)? }
     let ids = movable(s, picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }
     let at = playhead(ask)?
@@ -19,7 +19,7 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         if next_key(p, s, ids, at, key == "before") is .Some(to) { v.whole("at", to.ticks) }
         return feature.says(v)
     }
-    sheet.need_free(s, ids)?
+    ids = sheet.free_ones(s, ids)?
     let t = turn_of(p)
     if after_word(key, "keyed ") is .Some(name) {
         let is_on = if setting_now(p, s, ids, name, at) is .Some(now) { now.mark == "on" } else { return .Unknown }
@@ -128,11 +128,12 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let key = field_text(ask, "key")? ?? ""
     let given = std.text.from_utf8_lossy(body)
     let value = given.trim().clone()
-    if moves_key(key) is .Some(of) { return move_itself(sheet, p, s, picked(ask, s)?, of, value, playhead(ask)?)? }
+    if key == "keepCurve" || key == "dropCurve" { return keep_curve(ask, sheet, value, key == "keepCurve")? }
+    if moves_key(key) is .Some(of) { return move_itself(sheet, p, s, sheet.free_ones(s, picked(ask, s)?)?, of, value, playhead(ask)?)? }
     let ids = movable(s, picked(ask, s)?)
     if ids.is_empty() { fail sheet.nothing_picked() }
     let at = playhead(ask)?
-    sheet.need_free(s, ids)?
+    ids = sheet.free_ones(s, ids)?
     if key == "held.video" {
         if value.is_empty() { return .Unknown }
         return movement_of_held(ask, p, s, ids, value)?

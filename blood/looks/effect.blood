@@ -40,7 +40,7 @@ priv fn kind_of(name: str) -> Option<str> {
 }
 
 /// The names of an effect's message that are no settings of the effect.
-priv fn effect_words() -> Vec<str> { ["effect", "new", "on", "from", "seconds", "media", "find", "colors", "at"] }
+priv fn effect_words() -> Vec<str> { ["effect", "kind", "new", "on", "from", "seconds", "media", "find", "colors", "at"] }
 
 /// The color of a green screen when nobody says one and none is found.
 priv const USUAL_SCREEN: str = "#00b140"
@@ -48,7 +48,7 @@ priv const USUAL_SCREEN: str = "#00b140"
 /// Puts an effect on clips, or changes the one they have. Without a clip it is a layer over a part of the timeline.
 priv fn put_effect(ask: std.json.DocNode, p: project.Project, named: Option<str>) -> feature.Reply fails { animation.Stop } {
     let s = feature.scene_of(ask, p) ?? fail animation.stop(animation.NO_SCENE)
-    let sent = named ?? animation.field_text(ask, "effect")? ?? fail animation.stop("Send \"effect\" with one of: ${kind_names()}.")
+    let sent = named ?? animation.field_text(ask, "effect")? ?? animation.field_text(ask, "kind")? ?? fail animation.stop("Send \"effect\" with one of: ${kind_names()}.")
     if !feature.has(ask, "clip") && !feature.has(ask, "clips") { return effect_layer(ask, p, s, sent)? }
     let ids = animation.free_clips(ask, s)?
     let on = animation.flag_in(ask, "on")?

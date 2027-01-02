@@ -1,0 +1,91 @@
+/// Where a video is cut into its shots, by what was measured in its pictures.
+namespace moments
+
+/// A take from second 20 of its file on, from 2 to 12 on the timeline, and a sound that plays beside it.
+priv fn cut_already() -> project.Client {
+    project.Client.alone(project_with([clip_from("first", .Video("other"), 0.0, 2.0, 0.0), clip_from("take", .Video("rec"), 2.0, 10.0, 20.0)], [clip_from("song", .Sound("tune"), 0.0, 20.0, 0.0)]))
+}
+
+priv fn cuts(rows: str) -> str { "\"cuts\":$rows" }
+
+test "a clip becomes one for each shot, in one step that one undo takes back" {
+    let c = cut_already()
+    let before = project.save(c.project)
+    // Before its part, in it twice, little by little, hardly sure, and after it.
+    let rows = cuts("[[15,0.99,0],[23,0.98,0],[25,0.9,0.8],[26.5,0.7,0],[28,0.4,0],[31,0.99,0]]")
+    assert send(mut c, "shots", with(r#"{"clip":"take","try":true}"#, rows)) == "{\"found\":2,\"cuts\":[5,8.5]}\n5 sure 0.98\n8.5 sure 0.7"
+    assert project.save(c.project) == before
+    let said = send(mut c, "shots", with(r#"{"clip":"take"}"#, rows))
+    assert said.starts_with(r#"ok {"found":2,"cuts":[5,8.5],"parts":["take","#)
+    assert spans(c.project, 0, "main") == "0-2@0, 2-5@20, 5-8.5@23, 8.5-12@26.5" && spans(c.project, 0, "music") == "0-20@0"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+/// The values of a try with these cuts, or why not.
+priv fn tried(c: project.Client, line: str, rows: str) -> str {
+    match message(c.project, "shots", with(line, rows)) { .Says { values, .. } => values.clone(), .Refuses { why } => why.clone(), _ => "" }
+}
+
+test "how faint a cut may be, how short a shot, and which cuts are none" {
+    let c = cut_already()
+    let rows = cuts("[[20.3,0.99,0],[23,0.9,0],[23.3,0.95,0],[26,0.3,0],[28,0.6,0],[29.7,0.99,0]]")
+    // Too near to an end, or to a surer one.
+    assert tried(c, r#"{"clip":"take","try":true}"#, rows) == r#"{"found":2,"cuts":[5.3,10]}"#
+    assert tried(c, r#"{"clip":"take","try":true,"shortest":0.2}"#, rows) == r#"{"found":5,"cuts":[2.3,5,5.3,10,11.7]}"#
+    assert tried(c, r#"{"clip":"take","try":true,"sensitivity":100}"#, rows) == r#"{"found":3,"cuts":[5.3,8,10]}"#
+    assert tried(c, r#"{"clip":"take","try":true,"sensitivity":0}"#, rows) == r#"{"found":1,"cuts":[5.3]}"#
+    assert tried(c, r#"{"clip":"take","try":true,"skip":[5.31]}"#, rows) == r#"{"found":2,"cuts":[10]}"#
+    assert tried(c, r#"{"clip":"take","sensitivity":101}"#, rows).starts_with("\"sensitivity\" is a number from 0 to 100")
+    assert tried(c, r#"{"clip":"take","shortest":0}"#, rows).starts_with("\"shortest\" is a number from 0.1 to 10")
+    assert tried(c, r#"{"clip":"take","skip":["a"]}"#, rows).starts_with("\"skip\" is a list of seconds")
+    assert tried(c, r#"{"clip":"take","skip":[5.3,10]}"#, rows).starts_with("No other shot begins in it")
+}
+
+test "the cut is the first picture of the new shot, also of a fast clip and of one that plays backwards" {
+    let c = cut_already()
+    // The file's pictures begin between those of the timeline.
+    assert send(mut c, "shots", with(r#"{"clip":"take","try":true}"#, cuts("[[23.01,0.9,0]]"))).starts_with(r#"{"found":1,"cuts":[5.033]}"#)
+    c.project.scenes[0].tracks.main.clips[1].retime = .Some(project.Retime { rate: 2.0 })
+    assert send(mut c, "shots", with(r#"{"clip":"take","try":true}"#, cuts("[[24,0.9,0],[30,0.9,0]]"))).starts_with(r#"{"found":2,"cuts":[4,7]}"#)
+    // Backwards from the file's second 100 to 90: the shot before the cut comes after it.
+    let back = cut_already()
+    back.project.scenes[0].tracks.main.clips[1].params.set(timeline.BACK, .Number(14400000.0))
+    assert send(mut back, "shots", with(r#"{"clip":"take","try":true}"#, cuts("[[95,0.9,0]]"))).starts_with(r#"{"found":1,"cuts":[7]}"#)
+    assert send(mut back, "shots", r#"{"clip":"take"}"#).contains(r#""from":89.5,"to":100.5"#)
+}
+
+test "without cuts it says what to look through: no more than the clip plays, and a little beside it" {
+    let c = cut_already()
+    assert send(mut c, "shots", r#"{"clip":"take","try":true,"skip":[5]}"#) == r#"{"needs":["cuts"],"clip":"take","media":"rec","from":19.5,"to":30.5,"send":{"sensitivity":50,"shortest":0.5,"skip":[5],"try":true,"do":"moments.shots","scene":"s","clip":"take","read":[19.5,30.5]}}"#
+    assert send(mut c, "press", r#"{"place":"settings","clips":["take","song"],"key":"shots:take","lang":"id"}"#) == r#"{"name":"take","needs":["shots"],"clip":"take","media":"rec","from":19.5,"to":30.5,"send":{"person":true,"lang":"id","do":"moments.shots","scene":"s","clip":"take","read":[19.5,30.5]}}"#
+    // It got longer while it was looked through.
+    let rows = cuts("[[23,0.9,0]]")
+    assert send(mut c, "shots", with(r#"{"clip":"take","read":[21,30.5]}"#, rows)) == "This clip is longer now. Try again."
+    assert send(mut c, "shots", with(r#"{"clip":"take","read":[19.5,30.5]}"#, rows)).starts_with("ok ")
+}
+
+test "a person's clip is cut with its group, as by hand, and an agent's alone" {
+    let c = cut_already()
+    c.project.scenes[0].tracks.main.clips[1].group = .Some("g")
+    c.project.scenes[0].tracks.audio[0].clips[0].group = .Some("g")
+    let other = project.Client.alone(c.project.clone())
+    let rows = cuts("[[23,0.9,0]]")
+    let said = send(mut c, "shots", with(r#"{"clip":"take","person":true}"#, rows))
+    assert said.starts_with("ok ") && spans(c.project, 0, "main") == "0-2@0, 2-5@20, 5-12@23" && spans(c.project, 0, "music") == "0-5@0, 5-20@5"
+    assert send(mut other, "shots", with(r#"{"clip":"take"}"#, rows)).starts_with("ok ") && spans(other.project, 0, "music") == "0-20@0"
+}
+
+test "only a video that is not locked is cut" {
+    let c = cut_already()
+    let rows = cuts("[[23,0.9,0]]")
+    assert send(mut c, "shots", with(r#"{"clip":"song"}"#, rows)).contains("only a video has shots")
+    assert send(mut c, "shots", with(r#"{"clip":"gone"}"#, rows)).starts_with("There is no clip \"gone\"")
+    assert send(mut c, "shots", rows_alone(rows)).starts_with("\"clip\" is missing")
+    assert send(mut c, "shots", with(r#"{"clip":"take"}"#, cuts("[[23]]"))).starts_with("\"cuts\" is a list of")
+    c.project.scenes[0].tracks.main.clips[1].locked = true
+    assert send(mut c, "shots", with(r#"{"clip":"take"}"#, rows)).starts_with("Locked: take.")
+    assert send(mut c, "shots", with(r#"{"clip":"take","person":true,"lang":"id"}"#, rows)) == "Klip ini terkunci."
+}
+
+priv fn rows_alone(rows: str) -> str { with("{}", rows) }

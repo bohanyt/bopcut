@@ -185,7 +185,7 @@ test "a locked clip stays, and what a person set stays unless the message says o
     c.project.scenes[0].tracks.main.clips[0].agent_id = .Some("a")
     assert send(mut c, "set", r#"{"clip":"a","volume":-4,"person":true}"#) == r#"ok {"clip":"a"}"#
     assert (c.project.scenes[0].tracks.main.clips[0].human_fields.clone() ?? []) == ["params.volume"]
-    assert send(mut c, "set", r#"{"clip":"a","volume":-8}"#) == "A person set volume on the clip \"a\". Send the same with \"over\":true to change it anyway."
+    assert send(mut c, "set", r#"{"clip":"a","volume":-8}"#) == "A person set volume on the clip \"a\". Leave it as it is and go on with the rest. Only when the person asks for this change: the same with \"over\":true."
     assert send(mut c, "set", r#"{"clip":"a","volume":-8,"over":true}"#) == r#"ok {"clip":"a"}"#
 }
 

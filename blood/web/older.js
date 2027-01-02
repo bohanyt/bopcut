@@ -21,9 +21,9 @@ const button = (textContent, does, className = "plain") => {
 const FIRST = 4;
 const FOLDED = "editor.older-folded";
 
-/** Asks the server, or tells it something. What it answers has `why` when it did not work, in the words of the page. */
-export async function askOlder(message) {
-	const asked = fetch(new URL("../older", import.meta.url), message ? { method: "POST", body: JSON.stringify(message) } : { cache: "no-store" });
+/** Asks the server, or tells it something. With `waits` it looks for that editor to the end first. What it answers has `why` when it did not work, in the words of the page. */
+export async function askOlder(message, waits = false) {
+	const asked = fetch(new URL(`../older${waits ? "?waits=1" : ""}`, import.meta.url), message ? { method: "POST", body: JSON.stringify(message) } : { cache: "no-store" });
 	const answer = await asked.then((response) => response.json()).catch(() => ({ ok: false }));
 	return answer.ok ? answer : { code: answer.code, why: inWords(answer.why) ?? say("The editor does not answer", "Editornya tidak menjawab") };
 }
@@ -102,7 +102,7 @@ export function olderOn(place, { dayOf, tell, again }) {
 	}
 
 	/** Takes what the server said. Who comes back to the same keeps the place. */
-	function take(answer) {
+	function take({ seeking: _, ...answer }) {
 		const now = JSON.stringify(answer);
 		if (now === seen) return;
 		const lines = JSON.stringify(there.newer);
@@ -118,8 +118,13 @@ export function olderOn(place, { dayOf, tell, again }) {
 			if (isLooking) return;
 			isLooking = true;
 			const answer = await askOlder();
-			isLooking = false;
 			if (!answer.why && !isBusy) take(answer);
+			// It is looked for on this computer, which takes a moment: what is known stands there already.
+			if (answer.seeking) {
+				const last = await askOlder(null, true);
+				if (!last.why && !isBusy) take(last);
+			}
+			isLooking = false;
 		},
 		/** What the search and the views of the page leave of it. */
 		show(words, hidden) {

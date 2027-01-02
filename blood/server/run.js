@@ -45,6 +45,7 @@ import { mcp, remote, stdio } from "./mcp.js";
 import { mediaHandler } from "./media-http.js";
 import { modelsHandler } from "./models-http.js";
 import { projectsHandler } from "./projects-http.js";
+import { elsewhereHandler } from "./elsewhere-http.js";
 import { olderHandler } from "./older-http.js";
 import { soundsHandler } from "./sounds-http.js";
 import { setupHandler } from "./setup-http.js";
@@ -133,7 +134,7 @@ if (asked.help !== undefined || asked._[0] === "help") {
 	const matte = matteHandler(agents);
 	const encodes = new Encodes({ card: cardHere });
 	const upgrades = [encodesHandler(encodes, { may: (request) => !notLocal(request) && !foreign(request), say: console.log })];
-	const web = await serve(open, { port, upgrades, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), olderHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
+	const web = await serve(open, { port, upgrades, also: [mediaHandler(agents), foldersHandler(agents), versionsHandler(agents), scriptHandler(agents), briefHandler(agents), projectsHandler(agents), olderHandler(agents), elsewhereHandler(agents), soundsHandler(agents), givenHandler(agents), templatesHandler(agents), voiceHandler(agents), speakHandler(agents), setupHandler(agents), matte, models, agentHandler(agents)] }).catch((error) =>
 		stop(error.code === "EADDRINUSE" ? `Port ${port} is taken. Name another one with --port.` : `The server did not start: ${error.message}`),
 	);
 	console.log(`steps   ${web.url}`);
