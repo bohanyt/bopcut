@@ -3,32 +3,33 @@
 // which many players do not expect, and pictures that come from the card between them are written from 16 to 235 all
 // the same: the contrast would jump in the middle of a film.
 
-/** Shares of 65,536 of red, green and blue in the light of a pixel (Rec. 709) and in its two colour differences. */
-const LIGHT = [11966, 40254, 4064];
-const BLUE = [-6596, -22189, 28784];
-const RED = [28784, -26145, -2639];
 /** The colours that the drawer's canvas says it has too. */
 const COLOURS = { primaries: "bt709", transfer: "iec61966-2-1", matrix: "bt709", fullRange: false };
 
-/** The bytes of a picture, four for each pixel, as light and two colour differences, one of each for four pixels. Both sides are even. */
+/**
+ * The bytes of a picture, four for each pixel, as light and two colour differences (Rec. 709, in shares of 65,536), one of each for
+ * four pixels. Both sides are even. An export does this for every picture: written out like this it takes a third of the time.
+ */
 export function planesOf({ data, width, height }) {
 	const size = width * height;
 	const out = new Uint8Array(size * 1.5);
-	const [half, blues, reds] = [width / 2, size, size * 1.25];
+	const row = width * 4;
+	let [blue, red] = [size, size * 1.25];
 	for (let y = 0; y < height; y += 2) {
-		let [u, v] = [blues + (y / 2) * half, reds + (y / 2) * half];
-		for (let x = 0; x < width; x += 2) {
-			const at = y * width + x;
-			const [a, b, c, d] = [at * 4, at * 4 + 4, (at + width) * 4, (at + width) * 4 + 4];
-			out[at] = (LIGHT[0] * data[a] + LIGHT[1] * data[a + 1] + LIGHT[2] * data[a + 2] + 1081344) >> 16;
-			out[at + 1] = (LIGHT[0] * data[b] + LIGHT[1] * data[b + 1] + LIGHT[2] * data[b + 2] + 1081344) >> 16;
-			out[at + width] = (LIGHT[0] * data[c] + LIGHT[1] * data[c + 1] + LIGHT[2] * data[c + 2] + 1081344) >> 16;
-			out[at + width + 1] = (LIGHT[0] * data[d] + LIGHT[1] * data[d + 1] + LIGHT[2] * data[d + 2] + 1081344) >> 16;
-			const r = data[a] + data[b] + data[c] + data[d];
-			const g = data[a + 1] + data[b + 1] + data[c + 1] + data[d + 1];
-			const s = data[a + 2] + data[b + 2] + data[c + 2] + data[d + 2];
-			out[u++] = (BLUE[0] * r + BLUE[1] * g + BLUE[2] * s + 33685504) >> 18;
-			out[v++] = (RED[0] * r + RED[1] * g + RED[2] * s + 33685504) >> 18;
+		let at = y * width;
+		for (let p = at * 4, end = p + row; p < end; p += 8, at += 2) {
+			const q = p + row;
+			const r0 = data[p], g0 = data[p + 1], b0 = data[p + 2];
+			const r1 = data[p + 4], g1 = data[p + 5], b1 = data[p + 6];
+			const r2 = data[q], g2 = data[q + 1], b2 = data[q + 2];
+			const r3 = data[q + 4], g3 = data[q + 5], b3 = data[q + 6];
+			out[at] = (11966 * r0 + 40254 * g0 + 4064 * b0 + 1081344) >> 16;
+			out[at + 1] = (11966 * r1 + 40254 * g1 + 4064 * b1 + 1081344) >> 16;
+			out[at + width] = (11966 * r2 + 40254 * g2 + 4064 * b2 + 1081344) >> 16;
+			out[at + width + 1] = (11966 * r3 + 40254 * g3 + 4064 * b3 + 1081344) >> 16;
+			const r = r0 + r1 + r2 + r3, g = g0 + g1 + g2 + g3, b = b0 + b1 + b2 + b3;
+			out[blue++] = (-6596 * r - 22189 * g + 28784 * b + 33685504) >> 18;
+			out[red++] = (28784 * r - 26145 * g - 2639 * b + 33685504) >> 18;
 		}
 	}
 	return out;
