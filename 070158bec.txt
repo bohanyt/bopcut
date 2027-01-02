@@ -20,5 +20,31 @@ green subject older 14s
 green subject fonts 46s
 green server on the stand-in 106s
 green host 27s
+red subject scrub 77s
+    ! FAIL  plain: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 162 ms, the last place was drawn after 1355 ms and the number of the time came at most 478 ms after its key)  at scrub.mjs:50
+    ! FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 159 ms, the last place was drawn after 1133 ms and the number of the time came at most 530 ms after its key)  at scrub.mjs:50
+    ! FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 300 ms, the last place was drawn after 1213 ms and the number of the time came at most 730 ms after its key)  at scrub.mjs:50
+    ---- log
+    | (node:12398) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://slot1/blood/web/fonts/list.js is not specified and it doesn't parse as CommonJS.
+    | Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+    | To eliminate this warning, add "type": "module" to slot1/package.json.
+    | (Use `node --trace-warnings ...` to show where the warning was created)
+    | 
+    | scrub
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0xddc0254f200]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   FAIL  plain: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 162 ms, the last place was drawn after 1355 ms and the number of the time came at most 478 ms after its key)  at scrub.mjs:50
+    |   FAIL  texts: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 159 ms, the last place was drawn after 1133 ms and the number of the time came at most 530 ms after its key)  at scrub.mjs:50
+    |   warning: []Automatic fallback to software WebGL has been deprecated. Please use the --enable-unsafe-swiftshader flag to opt in to lower security guarantees for trusted content.
+    |   warning: [.WebGL-0xddc061dac00]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+    |   FAIL  space: a held key does not fall behind, and the picture that stays is the one of its place  (it falls behind: 2 pictures for 30 presses, one takes 300 ms, the last place was drawn after 1213 ms and the number of the time came at most 730 ms after its key)  at scrub.mjs:50
+    |   ok    a playhead that is pulled, and a press far away, end at a whole picture of their place  (5 pictures for 30 moves)
+    |   ok    a picture that fails is drawn once the playhead stands still
+    |   ok    in an open 3D scene a text that was not in the picture before has its handles
+    |   ok    no errors in the page
+    |   ok    no errors in the page
+    |   scrub took 76.4 s
+    | 
+    | 8 checks, 3 failed, 77 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-long, blood-measure, blood-voice
