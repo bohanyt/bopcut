@@ -7,8 +7,8 @@ import { indonesianOf } from "../../web/refusals.js";
 
 /** What answers the page. The words of agents.js and look.js are for agents, and those a person meets are in the table too. */
 const ASKED = [
-	"bundle", "carry", "disk", "elsewhere", "elsewhere-http", "files", "folders-http", "fonts", "given-http", "heic", "link-words", "links", "live", "matte-http", "media-http", "models", "models-http", "older", "older-http", "picture",
-	"pictures", "playable", "projects-http", "public", "room", "separate", "setup-http", "small", "sounds", "sounds-http", "speak", "speak-http", "store", "template-file", "templates", "templates-http", "versions-http", "voice-http", "web-picture",
+	"brief", "bundle", "carry", "disk", "elsewhere", "elsewhere-http", "files", "folders-http", "fonts", "given-http", "heic", "link-words", "links", "live", "matte-http", "media-http", "models", "models-http", "older", "older-http", "picture",
+	"pictures", "playable", "projects-http", "public", "room", "separate", "setup-http", "small", "sounds", "sounds-http", "speak", "speak-http", "store", "takeover", "template-file", "templates", "templates-http", "versions-http", "voice-http", "web-picture",
 ].map((name) => `server/${name}.js`);
 const FILES = [...ASKED, "app/tools.js", "app/updates-http.js", "web/host/seat.js"];
 
@@ -20,7 +20,7 @@ const FOR_PROGRAMS = [
 	/media\.\w+/,
 	/^\{\d\}$/,
 	/The program that speaks here|There is no (voice|source) "|"\{\d\}" is a (file|folder)|is no (project|name of a package|name to keep)|is outside the folders|folders deep|has more than \{\d\} files|lists no model/,
-	/^The caller left|^The file has \{1\} bytes|^The name of the file is missing|^Say how fast in|^There is no \{1\} "\{2\}"\. There are|There are no captions|This video has no captions|A stream that still runs has no captions|This site's captions|The body is not|^At most \{\d\} texts/,
+	/^The caller left|^The file has \{1\} bytes|^The name of the file is missing|^Say how fast in|^There is no \{1\} "\{2\}"\. There are|There are no captions|This video has no captions|A stream that still runs has no captions|This site's captions|The body is not|^Nothing was added|^At most \{\d\} texts/,
 ];
 
 /** The texts in the brackets that begin at `from`, with {1}, {2} for what is filled in. */
@@ -74,6 +74,16 @@ test("what the server refuses is said in Indonesian too", () => {
 	}
 	assert.deepEqual(missing, [], "web/refusals.js has no line for these");
 	assert.ok(known > 90, `only ${known} were found`);
+});
+
+test("why a file is no font is said in Indonesian too, in the sentence that it stands in", () => {
+	const reasons = ["font-file.js", "../web/font-names.js"].flatMap((file) => {
+		const code = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+		return [...code.matchAll(/(?<=throw .*)(["`])((?:it|a|the) (?:(?!\1).)+)\1/g)].map(([, , text]) => text.replace(/\$\{[^}]*\}/g, "7"));
+	});
+	assert.ok(reasons.length > 10, reasons.join("; "));
+	assert.deepEqual([...new Set(reasons)].filter((one) => !indonesianOf(one)), []);
+	assert.equal(indonesianOf('"a.ttf" can\'t be read as a font: it holds several fonts.'), '"a.ttf" tidak terbaca sebagai font: isinya beberapa font sekaligus.');
 });
 
 test("a reason inside a reason, what is filled in, and a line nobody knows", () => {
