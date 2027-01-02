@@ -252,3 +252,19 @@ test "the settings the page kept come back, and nonsense changes nothing" {
     assert p.app.settings.kind == .Resolve && p.app.settings.tongue == .Indonesian && p.app.theme.playhead == 0xe8483c
     assert p.app.clips == 10
 }
+
+test "the script stands beside an upright film and over a lying one, and stays there in a window of another size" {
+    let films: [(i64, i64, bool); 2] = [(1080, 1920, true), (1920, 1080, false)]
+    for (wide, high, is_beside) in films {
+        let p = open()
+        p.app.resize(1600.0, 900.0)
+        p.tell(kept("bopcut", "en"))
+        p.tell_project("{\"metadata\":{\"id\":\"p\",\"name\":\"Told\"},\"scenes\":[{\"id\":\"s\",\"name\":\"Main\",\"isMain\":true,\"tracks\":{\"overlay\":[],\"main\":{\"id\":\"m\",\"type\":\"video\",\"elements\":[]},\"audio\":[]}}],\"currentSceneId\":\"s\",\"settings\":{\"fps\":{\"numerator\":30,\"denominator\":1},\"canvasSize\":{\"width\":$wide,\"height\":$high}},\"version\":31}")
+        p.says("bar", "script")
+        for more in 0..4 {
+            p.app.resize(1600.0, 900.0 + more.to_f32())
+            let (lines, film) = (p.app.card(.Script), p.app.card(.Preview))
+            assert lines.w > 0.0 && (lines.x + lines.w <= film.x) == is_beside && (lines.y + lines.h <= film.y) == !is_beside
+        }
+    }
+}

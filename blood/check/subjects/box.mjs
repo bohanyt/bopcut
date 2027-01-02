@@ -169,6 +169,23 @@ export default async function (page, check) {
 		});
 		return `${tabs.join(", ")}; ${boxes} boxes, and a move of the playhead with them ${going.toFixed(0)} ms`;
 	});
+	await check("a setting of all of them skips the locked ones, and goes on from the first where they differ", async () => {
+		const square = (id, name, scale) => clip(id, name, { type: "graphic", definitionId: "rectangle" }, 0, 3000, { params: { "transform.scaleX": scale, "transform.scaleY": scale } });
+		await page.openProject(simple([], [track("a", "A", "graphic", [square("a1", "First", 0.5)]), track("b", "B", "graphic", [square("b1", "Second", 0.25)]), track("c", "C", "graphic", [square("c1", "Shut", 0.1)], { locked: true })]));
+		const { x, y, width } = await page.clip("First");
+		await page.drag([x + width + 60, y + 10], [x + width - 20, y + 80]);
+		equal(await selected(), 3, "selected clips");
+		await page.press("Transform", "#title");
+		const field = tab.locator('#settings [data-key="scale"] input[role="spinbutton"]');
+		equal(await field.inputValue(), "", "the scale they have in common");
+		await field.focus();
+		await page.key("ArrowUp");
+		await page.wait(300);
+		const scales = await tab.evaluate(() => JSON.parse(editor.projectText()).scenes[0].tracks.overlay.map(({ elements }) => Math.round(elements[0].params["transform.scaleX"] * 1000) / 1000));
+		equal(scales.join(), "0.51,0.51,0.1", "the scales after one step up");
+		await page.look("differ");
+		await page.key("Control+z");
+	});
 	await check("it works in an open compound clip", async () => {
 		await page.openProject(NESTED);
 		const { x, y, width, height } = await page.clip("Intro card");

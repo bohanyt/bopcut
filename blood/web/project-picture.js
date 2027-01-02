@@ -5,6 +5,7 @@
 import { frozenFilm, onFrame, report } from "./bridge.js";
 import { media } from "./media.js";
 import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
+import { isOpen } from "./quiet.js";
 import { refusedFor } from "./refusals.js";
 import { copiesRest } from "./small.js";
 
@@ -56,7 +57,7 @@ export function keepProjectPicture(view) {
 		const { opened, revision } = report() ?? {};
 		return `${opened} ${revision} ${media.gone.length} ${keeps() ? openId() : ""}`;
 	};
-	const isBusy = () => isHeld || document.hidden || !keeps() || copiesRest() || !!report()?.playing;
+	const isBusy = () => isHeld || !isOpen() || document.hidden || !keeps() || copiesRest() || !!report()?.playing;
 	const soon = () => {
 		if (timer || isWorking || (tries >= TRIES && !view.draws) || isBusy() || now() === known) return;
 		timer = setTimeout(look, Math.max(touched + rest(), drawnAt + APART) - performance.now());
@@ -128,6 +129,7 @@ async function draw(view, isBusy) {
 	if (has === step || (has !== null && media.gone.length)) return "none";
 	if (isBusy()) return "busy";
 	const film = await frozenFilm(media.facts());
+	let stills = null;
 	try {
 		const { width, height, seconds } = film;
 		if (!(seconds > 0)) return "none";
@@ -135,8 +137,9 @@ async function draw(view, isBusy) {
 		const [wide, high] = [width, height].map((side) => Math.max(1, Math.round(side * share)));
 		const flat = new OffscreenCanvas(wide, high);
 		const paper = flat.getContext("2d", { alpha: false });
+		stills = view.stills({ film, width: wide, height: high });
 		const show = async (at) => {
-			const picture = await view.still({ film, seconds: at, width: wide, height: high });
+			const picture = await stills.at(at);
 			paper.drawImage(picture, 0, 0);
 			picture.close();
 		};
@@ -151,6 +154,7 @@ async function draw(view, isBusy) {
 		await keeper.keep(step, body);
 		return "drawn";
 	} finally {
+		stills?.close();
 		film.close();
 	}
 }

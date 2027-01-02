@@ -62,10 +62,28 @@ test "a word that was written another way is offered for the other texts that ha
 test "a text that is asked for at the end of the film lies over its last seconds" {
     let c = tall()
     c.project.scenes[0].tracks.main.clips.push(project.Clip { id: "film", content: .Video("film"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(8.0) })
-    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":960000,"lang":"en"}"#) == r#"ok {"select":["text-1"],"at":600000}"#
+    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":1200000,"lang":"en"}"#) == r#"ok {"select":["text-1"],"at":600000}"#
     assert texts(c.project) == "5-8 Your text"
-    // Before the end it begins at the playhead.
-    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":840000,"lang":"en"}"#).starts_with("ok ") && texts(c.project).contains("7-10 Your text")
+    // The voice goes on to 10 s: anywhere before that it begins at the playhead, also on black.
+    assert texts(after_adding(840000)) == "7-10 Your text" && texts(after_adding(1080000)) == "9-12 Your text"
+}
+
+priv fn film(id: str, from: f64, to: f64) -> project.Clip { project.Clip { id: id.clone(), content: .Video("film"), start: tempo.Time.seconds(from), duration: tempo.Time.seconds(to - from) } }
+
+test "the end of the film is that of all pictures, and not of the main track alone" {
+    let c = tall()
+    c.project.scenes[0].tracks.main.clips.push(film("main", 0.0, 20.0))
+    c.project.scenes[0].tracks.overlay.push(project.Track { id: "over", kind: .Video, clips: [film("over", 20.0, 45.0)] })
+    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":3600000,"lang":"en"}"#).starts_with("ok ") && texts(c.project) == "30-33 Your text"
+    assert send(mut c, "press", r#"{"key":"add","clips":[],"at":5400000,"lang":"en"}"#).contains("\"at\":5040000") && texts(c.project).contains("42-45 Your text")
+}
+
+/// Eight seconds of film under a voice of ten, and a text that was asked for at `at`.
+priv fn after_adding(at: i64) -> project.Project {
+    let c = tall()
+    c.project.scenes[0].tracks.main.clips.push(project.Clip { id: "film", content: .Video("film"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(8.0) })
+    let _ = send(mut c, "press", "{\"key\":\"add\",\"clips\":[],\"at\":${at},\"lang\":\"en\"}")
+    c.project.clone()
 }
 
 test "the settings show the selected text, and nothing without one" {
@@ -248,4 +266,13 @@ test "a locked text and a press nobody knows" {
         let _ = send(mut c, "press", "{\"key\":\"${key}\",\"clips\":[\"cap-3\"],\"at\":-5,\"lang\":\"xx\"}")
         let _ = send_with(mut c, "typed", "{\"key\":\"${key}\",\"clips\":[\"cap-3\"],\"at\":1e300}", "x")
     }
+}
+
+test "of several texts the locked one stays, and the others change" {
+    let c = captioned()
+    assert act(mut c, [project.Edit.set_clip("s", "cap-1", .Locked(true))])
+    let was = if c.project.scenes[0].clip("cap-1") is .Some(k) { k.changed } else { 0 }
+    assert pressed(mut c, r#"cap-1","cap-2"#, "bold").starts_with("ok")
+    assert c.project.scenes[0].clip("cap-1") is .Some(k) && k.changed == was
+    assert c.project.scenes[0].clip("cap-2") is .Some(other) && other.changed > was
 }

@@ -25,17 +25,87 @@ const HOLDS = 5000;
 /** A wait longer than this is no slow picture: the page was hidden, or the computer slept. */
 const AWAY = 2000;
 
-export class Quality {
-	#name = "full";
-	#step = 0;
+/** Counts the pictures that are missing while a film plays. */
+class Watch {
 	#last = null;
 	#quiet = 0;
 	#watched = 0;
 	#missing = 0;
+	#count = 0;
+
+	begin() {
+		this.#last = null;
+		this.#quiet = SETTLES;
+		this.#clear();
+	}
+
+	#clear() {
+		this.#watched = this.#missing = this.#count = 0;
+	}
+
+	/**
+	 * The screen asks for a picture at `now`, in milliseconds, of a film with `fps` pictures a second. Once it has watched long
+	 * enough it answers `{ watched, each, missing }`: how long, the time from one picture to the next, and the share that was
+	 * missing. "away" after a wait that is none of a film, and else nothing.
+	 */
+	tick(now, fps) {
+		const wait = this.#last === null ? 0 : now - this.#last;
+		this.#last = now;
+		if (wait <= 0) return null;
+		if (wait > AWAY) return "away";
+		if (this.#quiet > 0) {
+			this.#quiet -= wait;
+			return null;
+		}
+		// A screen shows 60 pictures a second, whatever the film has more.
+		const due = Math.max(1000 / fps, 1000 / 60);
+		this.#count++;
+		this.#watched += wait;
+		this.#missing += Math.max(0, Math.round(wait / due) - 1) * due;
+		if (this.#watched < WATCHED) return null;
+		const seen = { watched: this.#watched, each: this.#watched / this.#count, missing: this.#missing / this.#watched };
+		this.#clear();
+		return seen;
+	}
+}
+
+/**
+ * Whether a computer is too slow for a film and all that moves beside it. Then what is beside it moves seldom, so that the
+ * film gets that time. Smooth for a good while, all of it is tried again; each time in vain it waits twice as long.
+ */
+export class Spares {
+	#watch = new Watch();
+	#smooth = 0;
+	#patience = TRIES;
+	isBehind = false;
+
+	begin() {
+		this.#watch.begin();
+	}
+
+	tick(now, fps) {
+		const seen = this.#watch.tick(now, fps);
+		if (seen === "away") return this.begin();
+		if (!seen) return;
+		const isLate = seen.missing > MISSING;
+		this.#smooth = isLate ? 0 : this.#smooth + seen.watched;
+		if (isLate && !this.isBehind) {
+			this.isBehind = true;
+			this.#patience = Math.min(LONGEST, this.#patience * 2);
+		} else if (this.isBehind && this.#smooth >= this.#patience) {
+			this.isBehind = false;
+			this.#smooth = 0;
+		}
+	}
+}
+
+export class Quality {
+	#name = "full";
+	#step = 0;
+	#watch = new Watch();
 	#smooth = 0;
 	#patience = TRIES;
 	#tried = false;
-	#count = 0;
 	/** From one picture to the next before the last step down, until it is known whether that helped. */
 	#before = null;
 	#holds = 0;
@@ -73,16 +143,8 @@ export class Quality {
 
 	/** Playing begins, or goes on somewhere else, or the size changed. */
 	begin() {
-		this.#last = null;
-		this.#quiet = SETTLES;
-		this.#clear();
+		this.#watch.begin();
 		this.#smooth = 0;
-	}
-
-	#clear() {
-		this.#watched = 0;
-		this.#missing = 0;
-		this.#count = 0;
 	}
 
 	/**
@@ -91,30 +153,15 @@ export class Quality {
 	 */
 	tick(now, fps) {
 		if (this.#name !== "automatic") return false;
-		const wait = this.#last === null ? 0 : now - this.#last;
-		this.#last = now;
-		if (wait <= 0) return false;
-		if (wait > AWAY) {
-			this.begin();
-			return false;
-		}
-		if (this.#quiet > 0) {
-			this.#quiet -= wait;
-			return false;
-		}
-		// A screen shows 60 pictures a second, whatever the film has more.
-		const due = Math.max(1000 / fps, 1000 / 60);
-		this.#count++;
-		this.#watched += wait;
-		this.#missing += Math.max(0, Math.round(wait / due) - 1) * due;
-		if (this.#watched < WATCHED) return false;
-		const isLate = this.#missing > MISSING * this.#watched;
-		this.#smooth = isLate ? 0 : this.#smooth + this.#watched;
-		this.#holds = Math.max(0, this.#holds - this.#watched);
-		const each = this.#watched / this.#count;
+		const seen = this.#watch.tick(now, fps);
+		if (seen === "away") this.begin();
+		if (!seen || seen === "away") return false;
+		const { watched, each } = seen;
+		const isLate = seen.missing > MISSING;
+		this.#smooth = isLate ? 0 : this.#smooth + watched;
+		this.#holds = Math.max(0, this.#holds - watched);
 		const inVain = isLate && this.#before !== null && each > this.#before * HELPED;
 		this.#before = null;
-		this.#clear();
 		const canGoDown = this.#step < STEPS.length - 1 && !this.#holds && this.pixels * STEPS[this.#step + 1] ** 2 >= FEWEST;
 		if (inVain) {
 			this.#holds = this.#held;

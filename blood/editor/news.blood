@@ -92,7 +92,7 @@ pub enum News {
     /// These recordings become one multicam clip, see `Editor.make_multicam`.
     Multicam { clips: Vec<str>, places: str, now: str }
     /// How the editor is held, see `phone.blood`.
-    Hands { fingers: bool, phone: bool, sideways: bool }
+    Hands { fingers: bool, phone: bool, sideways: bool, typing: bool = false }
     /// Fingers on the timeline, see `touch.blood`: they pull the film, let go of it, change the zoom by a step, and
     /// hold a clip or an edge.
     Slide { dx: f32, dy: f32 }
