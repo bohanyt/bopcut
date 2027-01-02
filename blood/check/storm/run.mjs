@@ -6,6 +6,7 @@
 //   CORE_WASM, REEL_WASM   the modules of the server; the page's is web/editor.wasm
 //   PACKAGES               the folder with mediabunny and three, as npm made it
 //   PLAYWRIGHT             where Playwright is, when it is not installed as `playwright-core`
+//   FALLS=power,twin       only these fall (falls.mjs has their names)
 //   CALM=1                 nothing falls and nobody else edits; NO_AI=1, NO_TAB=1 leave out one of them
 // After each fall and every few steps: the project opens, has all up to the last second before, page, second tab, server and
 // disk have the same to the letter, every undo and redo led exactly to the text that was there (judge.mjs), and no file is
@@ -117,7 +118,7 @@ async function round(world, text, plan, { tell } = {}) {
 		const now = Date.now();
 		const look = () => tab.evaluate(() => ({ next: editor.host().next, writer: editor.host().writer }));
 		// The last press may just be leading to another page, and while no server is there it stays there.
-		const found = await look().catch(() => later(500).then(() => world.comeBack(tab)).then(look).catch((error) => (world.server.isGone ? null : Promise.reject(error))));
+		const found = await look().catch(() => later(500).then(() => world.comeBack(tab)).then(look).catch((error) => (world.isAway ? null : Promise.reject(error))));
 		if (found) world.marks.push({ at: now, ...found });
 	};
 	const step = async (one) => {
@@ -170,12 +171,13 @@ async function round(world, text, plan, { tell } = {}) {
 
 async function stand(world) {
 	world.clock = 0;
+	world.freeze(false);
 	if (world.isMounted) {
 		await world.readOnly(false);
 		world.fill(false);
 	}
 	if (!world.server || world.server.isGone) await world.startServer();
-	else world.tellServer({ clock: 0, failFor: 0, killAfter: Number.MAX_SAFE_INTEGER });
+	else world.tellServer({ clock: 0, failFor: 0, deaf: 0, killAfter: Number.MAX_SAFE_INTEGER });
 	const isAlive = world.chrome && (await Promise.race([world.chrome.pages()[0]?.evaluate(() => 1).catch(() => 0) ?? 1, later(3000)]));
 	if (!isAlive) {
 		if (world.chrome) await world.killBrowser();

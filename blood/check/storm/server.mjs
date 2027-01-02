@@ -4,10 +4,12 @@
 //   { clock: MS }       the clock of this computer is so much off from now on
 //   { killAfter: N }    the process is killed when it has written N more bytes to files, in the middle of that write
 //   { failFor: MS }     every write fails for so long, as on a disk that is full
+//   { deaf: MS }        for so long what it is asked is done, and every connection ends before the answer
 //   { stop: true }      it ends as when the person ends it
 // STORM_CLOCK and STORM_KILL say the first two before it starts.
 // Every write goes through here, those that wait for the disk and those that don't.
 import fs from "node:fs";
+import http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 
@@ -113,6 +115,26 @@ fs.createWriteStream = (...given) => {
 };
 syncBuiltinESMExports();
 
+// The connections ---------------------------------------------------------------------------------
+
+/** Until when no answer about steps goes out. */
+let deafUntil = 0;
+const listening = new Set();
+const { end } = http.ServerResponse.prototype;
+http.ServerResponse.prototype.end = function (...given) {
+	if (RealDate.now() < deafUntil && this.req.method === "POST" && this.req.url.startsWith("/steps/")) return this.destroy();
+	return end.apply(this, given);
+};
+const { emit } = http.Server.prototype;
+http.Server.prototype.emit = function (name, ...given) {
+	if (name === "upgrade") {
+		const [, socket] = given;
+		listening.add(socket);
+		socket.once("close", () => listening.delete(socket));
+	}
+	return emit.call(this, name, ...given);
+};
+
 // The editor ----------------------------------------------------------------------------------------
 
 const { start } = await import("../../app/app.js");
@@ -122,10 +144,15 @@ const editor = await start({
 	modules: { core: join(modules, "core.wasm"), reel: join(modules, "reel.wasm"), editor: join(modules, "editor.wasm") },
 	packages: process.env.PACKAGES,
 });
-process.on("message", async ({ clock, killAfter, failFor, stop }) => {
+process.on("message", async ({ clock, killAfter, failFor, deaf, stop }) => {
 	if (clock !== undefined) off = clock;
 	if (killAfter !== undefined) left = killAfter;
 	if (failFor !== undefined) failing = RealDate.now() + failFor;
+	if (deaf !== undefined) {
+		deafUntil = RealDate.now() + deaf;
+		// What is being listened to ends a little later: a step may be on its way out.
+		if (deaf) setTimeout(() => listening.forEach((socket) => socket.destroy()), 50);
+	}
 	if (stop) {
 		await editor.stop();
 		process.exit(0);

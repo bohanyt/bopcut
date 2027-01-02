@@ -246,6 +246,74 @@ export const HANDS = {
 		for (let n = count ?? 1 + random.below(random.pick([2, 4, 12])); n > 0; n -= 1) await tab.keyboard.press(random.pick(["Control+y", "Control+Shift+Z"]));
 		return "";
 	},
+	/** Many keys at once, and nobody waits for the picture in between. */
+	async swift({ tab, random }) {
+		await toEditor(tab);
+		const keys = Array.from({ length: 4 + random.below(12) }, () => random.pick(["s", "Control+z", "Control+z", "Control+y", "Control+d", "Control+v", "Delete", "ArrowRight", "ArrowDown", "Alt+ArrowRight", "m", "Control+c"]));
+		await Promise.all(keys.map((key) => tab.keyboard.press(key)));
+		return keys.join(" ");
+	},
+	/** Undo or redo is held down. */
+	async held({ tab, random }) {
+		await toEditor(tab);
+		const key = random.pick(["z", "z", "y"]);
+		await tab.keyboard.down("Control");
+		for (let n = 5 + random.below(20); n > 0; n -= 1) await tab.keyboard.down(key);
+		await tab.keyboard.up(key);
+		await tab.keyboard.up("Control");
+		return key;
+	},
+	/** A clip is held for a while, as by somebody who thinks: others go on meanwhile. */
+	async think({ tab, random }) {
+		const clips = await clipsOf(tab);
+		if (!clips.length) return "";
+		const [x, y] = middle(random.pick(clips));
+		await tab.mouse.move(x, y);
+		await tab.mouse.down();
+		for (let n = 3; n > 0; n -= 1) {
+			await tab.mouse.move(x + (random() - 0.5) * 200, y + random.pick([0, 0, 30, -30]), { steps: 2 });
+			await later(random.below(500));
+		}
+		await tab.mouse.up();
+		return "";
+	},
+	/** Some words, or several lines of them, come from another program. */
+	async paste({ tab, random }) {
+		await toEditor(tab);
+		await tab.evaluate((text) => navigator.clipboard.writeText(text), random.pick(["One line", "First line\nSecond line\n\nThird one", "1\n00:00:00,000 --> 00:00:01,500\nHello there\n\n2\n00:00:01,600 --> 00:00:03,000\nAgain\n"])).catch(() => {});
+		await tab.keyboard.press("Control+v");
+		return "";
+	},
+	/** The timeline is moved and zoomed with the wheel. */
+	async wheel({ tab, random }) {
+		const [clip] = await clipsOf(tab);
+		await tab.mouse.move(...(clip ? middle(clip) : [500, 620]));
+		const held = random.pick([null, "Control", "Shift", "Alt"]);
+		if (held) await tab.keyboard.down(held);
+		for (let n = 1 + random.below(4); n > 0; n -= 1) await tab.mouse.wheel(0, (random() - 0.5) * 600);
+		if (held) await tab.keyboard.up(held);
+		return held ?? "";
+	},
+	/** Something is pressed with a finger. */
+	async touch({ tab, random }) {
+		const clips = await clipsOf(tab);
+		if (!clips.length) return "";
+		const [x, y] = middle(random.pick(clips));
+		const wire = await tab.context().newCDPSession(tab);
+		const to = (type, points) => wire.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+		await to("touchStart", [[x, y]]);
+		const how = random.pick(["tap", "swipe", "hold", "pinch"]);
+		if (how === "hold") await later(700);
+		if (how === "swipe" || how === "hold") for (let n = 1; n < 6; n += 1) await to("touchMove", [[x + n * 15 * (random() - 0.3), y]]);
+		if (how === "pinch") {
+			await to("touchStart", [[x, y], [x + 80, y]]);
+			for (let n = 1; n < 5; n += 1) await to("touchMove", [[x - n * 5, y], [x + 80 + n * 10, y]]);
+		}
+		// Now and then the system takes the finger away.
+		await to(random.below(5) ? "touchEnd" : "touchCancel", []);
+		await wire.detach();
+		return how;
+	},
 	async rest({ random }) {
 		await later(random.pick([20, 200, 700, 1700]));
 		return "";
@@ -253,7 +321,7 @@ export const HANDS = {
 };
 
 /** How often each of them comes. */
-const OFTEN = { key: 30, press: 14, drag: 16, menu: 12, control: 8, setting: 14, seek: 8, inside: 3, picture: 3, tile: 4, tileMenu: 2, file: 2, record: 2, undo: 6, redo: 4, rest: 3 };
+const OFTEN = { key: 30, press: 14, drag: 16, menu: 12, control: 8, setting: 14, seek: 8, inside: 3, picture: 3, tile: 4, tileMenu: 2, file: 2, record: 2, undo: 6, redo: 4, rest: 3, swift: 5, held: 3, think: 3, paste: 2, wheel: 3, touch: 4 };
 const ALL = Object.entries(OFTEN).flatMap(([name, often]) => Array(often).fill(name));
 export const anyHand = (random) => random.pick(ALL);
 
@@ -262,7 +330,7 @@ export async function hand(world, { do: what, seed, tab: n = 0, count }) {
 	const tab = world.tabs[n];
 	if (!tab || tab.isClosed()) return "no tab";
 	// It went to another page while the server was away: there is nothing to do there.
-	if (world.server.isGone && !(await world.isHere(tab))) return "elsewhere";
+	if (world.isAway && !(await world.isHere(tab))) return "elsewhere";
 	await tab.bringToFront();
 	const said = await HANDS[what]({ tab, random: seeded(seed), world, count });
 	await frames(tab).catch(() => {});

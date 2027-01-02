@@ -1,10 +1,10 @@
 // What falls down in a storm, and what has to be there afterwards: everything up to the last second before it, and the
 // way back and forth through what was done.
-import { statSync } from "node:fs";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, renameSync, statSync, truncateSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { seeded } from "../random/seeded.mjs";
 import { LATER } from "./projects.mjs";
-import { Fault, later } from "./world.mjs";
+import { apart, Fault, later, plain } from "./world.mjs";
 
 /** What may be lost of a page that is gone at once, in milliseconds. */
 const LAST = 1000;
@@ -68,7 +68,134 @@ async function ended(tab) {
 	await tab.close().catch(() => {});
 }
 
+/** Spoils a file as a bad disk or a power cut does: nothing is left of it, or half, or there are only zeros. */
+function spoil(path, random) {
+	const { size } = statSync(path);
+	const how = random.below(3);
+	if (how < 2) return truncateSync(path, how * (size >> 1));
+	const file = openSync(path, "r+");
+	writeSync(file, Buffer.alloc(size), 0, size, 0);
+	closeSync(file);
+}
+
 export const FALLS = {
+	/** The power of the computer with the projects fails: what the disk was not told to keep is gone. */
+	async power(world, random, go) {
+		world.isRough = true;
+		const isSending = random.below(3) === 0;
+		const sent = isSending && world.bring(random.pick(LATER)).catch(() => {});
+		for (let n = random.below(4); n > 0; n -= 1) await go();
+		await later(random.pick([0, 0, 20, 100, 400]));
+		const fell = Date.now();
+		await world.cutPower();
+		await sent;
+		await world.startServer();
+		if (random.below(2)) return FALLS.reload(world);
+		// The computer of the page is the same one: it is gone too. What it keeps itself is not looked at here.
+		await world.tabs[0].close();
+		await world.openTab(0);
+		await hasAll(world, fell);
+	},
+	/** The server stands still, as on a computer that has no memory left, and goes on later. The page may end meanwhile. */
+	async frozen(world, random, go) {
+		world.isRough = true;
+		world.freeze(true);
+		for (let n = 1 + random.below(4); n > 0; n -= 1) await go();
+		await later(random.pick([0, 1000, 3000]));
+		const isLeft = random.below(3) === 0;
+		const fell = Date.now();
+		if (isLeft) await world.tabs[0].close({ runBeforeUnload: false });
+		world.freeze(false);
+		if (!isLeft) return;
+		await world.openTab(0);
+		await world.tabs[0].evaluate(() => editor.seat().settled());
+		await hasAll(world, fell, 2000);
+	},
+	/** The server does what it is asked, and no answer arrives: every connection ends before. */
+	async deaf(world, random, go) {
+		world.isRough = true;
+		world.tellServer({ deaf: random.pick([300, 1500, 4000]) });
+		for (let n = 1 + random.below(6); n > 0; n -= 1) await go();
+		if (random.below(3) === 0) await FALLS.reload(world);
+		world.tellServer({ deaf: 0 });
+	},
+	/** The tab is made twice, with all it remembers, and both open the project at once. */
+	async twin(world, random) {
+		const [tab, other] = world.tabs;
+		if (other && !other.isClosed()) await other.close();
+		world.hadOthers = true;
+		// One of them is sent on while it still loads.
+		world.isRough = true;
+		if (random.below(2)) await tab.goto(`${world.at}/`);
+		const [twin] = await Promise.all([tab.waitForEvent("popup"), tab.evaluate((address) => void window.open(address), random.below(2) ? world.address : `${world.at}/`)]);
+		world.watch(twin);
+		await twin.waitForLoadState("load", { timeout: 20000 });
+		world.tabs[1] = twin;
+		await Promise.all([world.goTo(tab), world.goTo(twin)]);
+		const names = await Promise.all([tab, twin].map((one) => one.evaluate(() => editor.host().writer)));
+		if (names[0] === names[1]) throw new Fault("two tabs have one name", names[0]);
+		await hasAll(world, Date.now(), 0);
+	},
+	/** A file of the project can't be read when the server comes again: the text, or the list of the files. */
+	async spoilt(world, random) {
+		world.hadOthers = true;
+		const before = await world.agree();
+		await world.killServer();
+		const folder = `${world.data}/projects/${world.id}`;
+		const pairs = [["project.json", "project.before.json"], ["kept/media.json", "kept/media.json.copy"]];
+		const [name, kept] = random.pick(pairs);
+		// Without its copy there is nothing to go back to.
+		const isThere = existsSync(`${folder}/${kept}`) && (name !== "project.json" || existsSync(`${folder}/steps.before.log`));
+		if (isThere) spoil(`${folder}/${name}`, random);
+		await world.startServer();
+		await world.tabs[0].reload({ timeout: 20000 });
+		await world.isOpen(world.tabs[0]);
+		const after = await world.agree();
+		if (isThere && plain(before) !== plain(after)) throw new Fault(`a spoilt ${name} took something along`, apart(plain(before), plain(after)));
+	},
+	/** A file of the project is moved somewhere else for a while. */
+	async gone(world, random, go) {
+		const folder = `${world.data}/projects/${world.id}/media`;
+		const names = readdirSync(folder).filter((name) => !name.startsWith("."));
+		if (!names.length) return;
+		const name = random.pick(names);
+		world.isRough = true;
+		renameSync(join(folder, name), join(world.data, "elsewhere"));
+		for (let n = 1 + random.below(3); n > 0; n -= 1) await go();
+		if (random.below(2)) await FALLS.reload(world);
+		for (let n = random.below(3); n > 0; n -= 1) await go();
+		// Who took it out of the project meanwhile does not want it again.
+		const isListed = JSON.parse(readFileSync(`${world.data}/projects/${world.id}/kept/media.json`, "utf8")).files.some(({ path }) => path.endsWith(`/${name}`));
+		if (isListed && !existsSync(join(folder, name))) renameSync(join(world.data, "elsewhere"), join(folder, name));
+	},
+	/** The module of the page fails, as after a mistake in its code: the page begins a new one by itself. */
+	async trap(world, random, go) {
+		const [tab] = world.tabs;
+		world.isRough = true;
+		await tab.bringToFront();
+		if (random.below(3) === 0) await world.killServer();
+		const before = await pastOf(tab);
+		const { next } = await world.stand(tab);
+		const traps = await tab.evaluate(() => ((window.trapNext = true), editor.host().traps));
+		const box = await tab.evaluate(() => document.getElementById("surface").getBoundingClientRect().toJSON());
+		for (let n = 0; n < 20 && (await tab.evaluate(() => window.trapNext)); n += 1) await tab.mouse.move(box.x + 200 + n * 7, box.y + 60 + n);
+		await tab.waitForFunction((traps) => editor.host().traps > traps && !editor.host().ready && editor.report(), traps, { timeout: 15000 }).catch(() => { throw new Fault("the page does not go on after its module failed", "15 s later"); });
+		const after = await pastOf(tab);
+		const has = new Set(after.done);
+		const lost = before.done.find((step) => !has.has(step));
+		if (lost && world.isAlone) throw new Fault("the history is lost", `"${lost}" can't be undone any more after the module failed`);
+		if ((await world.stand(tab)).next < next) throw new Fault("steps are lost", `the page had made ${next - 1} steps before its module failed, and fewer after`);
+		if (!world.server.isGone) return;
+		for (let n = random.below(3); n > 0; n -= 1) await go();
+		await world.startServer();
+	},
+	/** Something falls while the mouse holds a clip, or while a word is being typed. */
+	async middle(world, random, go) {
+		const [tab] = world.tabs;
+		await world.holdSomething(tab, random);
+		await FALLS[random.pick(["reload", "close", "crash", "server", "power", "write", "trap", "away"])](world, random, go);
+		if (world.tabs[0] === tab && !tab.isClosed()) await tab.mouse.up();
+	},
 	/** The page is loaded again. */
 	async reload(world) {
 		const [tab] = world.tabs;
@@ -207,8 +334,10 @@ export const FALLS = {
 	},
 };
 
-const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2 };
-const ALL = Object.entries(OFTEN).flatMap(([name, often]) => Array(often).fill(name));
+const OFTEN = { reload: 4, away: 1, close: 2, crash: 2, browser: 1, both: 3, server: 3, end: 1, write: 5, sending: 2, full: 2, locked: 1, clock: 1, second: 2, power: 4, frozen: 2, deaf: 2, twin: 2, spoilt: 2, gone: 2, trap: 2, middle: 3 };
+/** FALLS=power,twin lets only those fall. */
+const only = process.env.FALLS?.split(",");
+const ALL = Object.entries(OFTEN).filter(([name]) => !only || only.includes(name)).flatMap(([name, often]) => Array(often).fill(name));
 export const anyFall = (random) => random.pick(ALL);
 
 export const fall = (world, { fall: what, seed }, go) => FALLS[what](world, seeded(seed), go);

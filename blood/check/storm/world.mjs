@@ -12,6 +12,7 @@ import { toText } from "../../web/host/message.js";
 import { compile } from "../../web/host/module.js";
 import { Seat } from "../../web/host/seat.js";
 import { chromeArgs, playwright } from "../lib/browser.mjs";
+import { trapOnAMove } from "../lib/trap.mjs";
 import { Judge } from "./judge.mjs";
 import { FILES } from "./projects.mjs";
 
@@ -48,6 +49,8 @@ export class World {
 	/** Whether the storm itself broke something just now: then a failed request is no fault. */
 	isRough = false;
 	clock = 0;
+	/** How often the power failed. */
+	cuts = 0;
 
 	/** `modules` has core.wasm, reel.wasm and editor.wasm, `packages` mediabunny and three, `files` what makeFiles made. */
 	constructor({ modules, packages, files, port = 4970, megabytes = 700, pictures, say = () => {} }) {
@@ -62,7 +65,7 @@ export class World {
 	/** A disk of its own where this computer lets us mount one: then it can be filled, and be read-only for a while. */
 	mount() {
 		try {
-			const image = join(this.home, "disk.img");
+			const image = (this.image = join(this.home, "disk.img"));
 			execFileSync("truncate", ["-s", `${this.megabytes}M`, image]);
 			execFileSync("mkfs.ext4", ["-q", "-F", "-m", "0", image], { stdio: "ignore" });
 			execFileSync("mount", ["-o", "loop", image, this.data], { stdio: "ignore" });
@@ -106,6 +109,31 @@ export class World {
 		return false;
 	}
 
+	/**
+	 * The power fails: whatever the disk was not asked to keep is gone, as after a real one (ext4 can do that). A disk that
+	 * is no own one only loses the server.
+	 */
+	async cutPower() {
+		this.isRough = true;
+		if (this.isMounted)
+			try {
+				// EXT4_IOC_SHUTDOWN, without writing down what the journal has in memory.
+				execFileSync("perl", ["-e", 'open(F, "<", $ARGV[0]) or exit 1; my $how = pack("L", 2); ioctl(F, 0x8004587d, $how) or exit 1;', this.data], { stdio: "ignore" });
+			} catch {
+				await this.killServer();
+				return;
+			}
+		await this.killServer();
+		if (!this.isMounted) return;
+		execFileSync("umount", ["-l", this.data]);
+		// The browser may hold on to the one that is dead, and would get it back: a copy of it is the disk from here on.
+		const dead = this.image;
+		this.image = join(this.home, `disk-${(this.cuts += 1)}.img`);
+		execFileSync("cp", ["--sparse=always", dead, this.image]);
+		rmSync(dead);
+		execFileSync("mount", ["-o", "loop", this.image, this.data], { stdio: "ignore" });
+	}
+
 	// The server -------------------------------------------------------------------------------------
 
 	get at() {
@@ -130,6 +158,17 @@ export class World {
 
 	tellServer(message) {
 		if (this.server && !this.server.isGone && this.server.connected) this.server.send(message, () => {});
+	}
+
+	/** Whether no server answers now: it is gone, or stands still. */
+	get isAway() {
+		return !this.server || this.server.isGone || !!this.server.isFrozen;
+	}
+
+	freeze(is) {
+		if (!this.server || this.server.isGone) return;
+		this.server.isFrozen = is;
+		process.kill(this.server.pid, is ? "SIGSTOP" : "SIGCONT");
 	}
 
 	async killServer() {
@@ -159,6 +198,7 @@ export class World {
 				if (tries === 4) throw error;
 				await later(300);
 			}
+		await this.chrome.addInitScript(trapOnAMove);
 		await this.chrome.addInitScript(
 			([style, off]) => {
 				// The looks don't matter here: the picture is drawn without a graphics card's help.
@@ -202,14 +242,41 @@ export class World {
 	async openTab(n = 0) {
 		const tab = await this.chrome.newPage();
 		this.tabs[n] = tab;
+		this.watch(tab);
+		await this.goTo(tab);
+		return tab;
+	}
+
+	/** Hears what a tab says that it should not. */
+	watch(tab) {
 		tab.on("dialog", (dialog) => dialog.accept().catch(() => {}));
 		tab.on("filechooser", () => {});
 		tab.on("pageerror", (error) => this.errors.push(`${error.stack ?? error}`.slice(0, 600)));
 		tab.on("console", (line) => {
 			if (line.type() === "error" && !/Failed to load resource|Retrying failed fetch|WebSocket|ERR_|net::/.test(line.text())) this.errors.push(line.text().slice(0, 600));
 		});
-		await this.goTo(tab);
-		return tab;
+	}
+
+	/** Takes a clip with the mouse and does not let go, or types and does not finish. */
+	async holdSomething(tab, random) {
+		await tab.bringToFront();
+		const box = await tab.evaluate(() => {
+			const surface = document.getElementById("surface").getBoundingClientRect();
+			return [...document.querySelectorAll("#access button")].map((one) => ({ ...one.getBoundingClientRect().toJSON(), name: one.ariaLabel })).filter(({ name, x, y, width }) => / to \d+:/.test(name) && width > 10 && x + 5 < surface.right && x > surface.left && y > surface.top && y + 20 < surface.bottom);
+		});
+		if (!box.length) return;
+		const { x, y, width, height } = random.pick(box);
+		await tab.mouse.move(x + width / 2, y + height / 2);
+		if (random.below(3) === 0) {
+			await tab.mouse.dblclick(x + width / 2, y + height / 2);
+			const field = tab.locator("#details textarea, #details input[type=text]").first();
+			if (!(await field.isVisible().catch(() => false))) return;
+			await field.click({ timeout: 1000 }).catch(() => {});
+			await tab.keyboard.type("half a wo");
+			return;
+		}
+		await tab.mouse.down();
+		await tab.mouse.move(x + width / 2 + 90 * (random() - 0.5), y + height / 2, { steps: 4 });
 	}
 
 	get address() {
@@ -228,7 +295,7 @@ export class World {
 
 	/** Goes back to the project when a control led to another page, as the list of the projects. While no server is there it stays where it is. */
 	async comeBack(tab) {
-		if (!tab || tab.isClosed() || (await this.isHere(tab)) || this.server?.isGone) return;
+		if (!tab || tab.isClosed() || (await this.isHere(tab)) || this.isAway) return;
 		// It may be on its way to another page, or load itself again in another language.
 		await tab.waitForLoadState("load", { timeout: 20000 }).catch(() => {});
 		if (!tab.url().includes(`shared=${this.id}`)) await tab.goto(this.address, { timeout: 20000 });
@@ -421,6 +488,12 @@ export class World {
 		const kept = JSON.parse(readFileSync(`${folder}/kept/media.json`, "utf8")).files;
 		const known = new Set(kept.map(({ path }) => path.split("/").at(-1)));
 		const there = existsSync(`${folder}/media`) ? readdirSync(`${folder}/media`) : [];
+		// Whoever brought it is told that it is there: then all of it is.
+		for (const { path, name } of kept) {
+			const source = join(this.files, name ?? "");
+			const at = path.startsWith(`${folder}/media/`) && name && existsSync(source) ? path : null;
+			if (at && !readFileSync(at).equals(readFileSync(source))) throw new Fault("a file is spoilt", `${at} is not ${name} any more`);
+		}
 		const loose = there.filter((name) => !known.has(name));
 		if (loose.length) throw new Fault("a file is left over", loose.join(", "));
 		const drafts = () => [folder, `${folder}/kept`].flatMap((at) => readdirSync(at)).filter((name) => /\.new$/.test(name));
