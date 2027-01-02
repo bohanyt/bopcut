@@ -244,6 +244,11 @@ test("a clip that an AI changed goes back to what the person had, and asks when 
 	// Undo of what the AI did is no change of theirs.
 	list.person({ ...step("b"), undo: "agent-x#3-4" });
 	assert.equal(says(), "a too,b");
+	// The AI at a clip again that they changed: it goes back to what they made of it, and is no longer one that asks.
+	const before_ = project.a;
+	agent("a", "AI over mine");
+	assert.equal(says().split(",").sort().join(), "a,b");
+	assert.equal(before("a"), before_);
 	// Kept is kept, whatever the person does to it, until the AI changes it again.
 	list.answered(["s\na"]);
 	person("a", "only mine");

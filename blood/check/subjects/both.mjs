@@ -151,6 +151,32 @@ export default async function (page, check, { steps }) {
 		has(await does([{ do: "review.restore", version: "v2" }]), 'Send it with "over":true when they asked for it');
 	});
 
+	await check("a text that the person wrote and the AI then takes away is in the list, and comes back as they wrote it", async () => {
+		await begin();
+		// From an empty list on: also what the AI made before the person came to it is open still.
+		await ai(id, [{ do: "text.add", text: "ITS", start: 2, duration: 1.5, id: "x" }]);
+		await counts("1 AI change");
+		await write("ITS", "MINE");
+		await does([{ do: "delete", clip: "x", over: true }, { do: "text", clip: "t3", text: "OTHER" }]);
+		await counts("2 AI changes");
+		await page.press("2 AI changes", "#head");
+		const row = list.locator('li[data-clip="x"]');
+		equal(await row.locator(".label").textContent(), "MINE", "the one that went");
+		equal(await row.locator("p").textContent(), "Deleted", "what is said of it");
+		await page.press("Undo all", "#changes");
+		await counts("");
+		equal(`${(await one("x"))?.params.content} ${(await one("t3")).params.content}`, "MINE END", "the words after Undo all");
+		await allTheSame(page, steps, id);
+		// What undo has again is in the list again.
+		await page.click(1000, 650);
+		await page.key("Control+z");
+		await counts("2 AI changes");
+		await page.key("Control+Shift+z");
+		await counts("");
+		equal((await one("x"))?.params.content, "MINE", "the words after redo");
+		return allTheSame(page, steps, id);
+	});
+
 	await check("what the person took back or turned down is told to the AI too", async () => {
 		await begin();
 		await does([{ do: "speed", clip: "v2", rate: 2, ripple: true }, { do: "review.note", text: "The middle is faster", clip: "v2", review: true }]);

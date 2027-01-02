@@ -126,6 +126,8 @@ function listNow() {
 		keepList();
 		const id = seat ? openId() : "";
 		open = { seat, id, list: id ? listOf(id) : new ChangeList() };
+		forget();
+		known.clear();
 		rows = [];
 		lookSoon();
 	}
@@ -155,17 +157,59 @@ function lookSoon() {
 	timer = setTimeout(look, QUIET);
 }
 
+/** What the list was before clips went back, and after it, by the id of that step: undo has those clips again, and the list too. */
+const listsOf = new Map();
+/** What the person kept since, by key: it is not asked about again when a list is there again. */
+const keptSince = new Set();
+function forget() {
+	listsOf.clear();
+	keptSince.clear();
+}
+/** The steps of this page that the list knows: each comes when it is made, or from the server, or both. */
+const known = new Set();
+const idOf = ({ writer, seq }) => `${writer}#${seq}`;
+const isNew = (step) => !known.has(idOf(step)) && !!known.add(idOf(step));
+/** A step of somebody who is no AI. */
+function byPerson(step) {
+	if (!isNew(step)) return;
+	const lists = listsOf.get(step.undo ?? step.redo);
+	if (lists) {
+		if (step.undo) lists.after = open.list.written();
+		open.list = ChangeList.read(step.undo ? lists.before : lists.after);
+		open.list.answered([...keptSince], true);
+	} else if (open.list.size) open.list.person(step);
+}
+/** Does what has clips go back, and remembers the list for its undo. `answered` takes them off. */
+function goesBack(does, answered) {
+	const before = open.list.written();
+	const answer = does();
+	if (!answer.ok) return answer;
+	const steps = (answer.send ?? []).map(stepIn);
+	for (const step of steps) {
+		isNew(step);
+		listsOf.set(idOf(step), { before, after: before });
+		open.list.also(step);
+	}
+	answered();
+	look();
+	return answer;
+}
+
 const stepIn = (bytes) => JSON.parse(new TextDecoder().decode(bytes));
 onStep(({ writer, body }) => {
 	const list = listNow();
-	if (writer?.startsWith("agent")) list.agent(stepIn(body), projectBytes);
-	else if (list.size) list.person(stepIn(body));
+	if (writer?.startsWith("agent")) {
+		// What it does now is not in those lists.
+		forget();
+		list.agent(stepIn(body), projectBytes);
+	}
+	else if (list.size || listsOf.size) byPerson(stepIn(body));
 	lookSoon();
 });
 // What the person does here is known before the server has it.
 onMade(({ send: steps }) => {
 	const list = listNow();
-	if (list.size) for (const step of steps ?? []) list.person(stepIn(step));
+	if (list.size || listsOf.size) for (const step of steps ?? []) byPerson(stepIn(step));
 	lookSoon();
 });
 
@@ -206,25 +250,22 @@ export function changesCard(surface) {
 
 	function keep(some) {
 		open.list.answered(some.map(keyOfRow), true);
+		for (const row of some) keptSince.add(keyOfRow(row));
 		look();
 	}
 	function undo(row) {
 		const { scene, clip } = row;
-		const answer = open.seat.message("review.back", { scene, clip, person: true }, open.list.before(row));
+		const answer = goesBack(() => open.seat.message("review.back", { scene, clip, person: true }, open.list.before(row)), () => open.list.answered([keyOfRow(row)]));
 		wake();
-		if (!answer.ok) return note(/locked/i.test(answer.why) ? say("Unlock this clip or its track first", "Buka dulu kunci klip atau treknya") : say("This clip can't go back now", "Klip ini belum bisa dikembalikan"));
-		open.list.answered([keyOfRow(row)]);
-		look();
+		if (!answer.ok) note(/locked/i.test(answer.why) ? say("Unlock this clip or its track first", "Buka dulu kunci klip atau treknya") : say("This clip can't go back now", "Klip ini belum bisa dikembalikan"));
 	}
 	/** The film without what the AI did, in one step. What the person changed too stays as it is, and is asked about here. */
 	function undoAll() {
 		const back = rows.filter((row) => !row.mine);
 		const [fields, text] = open.list.all(rows.filter((row) => row.mine));
-		const answer = open.seat.message("review.back_all", { ...fields, person: true }, text);
+		const answer = goesBack(() => open.seat.message("review.back_all", { ...fields, person: true }, text), () => open.list.answered(back.map(keyOfRow)));
 		wake();
-		if (!answer.ok) return note(say("They can't go back all at once. Undo them one by one", "Belum bisa dikembalikan sekaligus. Batalkan satu per satu"));
-		open.list.answered(back.map(keyOfRow));
-		look();
+		if (!answer.ok) note(say("They can't go back all at once. Undo them one by one", "Belum bisa dikembalikan sekaligus. Batalkan satu per satu"));
 	}
 	/** Asks in the row of this clip, or in none. The keys go along. */
 	function ask(row) {

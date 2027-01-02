@@ -7,7 +7,8 @@ namespace review
 priv struct Whose { scene: str, clip: str }
 
 /// What follows the first line is `{"from":PROJECT,"edits":[…]}`: that project, and the edits of the person since, in their
-/// order. `keep` lists the clips that stay as they are now.
+/// order. `keep` lists the clips that stay as they are now. `"then":[{"from":PROJECT,"clips":[{"scene","clip"}]}]` has clips
+/// that go back to what they were in a later project: a person had changed them before the agent came to them again.
 priv fn take_all_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "keep")?
     if !is_person(ask)? && !(flag_in(ask, "over")? ?? false) { fail stop("This takes back all that an agent did since. Send it with \"over\":true when the person asked for it.") }
@@ -27,14 +28,29 @@ priv fn take_all_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
         }
     }
     let asked: Vec<Whose> = []
+    let theirs: Vec<Whose> = []
     if ask.get("keep") is .Some(list) && list.is_array() {
         let items = list.elems()
         while items.next(list) is .Some(n) { add_whose(mut asked, text_at(n, "scene"), text_at(n, "clip")) }
     }
+    if root.get("then") is .Some(list) && list.is_array() {
+        let items = list.elems()
+        while items.next(list) is .Some(n) {
+            let later = open_text((n.get("from") ?? fail stop("\"from\" is missing in \"then\".")).encode())?
+            let clips = n.get("clips") ?? continue
+            if !clips.is_array() { continue }
+            let each = clips.elems()
+            while each.next(clips) is .Some(at) {
+                let x = Whose { scene: text_at(at, "scene"), clip: text_at(at, "clip") }
+                stay_as_now(mut out, later, x)
+                add_whose(mut theirs, x.scene, x.clip)
+            }
+        }
+    }
     for x in asked { stay_as_now(mut out, p, x) }
     // What a person put on a track of the agent had no place to go.
-    for x in own { if clip_of(p, x).is_some() && clip_of(out, x).is_none() { stay_as_now(mut out, p, x) } }
-    if out.settings.ripples_main && !(own.is_empty() && asked.is_empty()) { for s in mut out.scenes { close_up(mut s.tracks.main) } }
+    for x in own { if !theirs.contains(x) && clip_of(p, x).is_some() && clip_of(out, x).is_none() { stay_as_now(mut out, p, x) } }
+    if out.settings.ripples_main && !(own.is_empty() && asked.is_empty() && theirs.is_empty()) { for s in mut out.scenes { close_up(mut s.tracks.main) } }
     for s in out.scenes { if clash(s, old, p) is .Some(two) { fail stop("\"${two.0}\" and \"${two.1}\" would lie on each other. Take the clips back one by one.") } }
     // Notes are what the two say to each other, and stay.
     for s in mut out.scenes { if p.scene(s.id) is .Some(now) { s.notes = now.notes.clone() } }

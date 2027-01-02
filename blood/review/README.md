@@ -40,7 +40,7 @@ The server keeps the files (`server/versions.js`), in the folder `versions` of t
 | `review.away` | the same | The same, and the notes that are open: for an agent that comes back |
 | `review.changes` | the text | `changes`: each clip that is different, as `{"scene","clip","how","kind","name","from","to","fields","asked"}` with its settings as they were and are. Clips that only moved up with the film are left out |
 | `review.back` | `clip`, and the text | Puts this one clip back as it was then: one that is gone comes again, a new one goes, and one that changed has its settings, length and place again, over the same moment of the film. The rest stays. An agent needs `"over":true` where a person changed it too |
-| `review.back_all` | `keep`, and `{"from":PROJECT,"edits":[…]}` | The film without what an agent did, as one step: the project from before it, with the edits of the person since done again on it. Order, tracks and times come back too, and notes stay. `keep` lists clips that stay as they are now, `[{"scene","clip"}]`. An agent needs `"over":true` |
+| `review.back_all` | `keep`, and `{"from":PROJECT,"edits":[…]}` | The film without what an agent did, as one step: the project from before it, with the edits of the person since done again on it. Order, tracks and times come back too, and notes stay. `keep` lists clips that stay as they are now, `[{"scene","clip"}]`; `"then":[{"from":PROJECT,"clips":[…]}]` after the first line has those that go back to a later project. An agent needs `"over":true` |
 | `review.since` | `since`, `versions` | For a person who comes back: how many changes drafts made, and the `version` to compare with |
 
 ```

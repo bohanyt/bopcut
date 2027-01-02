@@ -56,7 +56,8 @@ export class ChangeList {
 	#kept = new Set();
 	/** Those an edit that waits for the person's answer is about. */
 	#waits = [];
-	/** The clips to answer, by key: `{ base, mine }`, with what the person did to it after the AI, or "". */
+	/** The clips to answer, by key: `{ base, mine, theirs }`, with what the person did to it after the AI, or "". `theirs`: it
+	 * goes back to what they had made of it. */
 	#open = new Map();
 
 	get size() {
@@ -66,10 +67,13 @@ export class ChangeList {
 	/** A step of an AI that is not done yet. `now()` gives the bytes of the project as it is. */
 	agent(step, now) {
 		for (const key of touchedBy(step).keys()) {
-			if (this.#open.has(key)) continue;
+			const had = this.#open.get(key);
+			// What the person made of a clip is where it goes back to: else nothing would say that the AI wrote over it.
+			const theirs = !!had?.mine && had.mine !== "place";
+			if (had && !theirs) continue;
 			const last = this.#bases.at(-1);
 			if (!last || last.since || last.mine.has(key)) this.#bases.push({ text: now(), mine: new Set(), since: false, edits: [] });
-			this.#open.set(key, { base: this.#bases.at(-1), mine: "" });
+			this.#open.set(key, { base: this.#bases.at(-1), mine: "", ...(theirs && { theirs }) });
 			this.#kept.delete(key);
 		}
 	}
@@ -84,6 +88,11 @@ export class ChangeList {
 			const one = this.#open.get(key);
 			if (one && (what !== "place" || !one.mine)) one.mine = what;
 		}
+	}
+
+	/** A step that has clips go back: no change of the person's own, but what they do after it is done on it. */
+	also(step) {
+		this.#bases.at(-1)?.edits.push(...(step.edits ?? []));
 	}
 
 	/**
@@ -125,12 +134,17 @@ export class ChangeList {
 
 	/**
 	 * What `review.back_all` needs to take back all but `stay`, rows that stay as they are: `[fields, text]`. The project is
-	 * the one from before the first change that is still open, with the person's edits since.
+	 * the one from before the first change that is still open, with the person's edits since. Clips that they had changed
+	 * before the AI came to them again are as in `then`, a later one.
 	 */
 	all(stay) {
 		const keep = new Set([...stay.map(keyOfRow), ...this.#waits, ...this.#kept]);
 		const fields = { keep: [...keep].map((key) => key.split("\n")).map(([scene, clip]) => ({ scene, clip })) };
-		return [fields, `{"from":${decoder.decode(this.#bases[0].text)},"edits":${JSON.stringify(this.#bases.flatMap(({ edits }) => edits))}}`];
+		const then = this.#bases.flatMap((base) => {
+			const clips = [...this.#open].filter(([key, one]) => one.base === base && one.theirs && !keep.has(key)).map(([key]) => key.split("\n")).map(([scene, clip]) => ({ scene, clip }));
+			return clips.length ? [`{"from":${decoder.decode(base.text)},"clips":${JSON.stringify(clips)}}`] : [];
+		});
+		return [fields, `{"from":${decoder.decode(this.#bases[0].text)},"edits":${JSON.stringify(this.#bases.flatMap(({ edits }) => edits))},"then":[${then}]}`];
 	}
 
 	/** The project this clip goes back to. */
@@ -168,7 +182,7 @@ export class ChangeList {
 			v: FORMAT,
 			bases: this.#bases.map(({ text, mine, since, edits }) => ({ text: decoder.decode(text), mine: [...mine], since, edits })),
 			kept: [...this.#kept],
-			open: [...this.#open].map(([key, { base, mine }]) => [key, this.#bases.indexOf(base), mine]),
+			open: [...this.#open].map(([key, { base, mine, theirs }]) => [key, this.#bases.indexOf(base), mine, !!theirs]),
 		});
 	}
 	static read(text) {
@@ -178,7 +192,7 @@ export class ChangeList {
 			if (v !== FORMAT) return list;
 			list.#bases = bases.map(({ text, mine, since, edits }) => ({ text: encoder.encode(text), mine: new Set(mine), since, edits }));
 			list.#kept = new Set(kept);
-			for (const [key, at, mine] of open) if (list.#bases[at]) list.#open.set(key, { base: list.#bases[at], mine });
+			for (const [key, at, mine, theirs] of open) if (list.#bases[at]) list.#open.set(key, { base: list.#bases[at], mine, ...(theirs && { theirs }) });
 			return list;
 		} catch {
 			return new ChangeList();
