@@ -682,10 +682,14 @@ async function exported(number) {
 	const took = (Date.now() - began) / 1000;
 	await p.key("Escape");
 	const project = await p.project();
-	// Where only a song goes on for three seconds or more, the film ends with what is seen or was said.
+	// Where only whole songs go on for three seconds or more, the film ends with what is seen or was said. A sound that the
+	// person cut, or that begins after that, is heard to its end.
 	const long = (await p.report()).length / S;
-	const kept = Math.max(...(await p.clips()).filter(({ type, params }) => type !== "audio" || params?.["voice.takes"]).map(({ startTime, duration }) => (startTime + duration) / S));
-	const told = filmIs({ file, project, long: long - kept >= 3 ? kept : long, moments, seen, pictures, number });
+	const all = (await p.clips()).map((clip) => ({ ...clip, ends: (clip.startTime + clip.duration) / S }));
+	const kept = Math.max(...all.filter(({ type, params }) => type !== "audio" || params?.["voice.takes"]).map(({ ends }) => ends));
+	const isWhole = ({ startTime, trimStart, trimEnd }) => startTime / S < kept && !trimStart && !trimEnd;
+	const isSong = long - kept >= 3 && all.filter(({ ends }) => ends > kept + 0.04).every(isWhole);
+	const told = filmIs({ file, project, long: isSong ? kept : long, moments, seen, pictures, number });
 	return `${told}, in ${took.toFixed(0)} s`;
 }
 
