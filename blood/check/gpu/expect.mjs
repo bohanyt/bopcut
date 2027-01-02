@@ -945,6 +945,8 @@ function boxAt(a, b, u, v, share, o) {
 		const cz = -Math.SQRT1_2 * Math.cos(a0);
 		const rx = Math.SQRT1_2 * Math.cos(a0) - cx;
 		const rz = Math.SQRT1_2 * Math.sin(a0) - cz;
+		// The side that faces away is behind the other.
+		if ((cx + rx / 2) * -cx + (cz + rz / 2) * (-(front + 0.5) - cz) <= 0) continue;
 		const along = (sx * (front + 0.5 + cz) - cx) / (rx - sx * rz);
 		if (!(along >= 0 && along <= 1)) continue;
 		let up = (sy * (front + 0.5 + cz + along * rz)) / tall + 0.5;
@@ -1032,7 +1034,7 @@ define({}, null, {
 	ripple: (a, b, share, n) =>
 		mixOf(a, (u, v, o) => {
 			const far = Math.hypot((u - 0.5) * a.width, (v - 0.5) * a.height) / Math.min(a.width, a.height);
-			const push = (Math.sin(share * (MEASURED.rippleRings * far - MEASURED.rippleSpeed)) + 0.5) * n[0] * MEASURED.ripplePush;
+			const push = (Math.sin(share * (MEASURED.rippleRings * far - MEASURED.rippleSpeed)) + 0.5) * n[0] * MEASURED.ripplePush * smoothstep(0, 0.2, share);
 			lerp(at(a, mirrored(u + (u - 0.5) * push), mirrored(v + (v - 0.5) * push), A4), at(b, u, v, B4), smoothstep(0.2, 1, share), o);
 		}),
 	// A wipe that draws each picture smaller towards the middle, by as much as it is not there.

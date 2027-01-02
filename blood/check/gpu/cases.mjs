@@ -356,6 +356,9 @@ for (const [kind, name, params, numbers] of mixes) {
 	});
 }
 
+// At their start the picture that goes is as it was: the cube shows no side that faces away, the rings swell from nothing.
+for (const [kind, numbers] of [["cube", []], ["ripple", [0.5]]]) for (const frames of [0, 1, 3]) add(`own-${kind}-begins-${frames}`, "own", [{ transition: { kind, numbers, share: frames / 29, from: layer("scene"), to: layer("scene-2") } }], { own: true });
+
 // What the editor before this one is not asked for: `own` cases are only compared with the worked-out answer.
 const moments = [-60, -40, -20, 0, 20, 40, 60].map((x) => look({ x, y: x / 3, turn: x / 6, scaleX: 0.5, scaleY: 0.5 }));
 add("own-motion", "own", [{ layer: layer("under") }, { layer: { ...layer("card"), looks: [look({ scaleX: 0.5, scaleY: 0.5 }), ...moments] } }], { own: true });
