@@ -339,6 +339,8 @@ export function habits(day) {
 				const now = await other.report();
 				// The piece under the playhead is tapped, and then the button.
 				const piece = (await main()).find((one) => one.startTime <= (now.playhead ?? 0) && end(one) > now.playhead);
+				// Closer, until a finger can meet it.
+				for (let i = 0; i < 12 && !(await other.inView(piece.name)).some(({ width }) => width > 30); i++) await other.key("="), await wait(150);
 				// With many tracks the main one is below the edge.
 				const line = await other.page.locator("#surface").boundingBox();
 				for (let i = 0; i < 20 && !(await other.inView(piece.name)).some(({ y, height }) => height > 20 && y + height < other.page.viewportSize().height - 70); i++) {
@@ -347,7 +349,7 @@ export function habits(day) {
 					await wait(120);
 				}
 				const at = await other.page.evaluate(({ name, from }) => {
-					const starts = (one) => /, ([\d:.]+) /.exec(one.ariaLabel)[1].split(":").reduce((sum, part) => sum * 60 + Number(part), 0.05);
+					const starts = (one) => /, ([\d:.]+) /.exec(one.ariaLabel)[1].split(":").reduce((sum, part) => sum * 60 + Number(part), 0) + 0.05;
 					const all = [...document.querySelectorAll("#access button")].filter((one) => one.ariaLabel.startsWith(`${name}, `));
 					const { x, y, width, height } = all.toSorted((a, b) => Math.abs(starts(a) - from) - Math.abs(starts(b) - from))[0].getBoundingClientRect();
 					return [x + width / 2, y + height / 2];
@@ -357,9 +359,9 @@ export function habits(day) {
 				await other.page.locator('#bar [data-key="split-picked"]').tap({ timeout: 5000 });
 				await becomes("the cut of the phone", ({ tracks }) => tracks.main.elements.length === was + 1);
 				await other.page.evaluate(() => window.editor.seat().settled());
-				await other.page.screenshot({ path: `${day.pictures}/${day.label()}-phone-cut.png` });
 				same(await other.text(), await text(), "after a cut on the phone");
 			} finally {
+				await other.page.screenshot({ path: `${day.pictures}/${day.label()}-phone-cut.png` }).catch(() => {});
 				await other.page.context().close();
 			}
 		},
@@ -527,6 +529,10 @@ export function habits(day) {
 		},
 		/** All the way back to where the page was opened, and on to the end again. */
 		async far() {
+			// After something new nothing is left to redo from before.
+			await go((await length()) * 0.77);
+			await does("m", "a note");
+			await key("Escape");
 			const now = await text();
 			const press = async (keys) => {
 				let [was, count, same] = [await text(), 0, 0];

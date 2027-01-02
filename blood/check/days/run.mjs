@@ -146,6 +146,8 @@ const plain = (text) =>
 		if (name === "metadata") return { ...value, duration: 0, updatedAt: 0 };
 		// A note that comes back where another writer put one meanwhile stands behind that in the list, and where it was in the film.
 		if (name === "bookmarks") value = value?.toSorted((a, b) => a.time - b.time || String(a.id).localeCompare(String(b.id)));
+		// The same of the clips on a track.
+		if (name === "elements") value = value?.toSorted((a, b) => a.startTime - b.startTime || String(a.id).localeCompare(String(b.id)));
 		if (!value || typeof value !== "object" || Array.isArray(value)) return value;
 		return Object.fromEntries(Object.keys(value).sort().filter((key) => !(key === "animations" && !Object.keys(value[key] ?? {}).length)).map((key) => [key, value[key]]));
 	});

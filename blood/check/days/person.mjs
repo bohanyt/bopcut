@@ -90,7 +90,8 @@ export function person(page, { tongue, pictures }) {
 	/** Something of the page by its selector, pressed in its middle where a hand would. */
 	async function pressAt(selector, how) {
 		const one = page.locator(selector).first();
-		await one.scrollIntoViewIfNeeded({ timeout: 5000 });
+		// A panel that is drawn anew meanwhile has another one in its place.
+		await one.scrollIntoViewIfNeeded({ timeout: 5000 }).catch((error) => (/not attached/.test(error.message) ? wait(200).then(() => one.scrollIntoViewIfNeeded({ timeout: 5000 })) : Promise.reject(error)));
 		const { x, y, width, height } = await one.boundingBox();
 		await page.mouse.click(x + width / 2, y + height / 2, how);
 	}
