@@ -79,6 +79,8 @@ function stylesFirst(parts) {
 
 /** The button for captions that somebody has as a file. The page opens it by itself (chrome.js). */
 export const BRING_CAPTIONS = "bring captions";
+/** The button for a song or a sound of the person's own, which goes into the film. The page does it too. */
+export const BRING_SOUND = "bring sound";
 /** How many words a caption can have, as a list. */
 const WORDS = Array.from({ length: 12 }, (_, i) => ({ key: String(i + 1), label: String(i + 1) }));
 
@@ -245,7 +247,8 @@ export function binPlaces(press, again, has = {}) {
 				}
 			});
 			if (feature === "text") return now === "captions" ? asForm(seen) : now ? seen : stylesFirst(seen);
-			return searching(withWhere(seen));
+			const found = searching(withWhere(seen));
+			return feature === "sound" && now !== "voice" ? [{ kind: "button", key: BRING_SOUND, label: say("Import", "Impor"), sign: "import" }, ...found] : found;
 		},
 		/** Before a part is looked for: shows where it is. */
 		turnTo(feature, parts, key) {

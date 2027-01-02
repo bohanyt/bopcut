@@ -17,7 +17,8 @@ import { setKeys, toEditor, typesIn } from "./keys.js";
 import { levels } from "./levels.js";
 import { awayCard } from "./away.js";
 import { likeDialog } from "./like.js";
-import { clipsCopied, openLinks } from "./links.js";
+import { putFiles } from "./drop.js";
+import { AT_PLAYHEAD, clipsCopied, openLinks } from "./links.js";
 import { showCards } from "./dock.js";
 import { drawNoteBox, showNoteBox } from "./note-box.js";
 import { media } from "./media.js";
@@ -49,7 +50,7 @@ import { settingsList } from "./settings-list.js";
 import { setGround } from "./still.js";
 import { chooseTemplates, templateDialog } from "./templates.js";
 import { swapDialog } from "./swap.js";
-import { binPlaces, BRING_CAPTIONS } from "./bin-places.js";
+import { binPlaces, BRING_CAPTIONS, BRING_SOUND } from "./bin-places.js";
 import { briefPanel } from "./brief.js";
 import { feedbackDialog } from "./feedback.js";
 import { sceneCard } from "./scene-card.js";
@@ -163,6 +164,7 @@ export function showPageChrome(surface, player, recordKey) {
 	const did = (place) => (what) => {
 		if (sample?.place === place) return sample.act(what);
 		if (what.key === BRING_CAPTIONS) return void (what.does === "press" && chooseCaptions());
+		if (what.key === BRING_SOUND) return void (what.does === "press" && chooseFiles(["audio/*"], (files) => putFiles(files, ...AT_PLAYHEAD)));
 		if (place === "bin" && ["saveTemplate", "addTemplate"].includes(what.key)) return void (what.does === "press" && (what.key === "addTemplate" ? chooseTemplates : keepTemplate)());
 		if (what.key.startsWith("from:")) {
 			if (what.does === "press") turnSoundPlace(what.key);
@@ -310,9 +312,9 @@ export function showPageChrome(surface, player, recordKey) {
 			}
 			field?.focus({ preventScroll: true });
 			field?.setSelectionRange(field.value.length, field.value.length);
+			if (laid.focus === "words") openWords();
 			// Or for a part of a panel. Its room is there after this frame.
 			const part = /^part (.*)$/s.exec(laid.focus)?.[1];
-			if (laid.focus === "words") openWords();
 			if (part) places.turnTo(laid.open, inOpen, part);
 			if (part) requestAnimationFrame(() => (drawer !== "settings" && binPanel.reveal(part)) || (drawer !== "bin" && (settingsPanel.reveal(part) || list.reveal(part))));
 		}
