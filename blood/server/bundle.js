@@ -573,6 +573,8 @@ function looseIn(outside, id) {
 /** Takes the loose copies of a project away. Answers how many bytes that made free. */
 export async function clear(root, id, outside) {
 	const folder = `${root}/${id}/media`;
+	// Without its list nobody knows which of them are loose.
+	if (!Array.isArray(outside.kept(id, "media")?.files)) return 0;
 	const isLoose = looseIn(outside, id);
 	let bytes = 0;
 	for (const one of await readdir(folder, { withFileTypes: true }).catch(() => [])) {

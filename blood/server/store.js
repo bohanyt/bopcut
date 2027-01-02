@@ -2,6 +2,8 @@
 //
 //   project.json   the project's file: its whole text, put in place in one go by a rename
 //   steps.log      what the log took since that text was written, added at the end
+//   project.before.json, steps.before.log
+//                  the pair before this one: what project.json was made of. Together they give its text again
 //   owner.json     says that this folder is written by this server, and where the project came from
 //   lock-<n>       says which server has the project open now (lock.js)
 //
@@ -23,6 +25,9 @@
 //     renames the first, then the second. After a crash at any place the folder has a text and a
 //     log whose start names that text: the old pair, or the new text with steps.log.new, which
 //     `open` then puts in place.
+//   - Before that the old text gets a second name, and the old log gets one after: a text that can't be read, as after a
+//     power cut or on a bad disk, is played again from that pair (`before`). A version of the editor that knows of no
+//     pair leaves it as it is: then the log of now does not go on from it, and the pair is only an older state.
 //   - A text that no log names was changed by another program. The text is taken as it is, the
 //     log's steps are kept in a file beside it, and the writers are told.
 //
@@ -32,6 +37,7 @@
 
 import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
+import { dirname } from "node:path";
 import { disk as realDisk } from "./disk.js";
 import { FORMAT } from "./format.js";
 import { Lock } from "./lock.js";
@@ -42,6 +48,7 @@ const PROJECT = "project.json";
 const LOG = "steps.log";
 const OWNER = "owner.json";
 const NEW = ".new";
+const BEFORE = { project: "project.before.json", log: "steps.before.log" };
 const LINE_BREAK = 10;
 
 const encoder = new TextEncoder();
@@ -136,6 +143,25 @@ export function readRecords(bytes) {
 	return out;
 }
 
+/** Whether these bytes can be a project at all. One of a newer version, or with a wrong value in it, is JSON: it is told, and never replaced. */
+function isJson(bytes) {
+	try {
+		return typeof JSON.parse(decoder.decode(bytes)) === "object";
+	} catch {
+		return false;
+	}
+}
+
+/** What owner.json says, or null when it can't be read: that it is there is enough to know whose folder it is. */
+function ownerOf(bytes) {
+	try {
+		const said = JSON.parse(decoder.decode(bytes));
+		return said && typeof said === "object" ? said : null;
+	} catch {
+		return null;
+	}
+}
+
 const newLine = () => createHash("sha256").update(`${Date.now()} ${Math.random()} ${process.pid}`).digest("hex").slice(0, 12);
 
 export class Store {
@@ -149,6 +175,8 @@ export class Store {
 	#length = null;
 	/** Set when project.json is new and steps.log.new still has to take the log's place. */
 	#unfinished = null;
+	/** Whether the text before this one is kept: only then the log before this one belongs beside it. */
+	#isKept = false;
 	/** Held from `open` to `close`: no other server writes this folder meanwhile. */
 	#lock = null;
 
@@ -167,6 +195,7 @@ export class Store {
 	/**
 	 * Takes the folder's lock and reads the folder. Answers the text, where its log stood (`line`,
 	 * `last`, `answered`), the records to play after it, `notes` for the writers, `{ kind, why }`, and the `format` it has.
+	 * A text that can't be read, or is gone, is answered as `{ damaged }` and nothing else: see `before` and `replace`.
 	 * Refuses with kind "elsewhere" when another server has the project open. `close` lets go of it.
 	 */
 	async open() {
@@ -174,6 +203,8 @@ export class Store {
 		// A folder that is not this server's gets no lock either: nothing is written there.
 		const owner = await disk.read(this.#path(OWNER));
 		if (!owner) {
+			// Somebody pulled the disk out: it may come back, and so may the project.
+			if ((await disk.isThere?.(dirname(this.folder))) === false) throw new Refusal("trouble", "The disk with the project does not answer.");
 			if (!(await disk.read(this.#path(PROJECT)))) throw new Refusal("gone", "There is no project in this folder.");
 			throw new Refusal(
 				"notOurs",
@@ -184,7 +215,9 @@ export class Store {
 		if (!this.#lock && (await isNewer(this.folder, this.format))) throw new Refusal("damage", NEWER);
 		this.#lock ??= await Lock.take(this.folder, { disk, owner: this.owner });
 		try {
-			return await this.#read(JSON.parse(decoder.decode(owner)).format ?? 1);
+			const said = ownerOf(owner);
+			if (!said) await this.#owned();
+			return await this.#read(said?.format ?? 1);
 		} catch (error) {
 			await this.close();
 			throw error;
@@ -198,21 +231,29 @@ export class Store {
 		await lock?.free();
 	}
 
+	/** Writes owner.json anew, for one that could not be read. */
+	async #owned() {
+		await this.disk.write(this.#path(OWNER + NEW), encoder.encode(`${JSON.stringify({ v: 1, owner: "steps", from: null })}\n`));
+		await this.disk.rename(this.#path(OWNER + NEW), this.#path(OWNER));
+	}
+
 	async #read(made) {
 		const { disk } = this;
 		const text = await disk.read(this.#path(PROJECT));
-		if (!text) throw new Refusal("gone", "There is no project in this folder.");
+		if (!text) return { damaged: new Uint8Array(0) };
 		const notes = [];
 		this.#sum = hashOf(text);
-		let log = readRecords(await disk.read(this.#path(LOG)));
+		const logged = await disk.read(this.#path(LOG));
+		let log = readRecords(logged);
 		const next = log.start?.text === this.#sum ? null : readRecords(await disk.read(this.#path(LOG + NEW)));
 		// Before anything gets another name.
 		if ([log.start, next?.start, { v: 1, format: made }].some((start) => isAhead(start, this.format))) throw new Refusal("damage", NEWER);
+		if (next && next.start?.text !== this.#sum && !isJson(text)) return { damaged: text };
 		if (next) {
 			if (next.start?.text === this.#sum) {
 				// The server stopped between the two renames of a save, or while it made the first log.
-				await disk.rename(this.#path(LOG + NEW), this.#path(LOG));
-				await disk.syncFolder(this.folder);
+				const before = log.start && (await disk.read(this.#path(BEFORE.project)));
+				await this.#turnLog(!!before && hashOf(before) === log.start.text);
 				log = next;
 			} else {
 				if (log.start) {
@@ -226,6 +267,7 @@ export class Store {
 							: "The project's file was changed by another program.",
 					});
 				}
+				else if (logged?.length) notes.push({ kind: "cut", why: `The last changes could not be read. What is left of them is kept as ${await this.#aside(logged)}.` });
 				log = null;
 			}
 		}
@@ -234,13 +276,22 @@ export class Store {
 			this.last = log.start.last ?? 0;
 			this.answered = log.start.answered ?? [];
 			this.#length = log.good;
-			if (log.cut)
-				notes.push({ kind: "cut", why: `${log.cut} bytes at the end of the step log were not whole and were left out.` });
+			if (log.cut) {
+				const rest = logged?.subarray(log.good) ?? new Uint8Array(0);
+				// One that was cut off had no answer yet. When others stand behind it the disk damaged what was kept.
+				const isMore = Buffer.from(rest).includes('\n{"k":"') || !rest.includes(LINE_BREAK);
+				notes.push({ kind: "cut", why: isMore && rest.length > 400 ? `The last changes could not be read. What is left of them is kept as ${await this.#aside(rest)}.` : "The last change was cut off while it was written." });
+			}
 		} else {
 			this.line = newLine();
 			this.last = 0;
 			this.answered = [];
 			this.#length = null;
+			// There is one since the first save.
+			const isGone = !logged?.length && (logged || (await disk.read(this.#path(BEFORE.log))));
+			if (isGone) notes.push({ kind: "cut", why: "The last changes are gone. The project is as it was saved last." });
+			// A new one begins at once: what was wrong is told once, and what could not be read is kept once.
+			if (logged || isGone) await this.#begin(made).catch(() => disk.remove(this.#path(LOG + NEW)).catch(() => {}));
 		}
 		this.#unfinished = null;
 		return {
@@ -254,30 +305,79 @@ export class Store {
 		};
 	}
 
+	/** Makes a log with nothing in it, for a text that a version with this `format` wrote. */
+	async #begin(format) {
+		const start = writeRecords([{ ...this.#start(), format }]);
+		await this.disk.write(this.#path(LOG + NEW), start);
+		await this.#turnLog(false);
+		this.#length = start.length;
+	}
+
+	/** Keeps what can't be read of the log beside it, and answers its name. */
+	async #aside(bytes) {
+		const name = `steps.damaged-${Date.now()}.log`;
+		await this.disk.write(this.#path(name), bytes);
+		return name;
+	}
+
+	/**
+	 * What the project's text was made of, for when that can't be read: `{ text, last, answered, parts, at }`. The `records`
+	 * of `parts` are played one part after the other, and a part only when the log stood at its `last` by then. `isNow`:
+	 * it is the log of now; `isCut`: not all of it can be read. `at` is when the pair was written, in milliseconds: a
+	 * version of the editor that knows of no pair may have saved after that. Null when there is no such pair.
+	 */
+	async before() {
+		const { disk } = this;
+		const text = await disk.read(this.#path(BEFORE.project));
+		if (!text || !isJson(text)) return null;
+		const sum = hashOf(text);
+		const names = [BEFORE.log, LOG, LOG + NEW];
+		const logs = [];
+		for (const name of names) logs.push(readRecords(await disk.read(this.#path(name))));
+		const now = logs[1].start ? logs[1] : logs[2];
+		const first = logs.find(({ start }) => start?.text === sum);
+		if (!first || isAhead(first.start, this.format)) return null;
+		const { line, last = 0, answered = [] } = first.start;
+		const at = await disk.changed(this.#path(names[logs.indexOf(first)]));
+		const parts = [first, ...logs.filter((log) => log !== first && log.start && String(log.start.line) === String(line))];
+		return { text, last, answered, at, parts: parts.map((log) => ({ last: log.start.last ?? 0, records: log.records, isNow: log === now, isCut: log.cut > 0 })) };
+	}
+
 	#start({ last = this.last, answered = this.answered, text = this.#sum } = {}) {
 		return { k: "start", v: LOG_FORMAT, format: this.format, line: this.line, last, answered, text };
 	}
 
+	/** The new log takes the place of the old one. With `keeps` that one stays beside it: with the text before this one it gives this one again. */
+	async #turnLog(keeps) {
+		const { disk } = this;
+		if (keeps) await disk.keepAs(this.#path(LOG), this.#path(BEFORE.log)).catch(() => {});
+		await disk.rename(this.#path(LOG + NEW), this.#path(LOG));
+		await disk.syncFolder(this.folder);
+	}
+
 	async #finish() {
 		if (this.#unfinished === null) return;
-		await this.disk.rename(this.#path(LOG + NEW), this.#path(LOG));
-		await this.disk.syncFolder(this.folder);
+		await this.#turnLog(this.#length !== null && this.#isKept);
 		this.#length = this.#unfinished;
 		this.#unfinished = null;
 	}
 
 	/**
-	 * Puts `text` in the place of a file that can't be read, and keeps that one beside it. Answers its
-	 * name. `open` then reads the new text, on a new line of steps.
+	 * Puts `text` in the place of a file that can't be read, and keeps that one beside it, and the log too unless the text
+	 * has all of its steps (`isAll`). Answers `{ aside, log }`, their names, "" for one that had nothing in it. `open` then
+	 * reads the new text, on a new line of steps.
 	 */
-	async replace(damaged, text) {
+	async replace(damaged, text, { isAll = false } = {}) {
 		const { disk } = this;
-		const aside = `project.damaged-${Date.now()}.json`;
-		await disk.write(this.#path(aside), damaged);
+		const aside = damaged.length ? `project.damaged-${Date.now()}.json` : "";
+		if (aside) await disk.write(this.#path(aside), damaged);
 		await disk.write(this.#path(PROJECT + NEW), text);
 		await disk.rename(this.#path(PROJECT + NEW), this.#path(PROJECT));
+		const log = !isAll && (await disk.read(this.#path(LOG)))?.length ? `steps.aside-${Date.now()}.log` : "";
+		if (log) await disk.rename(this.#path(LOG), this.#path(log));
+		else await disk.remove(this.#path(LOG));
 		await disk.syncFolder(this.folder);
-		return aside;
+		return { aside, log };
 	}
 
 	/** Adds records at the end of the log. When this answers, they are on the disk. */
@@ -320,6 +420,11 @@ export class Store {
 			await disk.remove(this.#path(LOG + NEW)).catch(() => {});
 			throw error;
 		}
+		// Only a help for a bad day: a disk that has no room for it does not hold up the save.
+		this.#isKept = await disk.keepAs(this.#path(PROJECT), this.#path(BEFORE.project)).then(
+			() => true,
+			() => false,
+		);
 		await disk.rename(this.#path(PROJECT + NEW), this.#path(PROJECT));
 		// From here the new text counts, and steps.log.new is its log.
 		this.#sum = sum;
@@ -341,7 +446,7 @@ export async function makeProject(folder, text, { disk = realDisk, from = null, 
 	if (await disk.read(`${at}/${OWNER}`)) throw new Refusal("taken", "There is a project in this folder already.");
 	await disk.makeFolder(at);
 	await disk.remove(`${at}/${LOG}`);
-	await disk.remove(`${at}/${LOG}${NEW}`);
+	for (const name of [LOG + NEW, BEFORE.project, BEFORE.log]) await disk.remove(`${at}/${name}`);
 	await disk.write(`${at}/${PROJECT}${NEW}`, text);
 	await disk.rename(`${at}/${PROJECT}${NEW}`, `${at}/${PROJECT}`);
 	const owner = { v: 1, ...(!from && { format }), owner: "steps", from: from && { sum: hashOf(text), ...from } };
