@@ -5,12 +5,16 @@ import { Clocks } from "./clocks.js";
 import { zip } from "./files.js";
 import { Keeper } from "./keep.js";
 import { Follower, linesOf } from "./lines.js";
-import { judge, Listener } from "./listen.js";
+import { judge, Listener, Pulse } from "./listen.js";
 import { microphones, nameOf, openMicrophone, watchMicrophones } from "./microphone.js";
 import { frameAt, layOut, samplesOf, wav } from "./track.js";
 
 /** Milliseconds between two tries to reach a server that is away. */
 const AGAIN = 5000;
+/** So often is a microphone that gives nothing opened again: one that is muted gives nothing either, and stays so. */
+const TRIES = 2;
+/** So long is a person told while they record that nothing was heard, in milliseconds. */
+const WOKE = 6000;
 /** So long does the last word need from the microphone to the disk. Milliseconds. */
 const LAST_WORD = 300;
 /** Shorter than this is a press by mistake. Seconds. */
@@ -37,6 +41,12 @@ export class Recorder {
 	#end = null;
 	#mic = null;
 	#listener = null;
+	/** Whether the microphone gives anything at all, its last piece, and how often it was opened again. */
+	#pulse = null;
+	#last = null;
+	#tries = 0;
+	/** Until when a person is told that it gave nothing for a while. */
+	#woke = 0;
 	/** Goes up with everything a person does: what still waits for something older gives up. */
 	#turn = 0;
 	#phase = "idle";
@@ -298,13 +308,7 @@ export class Recorder {
 	async #listen(turn) {
 		let mic;
 		try {
-			mic = await this.#open({
-				device: this.#choice.device,
-				quieter: this.#choice.quieter,
-				heard: (piece) => this.#heard(turn, piece),
-				line: this.#keep.line(),
-				ended: () => this.#unplugged(turn),
-			});
+			mic = await this.#opened(turn);
 		} catch (error) {
 			if (turn !== this.#turn) return false;
 			// Another one can still be chosen.
@@ -318,6 +322,8 @@ export class Recorder {
 		}
 		this.#mic = mic;
 		this.#listener = new Listener(mic.rate);
+		this.#pulse = new Pulse(mic.rate);
+		this.#tries = 0;
 		this.#devices = await this.#list();
 		if (turn !== this.#turn) return false;
 		this.#name = nameOf(mic, this.#devices);
@@ -329,6 +335,38 @@ export class Recorder {
 			this.#page.other?.(this.#name);
 		}
 		return true;
+	}
+
+	#opened(turn, more = {}) {
+		const { device, quieter } = this.#choice;
+		return this.#open({ device, quieter, heard: (piece) => this.#heard(turn, piece), line: this.#keep.line(more.after && this.#take), ended: () => this.#unplugged(turn), ...more });
+	}
+
+	/** The microphone is open and gives nothing: it is closed and opened anew, also in the middle of a take, which goes on. */
+	async #reopen(turn) {
+		const old = this.#mic;
+		const take = this.#take?.turn === turn && !this.#take.ends ? this.#take : null;
+		this.#tries++;
+		this.#pulse = null;
+		this.#show(this.#phase, "silent");
+		console.info(`The microphone gave nothing for a while and is opened again. ${old.how?.() ?? ""}`);
+		// The browser may take long to say that it is closed. It lets go of it at once.
+		void old.close();
+		let mic = null;
+		try {
+			mic = await this.#opened(turn, { after: { rate: old.rate, memory: old.memory, piece: this.#last } });
+		} catch {
+			// It is gone altogether.
+		}
+		// It was ended meanwhile, and the old one closed with it.
+		if (turn !== this.#turn) return mic?.close();
+		if (!mic) return this.#unplugged(turn);
+		this.#mic = mic;
+		this.#pulse = new Pulse(mic.rate);
+		// What was said meanwhile nobody heard: who records is told now, and again when the take is done.
+		if (!take) return;
+		take.deaf = true;
+		this.#woke = this.#now() + WOKE;
 	}
 
 	/** Another microphone is there, or one may be used now. One that did not open is tried again, and so is the chosen one that was away. */
@@ -358,6 +396,8 @@ export class Recorder {
 	}
 
 	#heard(turn, given) {
+		this.#last = given;
+		if (turn === this.#turn && this.#mic && this.#pulse?.isDead(given) && this.#tries < TRIES) void this.#reopen(turn);
 		// The pieces of a take come under the turn it was begun in, also those that arrive while it stops.
 		const take = this.#take;
 		let piece = given;
@@ -375,7 +415,8 @@ export class Recorder {
 		}
 		if (take?.whole && take.play && this.#phase === "recording" && this.#follower?.add(given.samples)) this.#page.onward?.();
 		if (!this.#mic || !["setup", "count", "recording"].includes(this.#phase)) return;
-		const told = this.#listener.add(piece.samples);
+		const hears = this.#listener.add(piece.samples);
+		const told = this.#phase === "recording" && hears !== "silent" && this.#pulse?.isAlive && given.ms < this.#woke ? "woke" : hears;
 		this.#page.heard?.(piece.samples.reduce((most, one) => Math.max(most, Math.abs(one)), 0) / 32768);
 		const seconds = this.seconds;
 		if (this.#phase === "count" || (told === this.#told && seconds === this.#shown)) return;
@@ -551,7 +592,7 @@ export class Recorder {
 		if (made.length < NOTHING) return this.#forget();
 		this.#made = made;
 		if (made.problem === "take-silent") return this.#show("recovery", "take-silent");
-		await this.#put(why || made.problem);
+		await this.#put(why || made.problem || (take.deaf ? "take-gaps" : ""));
 	}
 
 	async #build(take, how) {
