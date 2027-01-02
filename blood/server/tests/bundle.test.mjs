@@ -13,6 +13,7 @@ import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { Outside } from "../outside.js";
 import { projectsHandler } from "../projects-http.js";
+import { Refusal } from "../refusal.js";
 import { fileText, makeHost, makeRooms, REAL, tempRoot } from "./setup.mjs";
 
 const TIME = { timeout: 120000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
@@ -152,6 +153,60 @@ test("a file that is cut off, changed or made up is refused, and leaves nothing 
 		for await (const _ of parts);
 	}, /changed while it was read/);
 	await assert.rejects(unpacked(Readable.from([Buffer.alloc(10)]), { root: to.root, makeHost }), /ends too early/);
+});
+
+/** A project file as somebody else may make it, with sums that fit: `parts` are `[path, text]`. */
+function madeUp(id, parts) {
+	const files = parts.map(([path, text]) => [path, Buffer.from(text)]);
+	const list = { format: "bopcut-steps-project", version: 1, id, name: "P", files: files.map(([path, bytes]) => ({ path, bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") })) };
+	const blocks = [...files, ["bopcut-project.json", Buffer.from(JSON.stringify(list))]].flatMap(([path, bytes]) => {
+		const head = Buffer.alloc(512);
+		head.write(path);
+		head.write(bytes.length.toString(8).padStart(11, "0"), 124);
+		head.write("0", 156);
+		head.write(`${head.reduce((all, byte, i) => all + (i >= 148 && i < 156 ? 32 : byte), 0).toString(8).padStart(6, "0")}\0 `, 148);
+		return [head, bytes, Buffer.alloc((512 - (bytes.length % 512)) % 512)];
+	});
+	return Buffer.concat([...blocks, Buffer.alloc(1024)]);
+}
+
+test("a project of somebody else fetches nothing by itself, lies in a folder every system has, and fills no memory", TIME, async (t) => {
+	const from = await film(t);
+	const text = await fileText(from.root, from.id);
+	const to = await server(t);
+	const asked = [];
+	to.agents.links.fetch = async ({ url }) => {
+		asked.push(url);
+		throw new Refusal("call", "Nothing is fetched here.");
+	};
+	const file = { id: "a", name: "a.mp4", kind: "video", duration: 5, path: "/somewhere/a.mp4", copied: true, link: "https://example.com/a", light: { height: 1080, stopped: false } };
+	const bytes = madeUp("aux", [["project/project.json", text], ["project/kept/media.json", JSON.stringify({ files: [file] })]]);
+	const [status, { id }] = await to.put(bytes);
+	assert.deepEqual([status, id], [200, "aux-2"]);
+	const [{ path, copied, light }] = to.outside.kept(id, "media").files;
+	assert.deepEqual([path, copied, light.stopped], ["a.mp4", undefined, true]);
+	await to.agents.tool("read", { project: id });
+	assert.deepEqual((await to.agents.fullFor(id, {})).got, { full: { a: { is: "stopped" } } });
+	assert.deepEqual(asked, []);
+	// Who wants it presses for it.
+	await to.agents.fullFor(id, { media: "a" });
+	assert.deepEqual(asked, ["https://example.com/a"]);
+	// Many small parts are as much as a large one.
+	const many = madeUp("p", [["project/project.json", text], ...["one", "two", "three"].map((name) => [`project/kept/${name}.json`, JSON.stringify("x".repeat(40000))])]);
+	const open = (most) => unpacked(Readable.from([many]), { root: to.root, makeHost, most });
+	await assert.rejects(open(text.length + 100000), /a part of it is too large/);
+	assert.equal((await open(text.length + 130000)).id, "p");
+});
+
+test("the file of a project has the names of the files in its brief, and not where they lie", TIME, async (t) => {
+	const from = await film(t);
+	const values = ["C:\\Users\\someone\\plans\\idea.txt", "/home/someone/idea.pdf", "file:///home/someone/a.png", "\\\\disk\\someone\\b.png", "~/someone/c.txt", "https://example.com/someone", "He said /home is a word\n/home/x"];
+	from.outside.setKept(from.id, "brief", { goal: "A film", sources: values.map((value, i) => ({ id: `s${i}`, kind: "file", value })), updated: 1 });
+	const to = await server(t);
+	const got = await fetch(`${from.at}/${from.id}/file`);
+	await to.put(Buffer.from(await got.arrayBuffer()));
+	assert.deepEqual(to.outside.kept(from.id, "brief").sources.map(({ value }) => value), ["idea.txt", "idea.pdf", "a.png", "b.png", "c.txt", ...values.slice(-2)]);
+	assert.equal(from.outside.kept(from.id, "brief").sources[0].value, values[0]);
 });
 
 test("what takes space, and the copies nothing knows of", TIME, async (t) => {

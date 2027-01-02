@@ -38,7 +38,7 @@ const VERSION = 1;
 const [BEFORE, BEFORE_VERSION] = ["bopcut-project", 1];
 const LIST = "bopcut-project.json";
 const BLOCK = 512;
-/** The most a list, a text or what is kept may take: they are held in memory. */
+/** The most the list, the text and what is kept may take together: they are held in memory. */
 const SMALL = 512 * 1048576;
 /** What stays free on the disk after a project was opened. */
 const SPARE = 256 * 1048576;
@@ -97,6 +97,10 @@ function readHead(block) {
 	return { path: `${before ? `${before}/` : ""}${text(0, 100)}`, size };
 }
 
+/** A brief whose sources are files has only their names: where they lie on this computer is nobody else's. */
+const withoutPlaces = (brief) => (Array.isArray(brief?.sources) ? { ...brief, sources: brief.sources.map((one) => (isPlace(one?.value) ? { ...one, value: one.value.trim().split(/[\\/]/).findLast(Boolean) ?? "" } : one)) } : brief);
+const isPlace = (value) => typeof value === "string" && !value.includes("\n") && /^\s*(file:\/|[a-z]:[\\/]|\\\\|~?\/)/i.test(value);
+
 /**
  * What goes into the file of a project. `text` is the project as it is now, `outside` and `files` are
  * where the rest is (outside.js, files.js). Answers `{ name, bytes, stream(), missing }`: `stream()` gives
@@ -109,7 +113,8 @@ export async function packed(id, text, { outside, files, media = true }) {
 	const folder = `${outside.root}/${id}`;
 	for (const file of (await readdir(`${folder}/kept`).catch(() => [])).sort()) {
 		if (!/^[a-z][a-z0-9]*\.json$/.test(file) || file === "media.json") continue;
-		parts.push({ path: `project/kept/${file}`, body: encoder.encode(JSON.stringify(outside.kept(id, file.slice(0, -5)))) });
+		const value = outside.kept(id, file.slice(0, -5));
+		parts.push({ path: `project/kept/${file}`, body: encoder.encode(JSON.stringify(file === "brief.json" ? withoutPlaces(value) : value)) });
 	}
 	const bin = outside.kept(id, "media");
 	if (bin) {
@@ -202,13 +207,14 @@ class Reader {
  * Opens the file of a project that comes in as `stream`, and makes a project of it under `root`. `makeHost()`
  * answers a host to look at its text with, and `facts(path)` what a file is (files.js). Answers
  * `{ id, name, media, missing }`, and for one of the editor before this one `wanted`, the fonts it lacks: `has` and what it
- * means are in takeover.js.
+ * means are in takeover.js. `most`: so many bytes of it are held in memory.
  */
-export async function unpacked(stream, { root, makeHost, facts = async () => ({}), has }) {
+export async function unpacked(stream, { root, makeHost, facts = async () => ({}), has, most = SMALL }) {
 	const beside = `${root}/.opened-${randomUUID()}`;
 	const reader = new Reader(stream);
 	const got = new Map();
 	let list = null;
+	let held = 0;
 	try {
 		for (const name of await readdir(root)) {
 			// What a server that stopped left behind.
@@ -223,7 +229,8 @@ export async function unpacked(stream, { root, makeHost, facts = async () => ({}
 			if (list || got.has(path) || (!isKept && !LEFT_BEFORE.test(path))) throw damaged(`it holds "${path.slice(0, 80)}", which has no place in it`);
 			if (isDevice(basename(path))) throw damaged(`it holds "${path.slice(0, 80)}", which has no place in it`);
 			const small = !path.startsWith("project/media/") || path.startsWith("project/media/_metadata/");
-			if (small && size > SMALL) throw damaged("a part of it is too large");
+			if (small && isKept) held += size;
+			if (held > most) throw damaged("a part of it is too large");
 			const { bavail, bsize } = await statfs(root);
 			if (size > bavail * bsize - SPARE) throw Object.assign(new Refusal("full", "There is not enough room on the disk for this project."), { status: 507 });
 			const sum = createHash("sha256");
@@ -259,6 +266,9 @@ export async function unpacked(stream, { root, makeHost, facts = async () => ({}
 	}
 }
 
+/** A file of a bin that somebody else sent. Nothing is fetched from its link by itself: the full version of a small copy waits until the person asks for it. */
+const sentFile = (file) => (file?.light ? { ...file, light: { ...file.light, stopped: true } } : file);
+
 async function checked(list, got, { root, beside, makeHost, facts, has }) {
 	const isBefore = list?.format === BEFORE;
 	if (list?.format !== FORMAT && !isBefore) throw damaged(list ? "another program made it" : "its list is missing");
@@ -275,7 +285,8 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 	}
 	const isTaken = (id) => stat(`${root}/${id}`).then(() => true, () => false);
 	let id = shortOf(list.id);
-	for (let next = 2; await isTaken(id); next++) id = `${list.id.slice(0, 70)}-${next}`;
+	// A name that Windows keeps for a device is no folder there.
+	for (let next = 2; isDevice(id) || (await isTaken(id)); next++) id = `${list.id.slice(0, 70)}-${next}`;
 	if (isBefore) return await before(id, list.id, got, { root, beside, makeHost, facts, has });
 	const host = makeHost();
 	const names = [];
@@ -301,7 +312,7 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 		let value = JSON.parse(decoder.decode(body));
 		if (path === "project/kept/media.json") {
 			// A file that did not come along has only its name: it is missing, and can be found again.
-			value = { ...value, files: (value.files ?? []).map(({ path: was, copied: _, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
+			value = { ...value, files: (value.files ?? []).map(sentFile).map(({ path: was, copied: _, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
 		}
 		await mkdir(`${beside}/${path.split("/")[1]}`, { recursive: true });
 		await writeFile(`${beside}/${path.slice(8)}`, JSON.stringify(value));
