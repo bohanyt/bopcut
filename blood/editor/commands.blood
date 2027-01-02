@@ -23,6 +23,10 @@ pub enum Command {
     Speeds, Speed { rate: f64 }
     /// Another page: rolling, slipping and sliding, and taking one of them in hand.
     Fines, Take { hand: Hand, once: bool }
+    /// At the playhead it plays slowly for a moment. Another page: how many words a caption of this track has.
+    SlowHere, Counts, Count { words: u64 }
+    /// The selected clips share one 3D scene from now on, and look as before.
+    IntoSpace
     /// Another page: the clips it can go with. Its lines, and Detach, carry the clip in their key, see `GO_WITH`.
     Leaders, GoWith
     /// What a person changed on the selected clips is free for agents again.
@@ -94,6 +98,8 @@ pub enum Command {
     GoToNote { nth: u64 }
     /// A camera, a light or a ground for the open 3D scene (`INTO`).
     IntoScene { nth: u64 }
+    /// What the buttons over an open 3D scene do, which are the page's (`web/scene-hands.js`).
+    InSpace { does: SpaceTool }
     /// How large the picture stands in its card, in hundredths of its pixels. 0 is all of it.
     Closer { percent: i64 }
     SaveFrame, CopyFrame
@@ -106,6 +112,12 @@ pub enum Command {
     /// The list of the edits that wait for the person, and the answer to the one whose note is selected.
     Waiting, Answer { keep: bool }
 }
+
+/// What the handles in a 3D scene do, and its free view, by the names `web/scene-bar.js` has for them.
+@derive(Copy, Eq, Show)
+pub enum SpaceTool { Move, Turn, Scale, Frame, Free }
+
+fn SpaceTool.key(t: SpaceTool) -> str { match t { .Move => "move", .Turn => "turn", .Scale => "scale", .Frame => "frame", .Free => "free" } }
 
 /// How much of the preview's pixels are drawn. Automatic goes down only while the film plays too slowly. A setting of
 /// the page, never of the project.
@@ -181,7 +193,7 @@ const FAR_NUDGE: i64 = 5
 /// What a menu is about: a clip, its speed, its fine trims, whom it goes with, or the track `id` at a time. A track without an id is the empty
 /// ground below them all.
 @derive(Eq, Show)
-pub enum About { Clip { id: str }, Speed { id: str }, Fine { id: str }, Leaders { id: str }, Track { id: str, at: i64 }, Gear, Project, View, Cuts, Hands, Frame, Sharp, Closer, Notes, Into, Marks }
+pub enum About { Clip { id: str }, Speed { id: str }, Count { id: str }, Fine { id: str }, Leaders { id: str }, Track { id: str, at: i64 }, Gear, Project, View, Cuts, Hands, Frame, Sharp, Closer, Notes, Into, Marks }
 
 /// One line of a menu. `side` is its key, or what holds now. A command that is not `on` is grey.
 struct Item { key: str, label: str, side: str = "", on: bool = true, does: Command }
@@ -195,7 +207,7 @@ fn Editor.menu_parts(s: Editor, about: About) -> Vec<Part> {
 
 fn Editor.items(s: Editor, about: About) -> Vec<Item> {
     match about {
-        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Fine(id) => s.fine_items(id), .Leaders(id) => s.leader_items(id), .Track { id, at } => s.track_items(id, at)
+        .Clip(id) => s.clip_items(id), .Speed(id) => s.speed_items(id), .Count(id) => s.count_items(id), .Fine(id) => s.fine_items(id), .Leaders(id) => s.leader_items(id), .Track { id, at } => s.track_items(id, at)
         .Gear => s.gear_items(), .Project => s.project_items(), .View => s.view_items(), .Cuts => s.cut_items(), .Hands => s.hand_items(), .Frame => s.frame_items(), .Sharp => s.sharp_items(), .Closer => s.closer_items(), .Notes => s.note_items(), .Into => s.into_items(), .Marks => s.mark_items()
     }
 }
@@ -231,10 +243,17 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     if c.content is .Text(_) && !(c.params.text("content") ?? "").trim().is_empty() { out.push(Item { key: "aloud", label: "Read aloud", does: .Aloud }) }
     if s.has_lanes(id) { out.push(Item { key: "lanes", label: if s.lanes.open.contains(id) { "Hide keyframes" } else { "Show keyframes" }, side: s.key_of("lanes"), does: .TurnLanes }) }
     if has_speed(c.content) { out.push(Item { key: "speed", label: "Speed", side: speed_name(c), does: .Speeds }) }
-    if c.content is .Video(_) | .Sound(_) { out.push(Item { key: "reverse", label: "Reverse", does: .Reverse }) }
+    if c.content is .Video(_) | .Sound(_) {
+        out.push(Item { key: "reverse", label: "Reverse", does: .Reverse })
+        out.push(Item { key: "slow", label: "Slow down here", on: !c.locked && s.under_playhead().contains(id), does: .SlowHere })
+    }
+    if s.can_share_space() { out.push(Item { key: "into-space", label: "Put in a 3D scene", on: !c.locked, does: .IntoSpace }) }
     if can_swap(c) { out.push(Item { key: "swap", label: "Replace…", does: .Swap }) }
     // The captions fill their track, so its own menu is hard to hit.
-    if captioned(c) { out.push(s.words_item(s.track_id(id))) }
+    if captioned(c) {
+        out.push(Item { key: "count", label: "Words per caption", on: !c.locked, does: .Counts })
+        out.push(s.words_item(s.track_id(id)))
+    }
     if s.can_be_template() { out.push(Item { key: "template", label: "Save as template…", does: .SaveTemplate }) }
     if s.has_face(id) { out.push(Item { key: "face", label: "Follow the face…", does: .FollowFace }) }
     if s.can_halve(id) { out.push(Item { key: "halves", label: "Game and face…", does: .Halves }) }
@@ -295,6 +314,29 @@ priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
         out.push(Item { key: "rate $label", label, side, does: .Speed { rate } })
     }
     out
+}
+
+/// How many words the captions of a track have at most, as choices. Any other number is typed beside the preview.
+const WORDS_EACH: u64 = 6
+
+priv fn Editor.count_items(s: Editor, id: str) -> Vec<Item> {
+    let now: u64 = 0
+    if s.scene().track(s.track_id(id)) is .Some(t) { for c in t.clips { if c.content is .Text(.Some(caption)) { now = std.num.max(now, caption.words.len()) } } }
+    [Item { key: "count $n", label: if n == 1 { s.t("1 word") } else { s.fill("{1} words", "$n") }, side: if n == now { "now" } else { "" }, does: .Count { words: n } } for n in 1..=WORDS_EACH]
+}
+
+/// Something that is selected can be seen in a 3D scene, and is in none yet. As `can_stand` in model/scene.blood.
+priv fn Editor.can_share_space(s: Editor) -> bool {
+    if s.scene().is_3d() { return false }
+    s.picked.items_view().any({ id =>
+        if s.scene().clip(id) is .Some(c) {
+            match c.content {
+                .Sound(_) | .LibrarySound(_) | .Effect(_) => false
+                .Compound { scene, .. } => if s.work.project.scene(scene) is .Some(inner) { !inner.is_3d() } else { false }
+                _ => c.links.transition_of.is_none()
+            }
+        } else { false }
+    })
 }
 
 priv fn Editor.track_items(s: Editor, id: str, at: i64) -> Vec<Item> {
@@ -409,11 +451,12 @@ fn Editor.choose(mut s: Editor, c: Command) {
     let at: i64 = -1
     if menu is .Some(m) {
         match m.about {
-            .Clip(id) | .Speed(id) | .Fine(id) | .Leaders(id) => clip = id.clone()
+            .Clip(id) | .Speed(id) | .Count(id) | .Fine(id) | .Leaders(id) => clip = id.clone()
             .Track { id, at: here } => { track = id.clone(); at = here }
             .Gear | .Project | .View | .Cuts | .Hands | .Frame | .Sharp | .Closer | .Notes | .Into | .Marks => {}
         }
         if c == .Speeds { s.menu = .Some(Menu { about: .Speed { id: clip }, x: m.x, y: m.y }); return }
+        if c == .Counts { s.menu = .Some(Menu { about: .Count { id: clip }, x: m.x, y: m.y }); return }
         if c == .Leaders { s.menu = .Some(Menu { about: .Leaders { id: clip }, x: m.x, y: m.y }); return }
         if c == .Fines { s.menu = .Some(Menu { about: .Fine { id: clip }, x: m.x, y: m.y }); return }
     }
@@ -436,7 +479,10 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Aloud => s.press_sound("aloud")
         .Multicam => s.press_sound("multicam")
         .ReturnSound => s.move_sound(false)
-        .Speeds | .Fines | .Leaders | .GoWith => {}
+        .Speeds | .Counts | .Fines | .Leaders | .GoWith => {}
+        .SlowHere => s.panel_did(Did { place: "settings", feature: "place", does: "typed", key: "ramp", text: "slow-moment", held: false })
+        .Count { words } => { s.pick(clip, false); s.panel_did(Did { place: "settings", feature: "text", does: "typed", key: "count", text: "$words", held: false }) }
+        .IntoSpace => s.panel_did(Did { place: "settings", feature: "model", does: "press", key: "into", text: "", held: false })
         .Take { hand, once } => {
             if once { s.pick(clip, false) }
             s.take_hand(hand, once)
@@ -538,6 +584,7 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Quality { of } => { s.quality = of; s.ask_page("quality ${of.key()}") }
         .Closer { percent } => s.show_size(percent)
         .IntoScene { nth } => s.add_into(nth)
+        .InSpace { does } => { if s.scene().is_3d() { s.ask_page("space ${does.key()}") } }
         .GoToNote { nth } => {
             if nth >= s.scene().notes.len() { return }
             let id = "${s.scene().notes[nth].key}"

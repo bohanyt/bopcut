@@ -218,6 +218,14 @@ export default async function (page, check) {
 		if (Math.abs(aside) > 2) throw Error(`the play button is ${aside} px beside the middle of the preview`);
 		await tab.setViewportSize({ width: 1100, height: 720 });
 		await page.wait(300);
+		// The menu of a clip has its lines where that program has them.
+		const opening = await page.clip("Opening");
+		await page.click(opening.x + 20, opening.y + opening.height / 2, { button: "right" });
+		const lines = await tab.evaluate(() => [...document.querySelectorAll("#menu button .label")].filter((one) => one.getClientRects().length).map((one) => one.textContent));
+		equal(lines.slice(0, 5).join(), "Copy,Cut,Delete,Paste attributes,Duplicate", "the first lines of the menu of a clip");
+		equal(lines.slice(lines.indexOf("Split"), lines.indexOf("Split") + 3).join(), "Split,Detach sound,Replace…", "the lines about its file");
+		await page.look("capcut-clip-menu");
+		await page.key("Escape");
 		// S is not CapCut's key for a split.
 		await page.key("s");
 		equal(await clips(), 10, "clips after S");

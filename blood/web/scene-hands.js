@@ -6,6 +6,7 @@ import { openFilm, send, wake } from "./bridge.js";
 import { cardOf } from "./dock.js";
 import { openWords } from "./handles.js";
 import { held } from "./hands.js";
+import { typesIn } from "./keys.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { isBusy, isChanging, onOver } from "./over.js";
 import { isPosing, onPosing } from "./posing.js";
@@ -45,7 +46,8 @@ export function sceneHands(surface, player, place) {
 	layer.append(picture, readout, told, outside);
 	document.body.append(layer);
 	const views = { frame: lookAtPicked, give: giveView, free: () => (view ? leave() : look(scene?.camera)) };
-	const bar = sceneBar((what) => (views[what] ? views[what]() : choose(what)));
+	const does = (what) => (views[what] ? views[what]() : choose(what));
+	const bar = sceneBar(does);
 	outside.addEventListener("pointerdown", (event) => event.stopPropagation());
 	outside.addEventListener("click", lookAtPicked);
 
@@ -106,10 +108,10 @@ export function sceneHands(surface, player, place) {
 			seen = "";
 		}
 		const texts = scene?.things.filter(({ isText }) => isText).map(({ clip }) => clip) ?? [];
-		const now = [state.opened, state.revision, state.path, state.cut, state.playhead, media.changes, reads, JSON.stringify(view), JSON.stringify(player.textSizes(texts))].join("/");
+		const now = [state.opened, state.revision, state.path, state.cut, state.seen, media.changes, reads, JSON.stringify(view), JSON.stringify(player.textSizes(texts))].join("/");
 		if (now === seen) return;
 		seen = now;
-		scene = reader.things.at(state.playhead / SECOND, { size: (name) => media.get(name), texts: player.textSizes, view });
+		scene = reader.things.at(state.seen / SECOND, { size: (name) => media.get(name), texts: player.textSizes, view });
 	}
 
 	/** Around the picture in its card, between the name of the card and the bar under it. */
@@ -310,6 +312,8 @@ export function sceneHands(surface, player, place) {
 		lay();
 	}
 
+	/** With nothing selected Escape leaves the free view, and only the next one leaves the scene. */
+	const endsView = ({ target }) => view && !layer.hidden && !inside.picked.length && !typesIn(target) && !document.querySelector("dialog[open], :popover-open, #menu:not([hidden])") && !target.closest?.("#script");
 	const stop = () => {
 		cancelAnimationFrame(next);
 		next = 0;
@@ -402,10 +406,11 @@ export function sceneHands(surface, player, place) {
 	window.addEventListener(
 		"keydown",
 		(event) => {
-			if (event.key !== "Escape" || !press) return;
+			if (event.key !== "Escape" || event.repeat || (!press && !endsView(event))) return;
 			event.preventDefault();
 			event.stopImmediatePropagation();
-			giveUp();
+			if (press) giveUp();
+			else leave();
 		},
 		true,
 	);
@@ -436,6 +441,11 @@ export function sceneHands(surface, player, place) {
 	});
 	for (const listen of [onOver, onPosing]) listen(() => state && lay());
 	return {
+		/** A key of the editor for one of the buttons, by its name. */
+		does(what) {
+			if (!isOpen() || press || bar.isOff(what)) return;
+			does(what);
+		},
 		/** `Laid.in_scene`: nothing in a flat scene. */
 		show(now) {
 			const picked = inside?.picked.join();

@@ -47,6 +47,50 @@ test "the menu of a caption turns off that clips stick to the words of its track
     assert !p.app.lay_out().menu.any({ one => one.key == "words" })
 }
 
+test "a caption gets another number of words from its menu, and a recording plays slowly at the playhead, one step each" {
+    let said = "$TEXT,\"params\":{\"content\":\"one two\"},\"caption\":{\"words\":[{\"text\":\"one\",\"start\":0,\"end\":1},{\"text\":\"two\",\"start\":1,\"end\":2}]}"
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [track_json("t", "", "text", [clip_json(3, "words", said, 0, 2000)])], track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 8000)]), [])]))
+    p.right_click(clip(0, 3))
+    p.command("count")
+    let laid = p.app.lay_out()
+    assert laid.about == "Words per caption" && laid.menu[1].key == "count 2" && laid.menu[1].side == "now"
+    p.command("count 1")
+    assert p.app.menu is .None && p.app.clips == 3
+    p.tool("undo")
+    assert p.app.clips == 2
+    p.right_click(clip(1, 1))
+    p.command("slow")
+    assert p.app.menu is .Some(_) // the playhead is not on it
+    p.key(27, 0)
+    p.seek(4000)
+    p.right_click(clip(1, 1))
+    p.command("slow")
+    assert p.app.scene().clip("c1") is .Some(c) && c.retime is .Some(r) && !r.points.is_empty()
+    p.tool("undo")
+    assert p.app.scene().clip("c1") is .Some(c) && c.retime is .None
+}
+
+/// The lines of the menu of c2 before its groups, in this style.
+fn first_level(mut p: Page, kind: shell.Kind) -> str {
+    p.app.settle_in(shell.Settings { kind })
+    p.app.pick("c2", false)
+    p.app.menu = .Some(editor.Menu { about: .Clip { id: "c2" }, x: 0.0, y: 0.0 })
+    p.app.lay()
+    let out: Vec<str> = []
+    for one in p.app.lay_out().menu {
+        if one.kind == "group" { break }
+        if one.kind == "item" { out.push(one.key.clone()) }
+    }
+    std.text.join(out, " ")
+}
+
+test "the menu of a clip has its lines where CapCut has them, in that style" {
+    let p = open()
+    assert first_level(mut p, .CapCut) == "copy cut delete paste-settings duplicate compound split sound swap hide mute lock transition"
+    assert first_level(mut p, .Own).starts_with("split cut copy duplicate")
+    assert p.app.lay_out().menu[p.app.lay_out().menu.len() - 1].key == "delete"
+}
+
 test "a text is kept as a template from its menu, and the page asks what it is called" {
     let p = open()
     p.right_click(clip(0, 5))
