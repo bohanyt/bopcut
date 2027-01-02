@@ -276,9 +276,8 @@ priv fn list_styles(ask: std.json.DocNode, p: project.Project) -> feature.Reply 
     feature.says(v)
 }
 
-/// Keeps the look of a text under a name, so that other texts can get it. A name that is there gets the new look.
 /// What grows with the clip besides the size of the letters: what is measured in pixels.
-priv const IN_PIXELS: [str; 8] = ["letterSpacing", "caption.maxWidth", "fit.width", "stroke.inner.widthPx", "stroke.outer.widthPx", "shadow.offsetX", "shadow.offsetY", "shadow.blur"]
+priv const IN_PIXELS: [str; 10] = ["background.offsetX", "background.offsetY", "letterSpacing", "caption.maxWidth", "fit.width", "stroke.inner.widthPx", "stroke.outer.widthPx", "shadow.offsetX", "shadow.offsetY", "shadow.blur"]
 
 /// The settings of a text that was made larger by its corners, with that in the size of its letters. It looks the same.
 /// None when it has its own size, or one that moves.
@@ -292,12 +291,24 @@ priv fn in_its_size(c: project.Clip) -> Option<project.Params> {
     .Some(out)
 }
 
-/// The edits by which these texts wear the style that was saved from one of them, each in the size it is seen in.
-priv fn wearing(s: project.Scene, ids: Vec<str>, name: str) -> Vec<project.Edit> {
+/// Whether a saved style has this setting: its size and font are part of it. Its words, its width and its place are not.
+priv fn is_saved(key: str) -> bool { is_worn(key) || key == "fontFamily" || key == "fontSize" || key == "textAlign" }
+
+/// Whether a saved style of the one is the look of the other.
+priv fn looks_as(a: project.Params, b: project.Params) -> bool {
+    a.entries_view().all({ x => !is_saved(x.key) || (if b.get_view(x.key) is .Some(y) { y == x.value } else { false }) }) && b.entries_view().all({ x => !is_saved(x.key) || a.get_view(x.key).is_some() })
+}
+
+/// The edits by which these texts wear the style that was saved from `first`, each in the size it is seen in. One that
+/// looks otherwise does not have that style.
+priv fn wearing(s: project.Scene, first: str, ids: Vec<str>, name: str) -> Vec<project.Edit> {
     let edits: Vec<project.Edit> = []
+    let own = s.clip(first) ?? return edits
+    let saved = in_its_size(own) ?? own.params.clone()
     for id in ids {
         let c = s.clip(id) ?? continue
         let new = in_its_size(c) ?? c.params.clone()
+        if !looks_as(saved, new) { continue }
         new.set(WORN, .Text(name.clone()))
         for x in new.entries_view() {
             if c.params.get_view(x.key) is .Some(old) { if old == x.value { continue } }
@@ -307,6 +318,7 @@ priv fn wearing(s: project.Scene, ids: Vec<str>, name: str) -> Vec<project.Edit>
     edits
 }
 
+/// Keeps the look of a text under a name, so that other texts can get it. A name that is there gets the new look.
 priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { Stop } {
     check_names(ask, "clip name default", false)?
     let s = feature.scene_of(ask, p) ?? fail stop(NO_SCENE)
@@ -318,8 +330,7 @@ priv fn save_style(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
     let count: u64 = 0
     let own = in_its_size(c) ?? c.params.clone()
     for e in own.entries_view() {
-        // Its size and font are part of a saved look. Its words, its width and its place are not.
-        if !is_worn(e.key) && e.key != "fontFamily" && e.key != "fontSize" && e.key != "textAlign" { continue }
+        if !is_saved(e.key) { continue }
         count += 1
         match e.value {
             .Number(x) => {

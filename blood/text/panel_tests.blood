@@ -97,6 +97,19 @@ test "captions that are set apart have a look of their own, also when all are ma
     assert rows[0].clips.all({ one => one.params.flag("background.enabled") == .Some(true) }) && rows[1].clips.all({ one => one.params.flag("background.enabled") != .Some(true) })
 }
 
+test "captions that go back to a track of their own never lie on a title that is there" {
+    let c = captioned()
+    assert send(mut c, "press", r#"{"place":"settings","clips":["cap-2","cap-3"],"at":0,"lang":"en","key":"apart"}"#).starts_with("ok")
+    let row = c.project.scenes[0].tracks.overlay[0].id.clone()
+    let title = project.Clip { id: "title", content: .Text(.None), name: "Title", start: tempo.Time.seconds(2.7), duration: tempo.Time.seconds(1.2) }
+    title.params.set("content", .Text("Title"))
+    let _ = try c.run("title", [project.Edit.insert_clip("s", row, title, .None)], .Strict)
+    // One word lasts longer this time, until after the title began.
+    assert send_with(mut c, "caption", r#"{"clip":"take","replace":true,"person":true}"#, r#"[["Halo",0.5,0.8],["semua,",0.8,1.1],["apa",1.2,1.5],["kabar",1.5,1.9],["hari",1.9,2.2],["inilah",2.2,3.0],["Oke.",4,4.8]]"#).starts_with("ok")
+    for t in c.project.scenes[0].tracks.overlay { for a in t.clips { for b in t.clips { assert a.id == b.id || a.end() <= b.start || b.end() <= a.start } } }
+    assert c.project.scenes[0].tracks.overlay[0].clips.len() == 2
+}
+
 test "a style, its place and its words are a press each" {
     let c = captioned()
     assert pressed(mut c, "cap-1", "style:Box").starts_with("ok") && setting(c.project, "cap-3", "background.enabled") == "true" && setting(c.project, "cap-1", "stroke.inner.width") == "null"
@@ -109,6 +122,10 @@ test "a style, its place and its words are a press each" {
     assert shown(c, r#"{"clips":[],"at":0}"#).contains("|sample style:Mine=|")
     // They wear it now.
     assert shown(c, r#"{"clips":["cap-3"],"at":0,"place":"settings"}"#).contains("|sample style:Mine=now|")
+    // One that looks otherwise does not.
+    let _ = try c.run("red", [project.Edit.set_param("s", "cap-2", "color", .Some(.Text("#ff0000")))], .Strict)
+    assert wrote(mut c, "cap-1", "save", "Other").starts_with("ok")
+    assert setting(c.project, "cap-3", "text.style") == "\"Other\"" && setting(c.project, "cap-2", "text.style") == "\"Mine\""
     assert send(mut c, "press", r#"{"key":"forget:Mine","clips":[],"at":0}"#).starts_with("ok") && !shown(c, r#"{"clips":[],"at":0}"#).contains("Mine")
 }
 
