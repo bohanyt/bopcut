@@ -18,6 +18,8 @@ import { Shelf } from "./shelf.js";
 
 /** So long may a new version take until it answers, in milliseconds. */
 const PATIENCE = Number(process.env.BOPCUT_NEXT_PATIENCE) || 30000;
+/** So long has it to stay up then: one that falls in its first moment would fall at every start. */
+const STEADY = PATIENCE / 4;
 /** The editor ends with this to be started again. */
 const AGAIN = 75;
 
@@ -69,14 +71,17 @@ function begin(id, watch, args, options) {
 	}
 }
 
-/** Whether the editor of `child` answers and has its first page. Null when it ended because another one runs. */
+/** Whether the editor of `child` answers, has its first page and stays. Null when it did not fall: another one runs, somebody ended it, or it wants to be started again. */
 async function comesUp(child, data) {
-	for (const until = Date.now() + PATIENCE; Date.now() < until; await sleep(200)) {
-		if (child.exitCode !== null || child.signalCode !== null) return child.exitCode === 0 ? null : false;
+	let steady = 0;
+	for (const until = Date.now() + PATIENCE; steady || Date.now() < until; await sleep(200)) {
+		if (child.exitCode !== null || child.signalCode !== null) return child.exitCode === 0 || child.exitCode === AGAIN ? null : false;
+		if (steady && Date.now() > steady) return true;
+		if (steady) continue;
 		try {
 			const at = `http://${HERE}:${lastPort(data)}`;
 			const ask = (path) => fetch(`${at}${path}`, { signal: AbortSignal.timeout(2000) });
-			if ((await (await ask("/alive")).json()).process === child.pid && (await ask("/")).ok) return true;
+			if ((await (await ask("/alive")).json()).process === child.pid && (await ask("/")).ok) steady = Date.now() + STEADY;
 		} catch {}
 	}
 	return false;

@@ -144,8 +144,8 @@ test("a new version that comes up is good, here and by itself, and the editor ca
 	assert.equal((await run.ended).code, 0);
 });
 
-test("a new version that falls, says nothing or has no first page: the one before is back by itself", TIME, async (t) => {
-	for (const how of ["falls", "silent", "empty"]) {
+test("a new version that falls, says nothing, has no first page or falls a moment later: the one before is back by itself", TIME, async (t) => {
+	for (const how of ["falls", "silent", "empty", "falls later"]) {
 		for (const args of [[], ["--here"]]) {
 			const { home, shelf, start, answers, ask, log } = await runner(t);
 			makeVersion(home, A);

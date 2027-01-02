@@ -233,6 +233,10 @@ try {
 		await home.click("dialog#update .yes");
 		await until(async () => { const now = await state().catch(() => null); return now && now.run !== run && now.id === third; }, "the one before to be back");
 		await home.waitForFunction(() => /did not start/.test(document.getElementById("line").textContent));
+		// The note in the project stays too, when that page is connected again.
+		await page.waitForFunction(() => /did not start/.test(document.getElementById("note")?.textContent));
+		await sleep(700);
+		assert.match(await page.textContent("#note"), /did not start/);
 		assert.equal(current().failed[broken], times);
 	}
 	await picture("back-by-itself");

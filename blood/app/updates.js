@@ -32,7 +32,7 @@ import { fault, isList, madeIn, NODE, Shelf, syncFolder } from "./shelf.js";
 /** After a start, and from then on, in milliseconds. */
 const FIRST = 3 * 60 * 1000;
 /** Then the starter has seen a version that is new come up, and what is old may go. */
-const TIDY = 10 * 1000;
+const TIDY = 15 * 1000;
 const EVERY = 6 * 60 * 60 * 1000;
 /** So many editors with data of their own may run one version. */
 const PLACES = ["runs-1", "runs-2", "runs-3", "runs-4"];

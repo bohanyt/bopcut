@@ -40,6 +40,8 @@ else {
 		response.end(JSON.stringify({ editor: "bopcut-next", process: process.pid, id }));
 	});
 	server.listen(0, "127.0.0.1", () => writeFileSync(data + "/port", String(server.address().port)));
+	// Up, and then not: after its first page was asked for.
+	if (how === "falls later") server.on("request", ({ url }) => url === "/" && setTimeout(() => process.exit(1), 400));
 }
 `;
 export const STOP = `

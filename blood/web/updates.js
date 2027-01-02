@@ -54,7 +54,8 @@ function heard(state) {
 	if (state.run !== mine.run && !isChanging) changing();
 }
 
-/** `listener(state)` hears of every change. `is`: what this page does: `leave()`, `line(text or null)`, `note(text)`. */
+/** `listener(state)` hears of every change. `is`: what this page does: `leave()`, `line(text or null)`, `note(text)`, and
+ * `again()`, which resolves when it is connected again, where it is at all. */
 export function onUpdate(listener, is) {
 	if (is) page = is;
 	if (!hasUpdates) return;
@@ -127,6 +128,8 @@ export async function changing({ told = false } = {}) {
 				page.line(say("The editor is another version now. Load this page again.", "Editornya sudah versi lain. Muat ulang halaman ini."));
 				return;
 			}
+			// What the page says when it is connected again would take the place of the note.
+			await Promise.race([page.again?.(), sleep(10000)]).catch(() => {});
 			page.line(null);
 			// It was started again without a change, or the other version did not come up.
 			if (told) page.note(say("The other version did not start, so this one is back.", "Versi yang lain tidak mau jalan, jadi versi ini kembali."));
