@@ -208,9 +208,9 @@ export class Scrubber {
 		const from = await this.#clear();
 		const at = await this.tab.evaluate((ticks) => {
 			const now = performance.now();
-			editor.send({ kind: "go", scene: editor.where().scene, at: ticks });
-			return now;
-		}, seconds * T);
+			return editor.send({ kind: "go", scene: editor.where().scene, at: ticks }) ? now : null;
+		}, Math.round(seconds * T));
+		if (at === null) throw Error(`the editor does not go to ${seconds} s`);
 		return this.#told(from, at);
 	}
 
