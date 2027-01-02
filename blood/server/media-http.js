@@ -313,7 +313,7 @@ async function takeFile(request, response, agents, project, asked) {
 	try {
 		await store(request, part);
 	} catch (error) {
-		await rm(part, { force: true }).catch(() => {});
+		await files.drop(project, part);
 		// A page that left in the middle: what came is gone, and nobody is there to hear it.
 		if (error.left) return response.destroy();
 		return refused(error.code === "ENOSPC" ? 507 : 503, error.code === "ENOSPC" ? "full" : "trouble", whyNotWritten(error));
@@ -402,6 +402,8 @@ export function mediaHandler(agents, { prefix = "/media" } = {}) {
 				else await doMessage(request, response, agents, project);
 				return true;
 			}
+			// A page that opens a project finds nothing in it that a server before this one left half done.
+			if (id === undefined) await files.coming?.clear(project);
 			const bin = outside.kept(project, "media");
 			const all = Array.isArray(bin?.files) ? bin.files : [];
 			if (id === undefined) {

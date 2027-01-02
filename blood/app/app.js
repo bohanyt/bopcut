@@ -168,7 +168,12 @@ export async function start({ data, tools = new Tools({ data }), updates = Updat
 	for (const port of portsOf(data, asked)) {
 		try {
 			const web = await serve(rooms, { port, also });
-			writeFileSync(join(data, "port"), String(web.port));
+			try {
+				writeFileSync(join(data, "port"), String(web.port));
+			} catch (error) {
+				// A full disk is no reason not to start: what takes space can be cleared here. Only the next start looks longer for this one.
+				console.log(`The port could not be written down: ${error.message}`);
+			}
 			tools.at = web.at;
 			agents.films.at = web.at;
 			// What an export left that was going on when the editor ended hard.

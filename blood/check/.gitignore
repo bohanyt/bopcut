@@ -2,3 +2,5 @@
 pictures/
 vm/
 node_modules/
+# What a storm wrote down of its failures.
+storm/out/

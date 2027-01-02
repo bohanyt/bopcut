@@ -1,0 +1,126 @@
+// Steps that waited for a server that was away, in a tab that is gone: what becomes of them in the next one (web/left.js).
+import { equal } from "../lib/checks.mjs";
+import { SAMPLE } from "../lib/project.mjs";
+
+export const seconds = 90;
+
+export default async function (page, check, { steps }) {
+	if (!steps) {
+		await check("the server of the steps runs", () => {
+			throw Error("CORE_WASM is not set: see check/run.mjs");
+		});
+		return;
+	}
+	let made = 0;
+	const project = async () => {
+		const id = `left-${++made}-${Date.now().toString(36)}`;
+		await steps.make(id, JSON.stringify(SAMPLE));
+		return id;
+	};
+	const next = async () => {
+		const tab = await page.tab.context().newPage();
+		await tab.addInitScript(() => {
+			window.plainPreview = true;
+		});
+		const one = new page.constructor(tab, page.eye, page.picture);
+		await one.open(page.tab.url(), null);
+		return one;
+	};
+	const countOf = async (one) => (await one.report()).clips;
+	/** The tab ends without a word, so nothing it would do at its end counts. */
+	const end = async (one) => {
+		const wire = await one.tab.context().newCDPSession(one.tab);
+		wire.send("Page.crash").catch(() => {});
+		await page.wait(400);
+		await one.tab.close();
+	};
+	/** Deletes a clip of the project in a new tab while the server is away, and that tab ends. Answers the clips before and after. */
+	const leaves = async (id) => {
+		const one = await next();
+		await one.openShared(id);
+		const before = await countOf(one);
+		await steps.stop();
+		const { x, y } = await one.clip("Opening");
+		await one.click(x + 20, y + 30);
+		await one.key("Delete");
+		const after = await countOf(one);
+		equal(after < before, true, "the clip is gone");
+		await page.wait(1300);
+		await end(one);
+		return { before, after };
+	};
+	/** What is kept in the browser now. */
+	const kept = (one) => one.tab.evaluate(() => Object.keys(localStorage).filter((name) => name.startsWith("editor.left.")).length);
+
+	await check("the tab that took such steps over ends at once too: they are still there", async () => {
+		const id = await project();
+		const { after } = await leaves(id);
+		const second = await next();
+		await steps.start();
+		// The project loads, and no step is taken: as on a disk that is still full.
+		await second.tab.route("**/steps/**", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+		await second.tab.evaluate((id) => editor.openShared(id), id);
+		await end(second);
+		const third = await next();
+		await third.openShared(id);
+		await third.settled();
+		equal(await countOf(third), after, "clips in the third tab");
+		equal(await kept(third), 0, "steps that are still kept");
+		await third.tab.close();
+	});
+
+	await check("a tab that had the project open before, and owes nothing itself, finds them too", async () => {
+		const id = await project();
+		const first = await next();
+		await first.openShared(id);
+		// It goes to another page, and keeps its history for when it comes back.
+		const address = page.tab.url();
+		await first.tab.goto(new URL("/web/words.js", address).href);
+		const { after } = await leaves(id);
+		await steps.start();
+		await first.open(address, null);
+		await first.openShared(id);
+		await first.settled();
+		equal(await countOf(first), after, "clips in the tab that came back");
+		await first.tab.close();
+	});
+
+	await check("one that can't be read does not hide the others", async () => {
+		const id = await project();
+		const { after } = await leaves(id);
+		await steps.start();
+		await page.tab.evaluate((id) => {
+			// Before and after it, in whichever order the browser lists them.
+			for (const name of ["0", "tab-0", "zzz"]) localStorage.setItem(`editor.left.${id}.${name}`, "{");
+		}, id);
+		const second = await next();
+		await second.openShared(id);
+		await second.settled();
+		equal(await countOf(second), after, "clips");
+		await page.tab.evaluate(() => localStorage.clear());
+		await second.tab.close();
+	});
+
+	await check("a project that is deleted takes its own along: a new one of that name begins without them", async () => {
+		const id = await project();
+		const { before } = await leaves(id);
+		await steps.start();
+		const why = await page.tab.evaluate(async (id) => {
+			const { projectLine } = await import(new URL("project-list.js", location.href).href);
+			return new Promise((done) => {
+				const line = projectLine({ id, name: id }, { gone: () => done(""), fails: done });
+				document.body.append(line);
+				line.querySelector(".delete, [data-sign=delete], .tools button:last-child").click();
+				line.querySelector("button.bad").click();
+				setTimeout(done, 5000, "nothing came of it");
+			}).finally(() => document.body.lastElementChild.remove());
+		}, id);
+		equal(why, "", "why it is not deleted");
+		await steps.make(id, JSON.stringify(SAMPLE));
+		const second = await next();
+		await second.openShared(id);
+		await second.settled();
+		equal(await countOf(second), before, "clips of the new project");
+		await second.tab.close();
+	});
+}

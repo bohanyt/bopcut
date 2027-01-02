@@ -21,6 +21,7 @@ import { FORMAT } from "./format.js";
 import { Lock } from "./lock.js";
 import { Refusal } from "./refusal.js";
 import { isNewer, isProject, makeProject, Store } from "./store.js";
+import { clearDrafts } from "./unfinished.js";
 import { Versions } from "./versions.js";
 
 const HELD = "Your changes stay in this window and are written as soon as that works again.";
@@ -107,6 +108,8 @@ export class Room {
 			await store.close();
 			throw opened.damaged.length ? new Refusal("damage", "This project's file is damaged, and there is no copy of it that opens.") : new Refusal("gone", "There is no project in this folder.");
 		}
+		// The folder is this server's now: what one before it was writing is nobody's.
+		await clearDrafts(store.folder);
 		if (replaced) opened.notes.push({ kind: "changedOutside", why: replaced });
 		if (recovered) opened.notes = [recovered];
 		const host = makeHost();

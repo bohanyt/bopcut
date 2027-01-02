@@ -110,4 +110,23 @@ export default async function (page, check) {
 			}
 		},
 	);
+	await check("a menu that becomes another one while the pointer rests on a group opens nothing of the old one", async () => {
+		await page.setStyle("capcut", "en");
+		const clip = await page.clip("Stream start");
+		await page.openMenu(clip.x + clip.width / 2, clip.y + clip.height / 2);
+		await page.until(() => !!document.querySelector("#menu button[aria-haspopup=menu]"), "a menu with a group");
+		await tab.mouse.move(5, 300);
+		await page.wait(200);
+		await tab.evaluate(() => {
+			const group = document.querySelector("#menu button[aria-haspopup=menu]");
+			group.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+			// The other one is there before the pointer rested long enough.
+			const menu = document.getElementById("menu");
+			menu.replaceChildren(...[...menu.children].map((line) => line.cloneNode(true)));
+		});
+		await page.wait(250);
+		page.noErrors();
+		await page.key("Escape");
+		await page.setStyle("plain", "en");
+	});
 }

@@ -150,6 +150,23 @@ test "a writer is not stopped because another one edits something else" {
     assert agree(r) && told(r.sides[1]) == ""
 }
 
+test "a clip that was hidden, locked and silent when the project was stored, and is not any more, can be deleted by both" {
+    let p = open(samples.EVERYTHING)?
+    let c = Clip { id: "new", content: .Video("m"), start: tempo.Time { ticks: 90_000_000 }, duration: tempo.Time { ticks: 100 } }
+    let _ = p.apply(Edit.insert_clip("s-main", "t-main", c, .None))?
+    let r = room(save(p), 1)?
+    let off: Vec<Edit> = [Edit.set_clip("s-main", "new", .Hidden(true)), Edit.set_clip("s-main", "new", .Locked(true)), Edit.set_clip("s-main", "new", .SourceAudio(false))]
+    assert act(mut r.sides[0], "Off", off, .Strict)
+    settle(mut r)
+    // The stored text has the switches, and who opens it then has them written down from there on.
+    r.sides.push(Side { c: Client.new(open(save(r.log.project))?, "late", 1, 1) })
+    assert undo(mut r.sides[0], .Strict)
+    settle(mut r)
+    assert act(mut r.sides[1], "Delete", [Edit.remove_clip("s-main", "new")], .Strict)
+    settle(mut r)
+    assert told(r.sides[1]) == "" && agree(r)
+}
+
 test "steps are undone to the first one after the log was opened from its file in between" {
     for mode in [Mode.Strict, Mode.Forced] {
         let r = room(samples.EVERYTHING, 1)?

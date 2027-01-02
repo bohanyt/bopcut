@@ -80,18 +80,20 @@ export class Seat {
 
 	/**
 	 * `mode`: "forced" for a person, "strict" for an agent. `onTell({ kind, why, label })` gets what
-	 * the person or the agent has to hear. `onStep({ writer, body })` gets each step of the log before it is done here.
+	 * the person or the agent has to hear. `onStep({ writer, body })` gets each step of the log before it is done here,
+	 * `onSend()` is called when steps of this writer begin to wait for the server.
 	 * `retry`: the waits in milliseconds before listening again.
 	 * `line` and a host that is open already: the seat goes on from there instead of loading.
 	 * `kept`: what `take` of keep.js gave, when it is of this writer.
 	 */
-	constructor({ host, link, writer, mode = "forced", onTell, onStep, retry = [200, 500, 1000, 2000, 5000], line = "", kept = null }) {
+	constructor({ host, link, writer, mode = "forced", onTell, onStep, onSend, retry = [200, 500, 1000, 2000, 5000], line = "", kept = null }) {
 		this.host = host;
 		this.link = link;
 		this.writer = writer;
 		this.mode = mode;
 		this.onTell = onTell;
 		this.onStep = onStep;
+		this.onSend = onSend;
 		this.retry = retry;
 		this.line = line;
 		this.#needLoad = !(line && host.role === "writer");
@@ -155,6 +157,7 @@ export class Seat {
 	/** Sends on what an answer of the host says to send. Answers the answer. */
 	sent(answer) {
 		for (const step of answer.send ?? []) this.#queue.push(step);
+		if (answer.send?.length) this.onSend?.();
 		for (const told of answer.told ?? []) this.#tell(told);
 		this.#pump();
 		return answer;

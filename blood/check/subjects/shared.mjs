@@ -411,6 +411,48 @@ export default async function (page, check, { steps }) {
 		return `${result}, back after ${times.join(", ")} ms`;
 	});
 
+	await check("a tab is closed while the server is away: another one has what it did, and can take it back", async () => {
+		const next = async () => {
+			const tab = await page.tab.context().newPage();
+			await tab.addInitScript(() => {
+				window.plainPreview = true;
+			});
+			const made = new page.constructor(tab, page.eye, page.picture);
+			await made.open(page.tab.url(), null);
+			return made;
+		};
+		const closing = await next();
+		await closing.openShared(id);
+		const before = (await closing.report()).clips;
+		await steps.stop();
+		const { x, y } = await closing.clip("Opening");
+		await closing.click(x + 20, y + 30);
+		await closing.key("Delete");
+		const left = (await closing.report()).clips;
+		equal(left < before, true, "the clip is gone");
+		// The tab ends without a word, so nothing it would do at its end counts.
+		await closing.wait(1500);
+		const wire = await closing.tab.context().newCDPSession(closing.tab);
+		wire.send("Page.crash").catch(() => {});
+		await page.wait(500);
+		await closing.tab.close();
+		await steps.start();
+		const opened = await next();
+		await opened.openShared(id);
+		await opened.settled();
+		equal((await opened.report()).clips, left, "clips in the new tab");
+		await opened.look("found-again");
+		await opened.key("Control+z");
+		await opened.settled();
+		equal((await opened.report()).clips, before, "clips after an undo there");
+		equal(await opened.tab.evaluate(() => Object.keys(localStorage).filter((name) => name.startsWith("editor.left.")).length), 0, "steps that are still kept");
+		const result = await allTheSame([page, other, third, opened]);
+		await opened.tab.close();
+		// The browser writes down every request that found no server.
+		for (const tab of [page, other, third]) tab.errors = tab.errors.filter((text) => !/^(Failed to load resource|WebSocket connection to)/.test(text));
+		return result;
+	});
+
 	await check("an earlier version is kept, and comes back in one step for everybody", async () => {
 		const { tab } = page;
 		const open = async () => {

@@ -20,8 +20,11 @@ import { fontOf, LARGEST_FONT } from "./font-file.js";
 import { headOfHdr } from "./hdr.js";
 import { LARGEST_LOTTIE, lottieFacts } from "../web/sources/lottie-facts.js";
 import { alike, copyOne, shareOne } from "./same.js";
+import { Coming, sentName } from "./unfinished.js";
 
 const FOLDERS = ".folders.json";
+/** How long a file that can't be taken away waits for the next try, in milliseconds. */
+const AGAIN = 2000;
 /** The largest folder of newer files that is looked through. */
 const NEWER = { files: 2000, deep: 8 };
 /** What a file is, by its ending: for a list of a folder. What is brought in is read by ffprobe. */
@@ -252,6 +255,8 @@ export class Files {
 	constructor({ root, outside, folders = [], probe = ffprobe, still = ffmpegStill, video = ffmpegVideo }) {
 		this.root = root.replace(/[\\/]+$/, "");
 		this.outside = outside;
+		/** The files that have their name in a project and are in no list yet (unfinished.js). */
+		this.coming = new Coming(outside);
 		this.probe = probe;
 		this.still = still;
 		this.video = video;
@@ -487,8 +492,12 @@ export class Files {
 		const folder = this.outside.copies(project);
 		await mkdir(folder, { recursive: true });
 		const to = `${folder}/${name}`;
-		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
-		await copyOne(this.root, path, to);
+		if (!below(resolve(folder), resolve(to)) || existsSync(to) || this.coming.has(project, name)) throw new Refusal("call", `"${name}" is no name for a copy.`);
+		await this.coming.begins(project, name);
+		await copyOne(this.root, path, to).catch((error) => {
+			this.coming.ends(project, name);
+			throw error;
+		});
 		return slashes(to);
 	}
 
@@ -496,21 +505,28 @@ export class Files {
 	async place(project) {
 		const folder = this.outside.copies(project);
 		await mkdir(folder, { recursive: true });
+		await this.coming.clear(project);
+		// A version of the editor that did not write whose it is, and one whose number another program has now.
 		for (const name of await readdir(folder)) {
 			if (!/^\.sent-.*\.part$/.test(name)) continue;
 			const old = await stat(`${folder}/${name}`).catch(() => null);
 			if (old && Date.now() - old.mtimeMs > 86400000) await rm(`${folder}/${name}`, { force: true }).catch(() => {});
 		}
-		return slashes(`${folder}/.sent-${randomUUID()}.part`);
+		return slashes(`${folder}/${sentName(randomUUID())}`);
 	}
 
 	/** Gives a file that was sent its name in the project's own folder, and answers where it is. */
 	async settle(project, part, name) {
 		const folder = this.outside.copies(project);
 		const to = `${folder}/${name}`;
-		if (!below(resolve(folder), resolve(to)) || existsSync(to)) throw new Refusal("call", `"${name}" is no name for a copy.`);
 		await mkdir(folder, { recursive: true });
-		await renameSoon(part, to);
+		// Looked at and taken in one go: of two files that want one name at once, the second is told, and gets another.
+		if (!below(resolve(folder), resolve(to)) || existsSync(to) || this.coming.has(project, name)) throw new Refusal("call", `"${name}" is no name for a copy.`);
+		await this.coming.begins(project, name);
+		await renameSoon(part, to).catch((error) => {
+			this.coming.ends(project, name);
+			throw error;
+		});
 		await shareOne(this.root, to);
 		return slashes(await realpath(to));
 	}
@@ -523,7 +539,36 @@ export class Files {
 	/** Takes a copy away again. Only what lies in the project's own folder goes. */
 	async drop(project, path) {
 		const real = await realpath(path).catch(() => null);
-		if (real && below(await this.own(project), real)) await rm(real, { force: true });
+		if (!real || !below(await this.own(project), real)) return;
+		await this.#away(project, real);
+	}
+
+	/** The files that could not be taken away yet, by their paths, and the timer that tries again: it is set while there are some. */
+	#owed = new Map();
+	#again = null;
+
+	async #away(project, path) {
+		try {
+			await rm(path, { force: true });
+		} catch {
+			// The disk can't be written to now, or another program reads the file.
+			this.#owed.set(path, project);
+			this.#again ??= setTimeout(() => this.#tryAgain(), AGAIN);
+			this.#again.unref?.();
+			return;
+		}
+		this.#owed.delete(path);
+		this.coming.ends(project, basename(path));
+	}
+
+	async #tryAgain() {
+		this.#again = null;
+		for (const [path, project] of [...this.#owed]) {
+			// Somebody took it into the list meanwhile.
+			const isListed = (this.outside.kept(project, "media")?.files ?? []).some((file) => basename(String(file.path)) === basename(path));
+			if (isListed) this.#owed.delete(path);
+			else await this.#away(project, path);
+		}
 	}
 
 	/** The project's own folder for files, where it really is. */

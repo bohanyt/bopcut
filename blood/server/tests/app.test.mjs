@@ -84,6 +84,15 @@ test("one editor for its data: with other ports, in the same moment, and after o
 	assert.ok(said.result && !said.result.isError, JSON.stringify(said));
 });
 
+test("it starts on a disk that takes nothing more, where its port can't be written down", TIME, async (t) => {
+	const data = `${await tempRoot(t)}/full`;
+	// A folder in the place of the file: writing it fails, as on a full disk.
+	await mkdir(`${data}/port`, { recursive: true });
+	const editor = await start({ data, port: 0, program, modules });
+	t.after(() => editor.stop());
+	assert.equal((await fetch(`${editor.at}/alive`)).status, 200);
+});
+
 test("the pages: the list, a new project, the files of the page and nothing else", TIME, async (t) => {
 	const root = await tempRoot(t);
 	const editor = await start({ data: root, port: 0, program, modules });

@@ -1,5 +1,6 @@
 // The projects of this page's server, for the page of projects: each opens, is saved as one file, or is deleted
 // (server/projects-http.js). Without a server they are those the browser keeps (alone/keep.js), and get another name here too.
+import { forgetProject } from "./left.js";
 import { lengthOf, shapeOf } from "./project-facts.js";
 import { keptHere, openId, projectsAddress, sharedSeat } from "./projects.js";
 import { refusedFor } from "./refusals.js";
@@ -92,6 +93,7 @@ export function projectLine(project, { side, more = [], gone, opened = () => {},
 		const response = await fetch(address, { method: "DELETE" });
 		const { ok, why } = await response.json();
 		if (!ok) throw refusedFor(why);
+		forgetProject(id);
 		gone();
 	};
 	const ask = button("delete", say("Delete", "Hapus"), () => {

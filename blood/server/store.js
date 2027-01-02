@@ -49,6 +49,7 @@ const LOG = "steps.log";
 const OWNER = "owner.json";
 const NEW = ".new";
 const BEFORE = { project: "project.before.json", log: "steps.before.log" };
+const DRAFTS = new Set([PROJECT, LOG, OWNER, ...Object.values(BEFORE)].map((name) => name + NEW));
 const LINE_BREAK = 10;
 
 const encoder = new TextEncoder();
@@ -294,6 +295,9 @@ export class Store {
 			if (logged || isGone) await this.#begin(made).catch(() => disk.remove(this.#path(LOG + NEW)).catch(() => {}));
 		}
 		this.#unfinished = null;
+		// What a server that stopped had not given its name yet. Everything that counts was read above.
+		const drafts = (await disk.list(this.folder)).filter((name) => DRAFTS.has(name));
+		for (const name of drafts) await disk.remove(this.#path(name)).catch(() => {});
 		return {
 			text,
 			line: this.line,
