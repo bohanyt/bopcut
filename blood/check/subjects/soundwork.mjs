@@ -1,4 +1,5 @@
-// Sound work by hand: compressor styles, effect order, copy to neighbours, ducking under speech, export the sound alone.
+// Sound work by hand: compressor styles, effect order, copy to neighbours, ducking under speech, export the sound alone, and
+// what is in that file: no click where a clip was cut, no break where many loud clips play at once.
 import { execFileSync } from "node:child_process";
 import { equal } from "../lib/checks.mjs";
 import { project, scene, track } from "../lib/project.mjs";
@@ -31,6 +32,8 @@ const caption = (id, name, startMs, words) => ({
 	params: { content: words.join(" "), fontFamily: "Arial", fontSize: 5, color: "#ffffff" },
 	caption: { approximate: false, words: words.map((text, i) => ({ text, start: i * 0.45, end: (i + 1) * 0.45 })) },
 });
+/** A cut where the wave of 440 Hz is at its top. */
+const CUT = Math.round((0.5 + 1 / 1760) * S);
 const FILM = project("Sound work", [
 	scene(
 		"s",
@@ -45,6 +48,8 @@ const FILM = project("Sound work", [
 		[
 			track("tvoice", "Voice", "audio", [sound("v1", "Take", "a1", 0, 10)]),
 			track("tmusic", "Music", "audio", [sound("m1", "Bed", "a2", 0, 6), sound("m2", "Later bed", "a2", 7, 5)]),
+			track("tone", "One", "audio", [sound("l1", "Loud one", "a3", 13, 1), { ...sound("cut", "Cut", "a4", 15, 1), sourceDuration: 2 * S, trimStart: CUT, trimEnd: S - CUT }]),
+			track("tother", "Other", "audio", [sound("l2", "Loud other", "a3", 13, 1)]),
 		],
 		{ isMain: true },
 	),
@@ -64,8 +69,18 @@ export default async function (first, check, { steps }) {
 	steps.fill(id, [
 		{ id: "a1", name: "take.wav", kind: "audio", duration: 10, audio: 1, bytes: wav(10, talk()) },
 		{ id: "a2", name: "bed.wav", kind: "audio", duration: 12, audio: 1, bytes: wav(12, tone(0.08)) },
+		{ id: "a3", name: "loud.wav", kind: "audio", duration: 1, audio: 1, bytes: wav(1, tone(0.9), 48000) },
+		{ id: "a4", name: "tone.wav", kind: "audio", duration: 2, audio: 1, bytes: wav(2, tone(0.5), 48000) },
 	]);
-	const page = await first.another({ film: true, project: null });
+	// What comes to the loudspeaker is listened to.
+	const prepare = () => {
+		const { connect } = AudioNode.prototype;
+		AudioNode.prototype.connect = function (to, ...more) {
+			if (to === this.context.destination && this.context instanceof AudioContext) connect.call(this, (window.atSpeaker ??= new AnalyserNode(this.context, { fftSize: 32768 })));
+			return connect.call(this, to, ...more);
+		};
+	};
+	const page = await first.another({ film: true, project: null, prepare });
 	const { tab } = page;
 	await page.openShared(id);
 	await page.settle();
@@ -238,6 +253,7 @@ export default async function (first, check, { steps }) {
 		return `${during.toFixed(1)} dB while speaking, ${after.toFixed(1)} dB between lines`;
 	});
 
+	let samples = null;
 	await check("the sound alone is exported as long as the timeline", async () => {
 		const end = await timelineSeconds();
 		await page.press("Export", "#head");
@@ -257,7 +273,38 @@ export default async function (first, check, { steps }) {
 		);
 		if (Math.abs(format.duration - end) > 0.08) throw Error(`file is ${format.duration} s, timeline ${end} s`);
 		await page.key("Escape");
+		samples = new Float32Array(Uint8Array.from(execFileSync("ffmpeg", ["-v", "error", "-i", await file.path(), "-af", "pan=mono|c0=c0", "-f", "f32le", "-ar", "48000", "-"], { maxBuffer: 2 ** 28 })).buffer);
 		return `${Number(format.duration).toFixed(2)} s`;
+	});
+
+	const part16 = (from, to) => samples.subarray(Math.round(from * 48000), Math.round(to * 48000));
+	const highest = (list) => list.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+
+	await check("a clip that was cut in the middle of a tone begins and ends without a click", () => {
+		const around = part16(14.9, 16.1);
+		let step = 0;
+		for (let i = 1; i < around.length; i++) step = Math.max(step, Math.abs(around[i] - around[i - 1]));
+		// The tone's own steps are 0.029.
+		if (!(step < 0.035) || Math.abs(highest(around) - 0.5) > 0.01) throw Error(`a step of ${step.toFixed(3)}, as loud as ${highest(around).toFixed(2)}`);
+		return `steps up to ${step.toFixed(3)}`;
+	});
+
+	await check("two loud clips at once stay below full level, in the file and in the preview", async () => {
+		const loud = part16(13, 14);
+		const full = loud.filter((x) => Math.abs(x) > 0.98).length;
+		if (full || highest(loud) < 0.9) throw Error(`${full} samples at the top, the highest ${highest(loud).toFixed(3)}`);
+		await page.go(13);
+		await page.wait(300);
+		await page.key("Space");
+		await page.until(() => editor.report().playhead > 13.7 * 120000, "the film to play", 8000);
+		const heard = await tab.evaluate(() => {
+			const all = new Float32Array(window.atSpeaker.fftSize);
+			window.atSpeaker.getFloatTimeDomainData(all);
+			return all.reduce((most, x) => Math.max(most, Math.abs(x)), 0);
+		});
+		await page.key("Space");
+		if (!(heard > 0.9 && heard < 0.98)) throw Error(`the preview goes up to ${heard.toFixed(3)}`);
+		return `${highest(loud).toFixed(3)} in the file, ${heard.toFixed(3)} in the preview`;
 	});
 
 	await page.noErrors();

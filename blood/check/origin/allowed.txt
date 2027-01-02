@@ -59,6 +59,7 @@ text Right
 # Key names of the browser (KeyboardEvent.key).
 text Backspace
 text Enter
+text Shift
 text Home
 text End
 text Escape

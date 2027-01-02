@@ -134,7 +134,7 @@ priv fn compare_lines(mut apart: Apart, r: Reel, all: Vec<picture.Sound>, from: 
             let share = (time - a) / (b - a)
             let gain = cell(r, POINTS, row, 1) * (1.0 - share) + cell(r, POINTS, row + 1, 1) * share
             let media = cell(r, POINTS, row, 2) * (1.0 - share) + cell(r, POINTS, row + 1, 2) * share
-            apart.gain = std.f64.max(apart.gain, std.f64.abs(gain - all[i].gain_at(time)))
+            apart.gain = std.f64.max(apart.gain, std.f64.abs(gain - all[i].heard_at(time)))
             apart.media = std.f64.max(apart.media, std.f64.abs(media - all[i].source_at(time)))
             apart.looks += 1.0
             time += step

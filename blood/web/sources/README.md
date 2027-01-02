@@ -17,6 +17,7 @@ Plain modules, no build step. A page needs `show.js` only.
 | `export.js` | `exportFilm`: pictures and a mix as an MP4 or a WebM |
 | `lead.js` | the silence a browser packs before a sound, measured and left out |
 | `gif.js`, `gif-write.js`, `gif-worker.js` | `exportGif`: pictures as a GIF, packed in a worker |
+| `onward.js` | `Onward`: a sound file piece after piece with the same decoder, so that they join without a seam |
 | `wav.js`, `level.js` | `exportSound`: the mix alone; `leveled`: a mix as loud as it is asked for, with a limiter |
 | `clock.js`, `clock-worker.js` | a wait that is not held back in a page nobody sees |
 | `target.js` | Where an export writes: a file, a stream or the memory, and never half of it |
@@ -199,7 +200,7 @@ Texts and shapes are painted with the browser's 2D canvas when they change, at t
 
 **What is behind a box.** The effect `erase` with the fill `behind` names a still picture, `plate`, of the file's whole picture without the thing. Until it is there the frame counts as not ready; when it cannot be read, the box is filled from around it.
 
-**Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard.
+**Sound.** Effects, pitch and speed at a kept pitch are those of [`web/sound`](../sound/README.md): one chain for each strip a sound goes through, with tails that ring on after the clip. An export begins its strips early enough that a piece from the middle of a film sounds as it does in the whole. Speed, ramps and playing backwards are read from the points of `reel`, sample by sample. The mix for an export is the one that plays. Of a file with several sound tracks the first is heard, and a sound of more than two channels is put on two sides (`web/sound/sides.js`).
 
 ## A source of its own: 3D
 

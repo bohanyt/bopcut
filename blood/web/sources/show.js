@@ -22,14 +22,13 @@ import { exportSound } from "./wav.js";
 export { openFilm } from "./film.js";
 export { QUALITIES } from "./quality.js";
 
-/** Sounds that add up to more than a file can hold are held under it, in place of being cut off there, which crackles. Decibels. */
-const JUST_UNDER = -0.2;
-
 /** What `export` can write: its setting `as`. */
 export const FORMATS = ["mp4", "webm", "wav", "gif"];
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
+/** Many sounds together can be louder than a file or a loudspeaker holds, and would break: a file stays this many decibels below. */
+const CEILING = -0.3;
 /** While it plays it looks this often for what begins soon. */
 const LOOK = 0.1;
 /** Of the time between two pictures of the screen so much goes into getting ready what comes, and so many milliseconds at least and at most. */
@@ -629,10 +628,10 @@ export class Show {
 			// Listening to all of it first is half the work of a sound, and little of that of a film.
 			let done = 0;
 			const share = as === "wav" ? 0.5 : 0.1;
-			const isLeveled = loudness !== null || ceiling !== null;
+			const isAsked = loudness !== null || ceiling !== null;
 			if (heard) {
 				try {
-					heard = await leveled(heard, { seconds, loudness, ceiling: ceiling ?? (isLeveled ? undefined : JUST_UNDER), signal, notes, progress: (part) => progress?.((done = share) * part) });
+					heard = await leveled(heard, { seconds, loudness, ceiling: isAsked ? (ceiling ?? undefined) : CEILING, tells: isAsked, signal, notes, progress: (part) => progress?.((done = share) * part) });
 				} catch (e) {
 					// The file was not begun, but it is over for it all the same.
 					await (await openTarget(rest)).giveUp(e);
@@ -655,7 +654,7 @@ export class Show {
 				mix: heard,
 			};
 			const made = await (as === "wav" ? exportSound(settings) : as === "gif" ? exportGif(settings) : exportFilm({ ...settings, as }));
-			made.level = (isLeveled && heard?.level) || null;
+			made.level = heard?.level ?? null;
 			made.plainly = exact?.plainly ?? 0;
 			made.times = { ...exact?.times, ...made.times, ...(gently && { breaks: (exact ? drawing : mixing).took }) };
 			made.notes = [...[...made.notes, ...notes].map((problem) => ({ name: "", problem })), ...(exact?.sources.notes ?? []), ...(mix?.notes ?? [])];
