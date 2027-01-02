@@ -249,3 +249,12 @@ test "a locked text and a press nobody knows" {
         let _ = send_with(mut c, "typed", "{\"key\":\"${key}\",\"clips\":[\"cap-3\"],\"at\":1e300}", "x")
     }
 }
+
+test "of several texts the locked one stays, and the others change" {
+    let c = captioned()
+    assert act(mut c, [project.Edit.set_clip("s", "cap-1", .Locked(true))])
+    let was = if c.project.scenes[0].clip("cap-1") is .Some(k) { k.changed } else { 0 }
+    assert pressed(mut c, r#"cap-1","cap-2"#, "bold").starts_with("ok")
+    assert c.project.scenes[0].clip("cap-1") is .Some(k) && k.changed == was
+    assert c.project.scenes[0].clip("cap-2") is .Some(other) && other.changed > was
+}

@@ -65,11 +65,19 @@ const wired = {
 		return out.stream;
 	},
 };
+// How long was said when the page goes, for the page after it.
+addEventListener("pagehide", () => {
+	if (recorder.state.phase !== "recording") return;
+	localStorage.setItem("said", String((Date.now() - played) / 1000));
+});
+/** Nothing more comes from the thread of the microphone, as in a page that draws all the time. */
+let isDeaf = false;
 let heardWired = false;
 const recorder = new Recorder(page, {
 	async open(asked) {
 		let rate = 0;
 		const heard = (piece) => {
+			if (isDeaf) return;
 			if (rate) caught.push(piece.ms - (piece.frame / rate) * 1000);
 			asked.heard(piece);
 		};
@@ -88,6 +96,7 @@ window.check = {
 	wire: () => (heardWired = true),
 	click: (inSeconds) => wired.click(inSeconds),
 	unplug: () => wired.unplug(),
+	deaf: () => (isDeaf = true),
 	/** When the click was heard, in seconds after the film began. */
 	clicked: () => (Math.min(...made) + clickAfter - played) / 1000,
 	/** How much the two clocks wandered while it was recorded, in milliseconds. */

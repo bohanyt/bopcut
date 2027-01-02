@@ -63,9 +63,16 @@ pub struct Settings {
 
 /// The cards as they stand now in the style `kind`, whose own arrangement is that of `st`.
 pub fn Settings.dock(s: Settings, kind: Kind, st: Stands) -> Dock {
-    let own = usual_dock(st)
-    for one in s.docks { if one.style == kind.key() && read_dock(one.dock) is .Some(kept) { own = kept.clone() } }
+    let own = s.own_dock(kind, st)
     if s.script { own.with_script(st.script_above) } else { own.without_script() }
+}
+
+/// The same while the script is shut, also when it is open.
+pub fn Settings.dock_alone(s: Settings, kind: Kind, st: Stands) -> Dock { s.own_dock(kind, st).without_script() }
+
+priv fn Settings.own_dock(s: Settings, kind: Kind, st: Stands) -> Dock {
+    for one in s.docks { if one.style == kind.key() && read_dock(one.dock) is .Some(kept) { return kept.clone() } }
+    usual_dock(st)
 }
 
 /// Keeps an arrangement for a style, or lets it go: then the style's own one counts.

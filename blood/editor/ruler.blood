@@ -57,6 +57,12 @@ fn Editor.label_at(s: Editor, at: i64) -> str {
     if all >= 3600 { "${two_digits(all / 3600)}:$rest" } else { rest }
 }
 
+/// Whether a mark at this time would run through the time that stands beside the mark before it.
+priv fn Editor.under_time(s: Editor, at: i64, label: i64) -> bool {
+    let past = at % label
+    past > 0 && s.points(past) < OFF_MARK + s.wide_time(s.label_at(at - past), s.theme.tick_text) + 2.0
+}
+
 /// Times with short marks between them. Below them is the row of the notes.
 priv fn draw_fine_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
     let th = s.theme
@@ -68,7 +74,7 @@ priv fn draw_fine_ruler(s: Editor, w: f32, mut v: ui.View<Msg>) {
             let k = std.num.max((s.scroll + mark - 1) / mark, 0)
             v.spacer("lead", px(s.x_of(k * mark)), .Fill)
             while s.x_of(k * mark) < w {
-                v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: px(6.0) }) { mut v => v.rect("mark", ui.Box { w: px(1.0), h: .Fill, style: line }) }
+                v.row_ix(k.to_u64(), ui.Box { w: px(wide), h: px(6.0) }) { mut v => if !s.under_time(k * mark, label) { v.rect("mark", ui.Box { w: px(1.0), h: .Fill, style: line }) } }
                 k += 1
             }
         }

@@ -61,20 +61,20 @@ fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<s
         "sway" | "wiggle" => {
             let most = slider.most
             if s.clip(ids[0]) is .Some(c) { if find_first(s, c, name) is .Some(f) { most = std.f64.min(first_amount(p, s, name, f, slider) * 10.0 * slider.scale, slider.most - slider.least) } }
-            own.number("$pre amount $shown", "How far", "Seberapa jauh", rule_number(s, ids, name, "amount"), Slider { least: 0.0, most: std.f64.max(most, slider.step), step: slider.step, unit: slider.unit.clone(), scale: slider.scale })
-            if now == "sway" { own.number("$pre seconds", "One round", "Satu putaran", rule_number(s, ids, name, "seconds"), FAR_ROUND) } else {
-                own.number("$pre perSecond", "Times a second", "Kali per detik", rule_number(s, ids, name, "perSecond"), OFTEN)
+            own.shared("$pre amount $shown", "How far", "Seberapa jauh", rule_number(s, ids, name, "amount"), Slider { least: 0.0, most: std.f64.max(most, slider.step), step: slider.step, unit: slider.unit.clone(), scale: slider.scale })
+            if now == "sway" { own.shared("$pre seconds", "One round", "Satu putaran", rule_number(s, ids, name, "seconds"), FAR_ROUND) } else {
+                own.shared("$pre perSecond", "Times a second", "Kali per detik", rule_number(s, ids, name, "perSecond"), OFTEN)
                 own.button("$pre again", "Another movement", "Gerakan lain", true)
             }
         }
         "spring" => {
-            own.number("$pre past", "How far past", "Seberapa lewat", rule_number(s, ids, name, "past"), PAST)
-            own.number("$pre settle", "Comes to rest in", "Diam setelah", rule_number(s, ids, name, "settle"), SETTLES)
+            own.shared("$pre past", "How far past", "Seberapa lewat", rule_number(s, ids, name, "past"), PAST)
+            own.shared("$pre settle", "Comes to rest in", "Diam setelah", rule_number(s, ids, name, "settle"), SETTLES)
         }
         "loop" => own.toggle("$pre mirror", "Back and forth", "Bolak-balik", same_of(s, ids) { c => "${movement_of(s, c, name).rule.text("mode") ?? ""}" } == "mirror"),
         "follow" => {
             own.choice("$pre to", "Goes with", "Ikut", same_of(s, ids) { c => if movement_of(s, c, name).follow is .Some(link) && !link.to.is_empty() { link.to[0].clone() } else { "" } }, leaders(s, ids))
-            own.number("$pre delay", "Delay", "Jeda", same_number(s, ids) { c => if movement_of(s, c, name).follow is .Some(link) { link.delay } else { 0.0 } }, LATER)
+            own.shared("$pre delay", "Delay", "Jeda", same_number(s, ids) { c => if movement_of(s, c, name).follow is .Some(link) { link.delay } else { 0.0 } }, LATER)
         }
         _ => {}
     }
@@ -99,7 +99,7 @@ fn Sheet.moves_of(sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<s
     v.done()
 }
 
-priv fn rule_number(s: project.Scene, ids: Vec<str>, name: str, key: str) -> Option<f64> { same_number(s, ids) { c => movement_of(s, c, name).rule.number(key) ?? 0.0 } }
+priv fn rule_number(s: project.Scene, ids: Vec<str>, name: str, key: str) -> Common { same_number(s, ids) { c => movement_of(s, c, name).rule.number(key) ?? 0.0 } }
 
 /// The first of the settings a name means: of a size that of its width.
 priv fn find_first(s: project.Scene, c: project.Clip, name: str) -> Option<Found> {
