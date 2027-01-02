@@ -314,6 +314,20 @@ test("an editor that is open for weeks gathers no versions, and keeps the one th
 	assert.deepEqual(shelf.whole().sort(), [A, id(13), id(14)].sort());
 });
 
+test("a version that came is there also when something still reads in what was fetched", TIME, async (t) => {
+	const site = await makeSite(t);
+	const { updates, shelf, log } = await makeProgram(t, site);
+	// Only Windows refuses to delete a file that is read: here one that can't be deleted stands for it.
+	shelf.fetched = () => [`.get-${"0".repeat(64)}`];
+	let isTold = false;
+	updates.here = () => (isTold = true);
+	site.files = release(B);
+	assert.equal(await updates.look({ asked: true }), null, log.join(" | "));
+	assert.deepEqual([updates.waits(), isTold], [B, true]);
+	await updates.tidy();
+	assert.match(log.at(-1), /stays for now: ENOENT/);
+});
+
 test("a link that somebody puts in the way is not written through", TIME, async (t) => {
 	const site = await makeSite(t);
 	const { updates, shelf, home } = await makeProgram(t, site);

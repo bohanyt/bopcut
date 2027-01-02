@@ -51,7 +51,7 @@ const WRONG = "What came is no whole version of this editor. It was thrown away,
 export function saidOf(error) {
 	if (error.code === "ENOSPC") return "The disk is full.";
 	if (["EACCES", "EPERM", "EROFS"].includes(error.code)) return "The folder of the editor can't be written to.";
-	return error.said ?? (/^E[A-Z]+$/.test(error.code) ? `This did not work: ${error.code}` : WRONG);
+	return error.said ?? (/^(?:E[A-Z]+|UNKNOWN)$/.test(error.code) ? `This did not work: ${error.code}` : WRONG);
 }
 export const SYSTEM = `${process.platform}-${process.arch}`;
 
@@ -377,7 +377,13 @@ export class Updates {
 	#clean() {
 		const { shelf } = this;
 		shelf.clear(shelf.leftovers(), this.say);
-		for (const name of shelf.fetched()) unlinkSync(shelf.at(name));
+		for (const name of shelf.fetched())
+			try {
+				unlinkSync(shelf.at(name));
+			} catch (error) {
+				// A virus scanner may read in it just now. What came is there all the same, and the next time takes this away.
+				this.say(`What was fetched stays for now: ${error.code}.`);
+			}
 	}
 
 	#archive({ sha256 }) {
