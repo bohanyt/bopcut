@@ -187,6 +187,10 @@ async function truth() {
 		knownFaults.add(fault);
 		console.log(`        seen: ${fault}`);
 	}
+	if (tongue === "id") {
+		const english = await p.page.evaluate(() => [...document.querySelectorAll("#access button")].map((one) => one.ariaLabel).find((text) => /\d to \d|, (hidden|locked|missing)\b/.test(text)));
+		if (english) out.push(`English: "${english}"`);
+	}
 	out.push(...[...new Set(wrong)].slice(0, 5).map((one) => `the page said: ${one}`));
 	wrong = [];
 	return out;
@@ -225,29 +229,24 @@ async function part(name, run) {
 
 // What the days have beside the parts ---------------------------------------------------------------
 
-/** How long a press takes, and how much the page and the server hold. */
+/** How long it takes from a key until the project has a marker and the frame after it, and how much the page and the server hold. */
 async function measure() {
 	const clip = (await p.main()).at(-1);
 	await p.pick(clip);
 	const took = [];
 	for (let i = 0; i < 9; i++) {
-		const was = (await p.report()).playhead;
 		took.push(
-			await p.page.evaluate(
-				(was) =>
-					new Promise((done) => {
-						const began = performance.now();
-						const look = () => (JSON.stringify(window.editor.projectText().length) && window.editor.report().playhead === was && document.querySelector('#bar [data-key="undo"]') ? 0 : 0);
-						look();
-						const before = window.editor.seat().host.state?.().next ?? 0;
-						document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true }));
-						requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now() - began + before * 0)));
-					}),
-				was,
-			),
+			await p.page.evaluate(async () => {
+				const was = window.editor.projectText().length;
+				const began = performance.now();
+				document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "m", code: "KeyM", bubbles: true }));
+				while (window.editor.projectText().length === was && performance.now() - began < 5000) await new Promise(requestAnimationFrame);
+				return performance.now() - began;
+			}),
 		);
-		await p.wait(30);
+		await p.key("Escape");
 		await p.key("Control+z");
+		await p.wait(60);
 	}
 	took.sort((a, b) => a - b);
 	const session = await context.newCDPSession(p.page);
@@ -349,7 +348,8 @@ async function killed() {
 	await killServer();
 	await presses;
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-server-gone.png` });
-	const says = await p.note();
+	const says = await p.page.evaluate(() => document.querySelector("#link")?.textContent ?? "");
+	const english = (await faultsOf(p.page, tongue)).filter((one) => one.startsWith("English:"));
 	const while_ = await p.text();
 	await startServer();
 	await p.until(() => window.editor.seat().online, null, 30000).catch(() => {
@@ -362,7 +362,98 @@ async function killed() {
 	await p.whole();
 	isAway = false;
 	same(while_, await p.text(), "after the server came back");
+	if (!says) throw Error("nothing says that the server is gone");
+	if (english.length) throw Error(english.join("; "));
 	return `the page said "${says}"`;
+}
+
+/** A clip is held with the mouse while the server goes and comes back, and is let go of after that. */
+async function heldWhileKilled() {
+	const list = await p.main();
+	const { place } = await p.pick(list[Math.floor(chance() * (list.length - 1))]);
+	isAway = true;
+	await p.drag(place, [place[0] + 90, place[1]], { drop: false });
+	await killServer();
+	await p.page.mouse.move(place[0] + 120, place[1], { steps: 3 });
+	await startServer();
+	await p.until(() => window.editor.seat().online, null, 30000);
+	await p.page.mouse.move(place[0] + 150, place[1], { steps: 3 });
+	await p.page.mouse.up();
+	await p.wait(300);
+	isAway = false;
+	if ((await p.main()).length !== list.length) throw Error(`${(await p.main()).length} pieces after that, and ${list.length} before`);
+}
+
+/** The page is closed in the middle of an export. */
+async function closedWhileExporting() {
+	const text = await p.text();
+	await p.press(p.t("Export", "Ekspor"), "#head");
+	await p.until(() => /\d/.test(document.querySelector("#export footer .line")?.textContent ?? ""), null, 40000);
+	const again = p.page.locator("#export").getByRole("button", { name: p.t("Export again", "Ekspor lagi"), exact: true });
+	if (await again.isVisible()) await again.click();
+	await p.press(p.t("Export", "Ekspor"), "#export footer");
+	await p.wait(1500);
+	await p.page.evaluate(() => window.editor.seat().settled());
+	await reopened();
+	same(text, await p.text(), "after an export that was cut off");
+	await p.whole();
+}
+
+/** The page is closed while somebody speaks: what was said is offered when the project is opened again. */
+async function closedWhileRecording() {
+	const before = (await p.clips()).length;
+	await p.key("Escape");
+	await p.key("Shift+R");
+	await p.page.locator("#voice-before").waitFor({ timeout: 5000 });
+	await p.page.locator("#voice-before select").last().selectOption("0");
+	await p.page.locator("#voice-before button").last().click();
+	await p.page.locator('#voice-during[data-phase="recording"]:not([hidden])').waitFor({ timeout: 12000 });
+	await p.wait(1800);
+	await reopened();
+	await p.page.locator("#voice-during:not([hidden])").waitFor({ timeout: 12000 }).catch(() => {
+		throw Error("nothing is said of the recording that was cut off");
+	});
+	await p.wait(300);
+	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-voice-back.png` });
+	await p.page.locator("#voice-during").getByRole("button", { name: p.t("Try again", "Coba lagi"), exact: true }).click();
+	const scene = await p.becomes("the recording that was cut off", (_, now) => now.length > before);
+	const { duration } = clipsOf(scene).filter(({ params }) => params?.["voice.takes"]).at(-1);
+	if (duration < S) throw Error(`only ${duration / S} s of it are left`);
+	return `${(duration / S).toFixed(1)} s`;
+}
+
+/** Files come in while the server goes: what came is whole, and the rest can be brought once more. */
+async function killedWhileFilesCome() {
+	const before = (await (await fetch(`${at}/media/${day.id}`)).json()).files.length;
+	await p.openTab("Media");
+	const { x, y, width, height } = await p.page.locator("#bin").boundingBox();
+	const drop = () => p.dropFiles(["late.mp4", "late.png"].map((name) => `${elsewhere}/${name}`), [x + width / 2, y + height * 0.7]);
+	copyFileSync(`${media}/phone-2.mp4`, `${elsewhere}/late.mp4`);
+	copyFileSync(`${media}/photo-09.png`, `${elsewhere}/late.png`);
+	isAway = true;
+	await drop();
+	await p.wait(20 + chance() * 60);
+	await killServer();
+	await p.wait(400);
+	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-files-cut-off.png` });
+	const says = await p.note();
+	await startServer();
+	await p.until(() => window.editor.seat().online, null, 30000);
+	await p.wait(1500);
+	isAway = false;
+	const files = async () => (await (await fetch(`${at}/media/${day.id}`)).json()).files.filter(({ name }) => name.startsWith("late"));
+	for (let i = 0; i < 3 && (await files()).length < 2; i++) {
+		await drop();
+		await p.wait(2500);
+	}
+	const came = await files();
+	if (came.length !== 2) throw Error(`${came.length} of 2 files came, with ${before} before: ${came.map(({ name }) => name).join(", ")}`);
+	for (const { id, name } of came) {
+		const { byteLength } = await (await fetch(`${at}/media/${day.id}/${id}`)).arrayBuffer();
+		const { length } = readFileSync(`${elsewhere}/${name.replace(/ \(\d+\)/, "")}`);
+		if (byteLength !== length) throw Error(`${name} has ${byteLength} of ${length} bytes`);
+	}
+	return says ? `the page said "${says}"` : "";
 }
 
 /** The page is closed while words are typed, and opened anew from the list. */
@@ -463,7 +554,7 @@ async function exported(number) {
 const DRESS = ["titles", "captions", "zoom", "three", "transition", "music", "photos", "phone", "sounds", "voice", "ai", "pieces", "nudges", "transition", "zoom", "titles"];
 const LATER = ["titles", "zoom", "transition", "photos", "sounds", "voice", "ai", "pieces", "nudges", "pieces", "nudges", "phone", "ai"];
 const SHORT_DAY = ["titles", "captions", "zoom", "transition", "music", "photos", "voice", "ai", "pieces"];
-const beside = { undo: () => undone(30), kill: killed, second, typing: closedWhileTyping };
+const beside = { undo: () => undone(30), kill: killed, second, typing: closedWhileTyping, held: heldWhileKilled, "cut-export": closedWhileExporting, "cut-files": killedWhileFilesCome, "cut-voice": closedWhileRecording };
 
 await openPage(`${at}/`);
 const begun = Date.now();
@@ -483,13 +574,14 @@ try {
 		const kept = await (await fetch(`${at}/media/${day.id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ do: "words", media: file.id, words, heard: [[0, Math.ceil(file.duration)]] }) })).json();
 		if (!kept.ok) throw Error(`${file.name}: ${kept.why}`);
 	}
-	if (!(await part("cut", () => does.cut()))) throw Error("there is no film to work on");
+	await part("cut", () => does.cut());
+	if ((await p.main()).length < 4) throw Error("there is no film to work on");
 	first = await measure();
 	console.log(`        ${show(first)}`);
 	for (let number = 1; number <= days; number++) {
 		const own = only ?? (number > 1 ? LATER : short ? SHORT_DAY : DRESS);
 		const order = only ? own.filter((name) => name !== "again") : shuffled(own);
-		if (!only) for (const name of Object.keys(beside)) order.splice(Math.floor(order.length * (0.4 + 0.6 * chance())), 0, name);
+		if (!only) for (const name of short ? ["undo", "kill", "second", "typing"] : Object.keys(beside)) order.splice(Math.floor(order.length * (0.4 + 0.6 * chance())), 0, name);
 		console.log(`\nDay ${number}: ${order.join(" ")}`);
 		for (const name of order) await part(name, beside[name] ?? does[name]);
 		const moments = await momentsOf();
