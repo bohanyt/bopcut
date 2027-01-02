@@ -3,6 +3,7 @@
 import { Reader, Room } from "../frame/read.js";
 import { isProgram, Plain } from "../player/plain.js";
 import { Player } from "../player/player.js";
+import { Ahead } from "./ahead.js";
 import { breaks } from "./breaks.js";
 import { exportFilm } from "./export.js";
 import { savedFrame } from "./frame.js";
@@ -10,6 +11,8 @@ import { exportGif } from "./gif.js";
 import { leveled } from "./level.js";
 import { lookThrough } from "./look.js";
 import { Quality } from "./quality.js";
+import { emptied, filled, framesAt, momentOf, tickOf } from "./rooms.js";
+import { Slowest } from "./slowest.js";
 import { Mix } from "./sound.js";
 import { Sources } from "./sources.js";
 import { openTarget } from "./target.js";
@@ -23,9 +26,11 @@ export const FORMATS = ["mp4", "webm", "wav", "gif"];
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
-/** While it plays, the clips that begin within so many seconds are opened; it looks for them this often. */
-const SOON = 0.8;
+/** While it plays it looks this often for what begins soon. */
 const LOOK = 0.1;
+/** Of the time between two pictures of the screen so much goes into getting ready what comes, and so many milliseconds at least and at most. */
+const SHARE = 0.4;
+const [LEAST, MOST] = [1.5, 6];
 /** So many milliseconds a picture stays when the one after it lacks a video. Then another picture of its file stands in for that. */
 const HOLD = 700;
 /** So many milliseconds after its last picture a film that stands still lets go of what that does not need. */
@@ -34,19 +39,6 @@ const REST = 1000;
 const STOPPED = 0.2;
 /** Milliseconds after a jump until the picture counts as standing still: a light copy gives way to the file then. */
 const CALM = 200;
-
-/** The room of a film that was filled last: another one has to ask for a copy of its own. */
-const lastRoom = new WeakMap();
-
-/** Fills `room` from the film. True when it holds something new, false when what it had, null without a scene. */
-function filled(film, room, ask) {
-	const last = lastRoom.get(film) ?? {};
-	const kind = ask.kind;
-	if (last[kind] !== room) film.again?.();
-	lastRoom.set(film, { ...last, [kind]: room });
-	return room.fill(ask);
-}
-const framesAt = (film, ticks) => Object.assign((at, cells) => film.frame(ticks, at, cells), { kind: "frame" });
 
 /** The sounds of a film, as `Mix` asks for them: a function of its own reader and room. */
 function soundsOf(film) {
@@ -58,7 +50,7 @@ function soundsOf(film) {
 		if (!reader || made !== film.made) {
 			reader = new Reader();
 			made = film.made;
-			lastRoom.delete(film);
+			emptied(film);
 		}
 		const ask = Object.assign((at, cells) => film.sounds(from, to, at, cells), { kind: "sounds" });
 		if (filled(film, room, ask)) list = reader.read(film.wasm.memory.buffer, room.at).sounds;
@@ -181,15 +173,6 @@ class Exact {
 	}
 }
 
-/** A second that can be shown: what is no number, or before the start, is the start. */
-const momentOf = (seconds) => (Number.isFinite(seconds) ? Math.max(0, seconds) : 0);
-
-/** The time of the film's frame that shows at a second, in ticks: an export and the preview show the same ones. */
-function tickOf(film, seconds) {
-	const fps = film.fps || 30;
-	return Math.round((Math.floor(momentOf(seconds) * fps + 1e-4) * SECOND) / fps);
-}
-
 export class Show {
 	#canvas;
 	#context;
@@ -205,10 +188,13 @@ export class Show {
 	#mix;
 	#sounds;
 	#room;
+	/** Gets ready what comes, and the clock of its next piece of work. */
 	#ahead;
+	#works = 0;
+	/** What looks for slow pictures, when somebody asked for it. */
+	#slowest = null;
 	/** Since when the picture before a cut stays, for want of the video after it. */
 	#heldFrom = null;
-	#aheadReader = new Reader();
 	#made;
 	#seconds = 0;
 	#playing = 0;
@@ -217,8 +203,8 @@ export class Show {
 	/** It was stopped, and nobody has asked for another moment since. */
 	#justStopped = false;
 	#looked = -1;
-	/** The last frame of the film whose clips were opened ahead of time. */
-	#lookedTo = -1;
+	/** The time of the frame that the canvas has, in ticks. */
+	#ticks = -1;
 	#wants = 0;
 	#rests = 0;
 	#calms = 0;
@@ -251,10 +237,10 @@ export class Show {
 		if (!this.#context) throw Error("This canvas was used for something else before: give a new one.");
 		this.#sources = new Sources({ address: this.#address, changed: () => this.#again(), space: this.#space, photoBytes, near });
 		this.#room = new Room(film.wasm);
-		this.#ahead = new Room(film.wasm);
 		this.#sounds = soundsOf(film);
 		this.#mix = new Mix({ address: this.#address, sounds: this.#sounds, context, output, ear });
 		this.#use(card);
+		this.#ahead = new Ahead({ film, sources: this.#sources, player: this.#player });
 	}
 
 	#use(device) {
@@ -266,6 +252,8 @@ export class Show {
 		this.#sources.player = this.#player;
 		this.#sources.use(device);
 		this.#sources.scale = width / this.#film.width;
+		// What was ready lay on the other card.
+		this.#ahead?.anew();
 	}
 
 	/**
@@ -314,7 +302,17 @@ export class Show {
 	/** For the checks: what the last picture lacked, and what the drawer did. */
 	get stats() {
 		const { pictures, videos } = this.#sources;
-		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, standIns: this.#sources.stood, photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
+		return { left: this.#player.left, ...this.#player.stats, late: this.#mix.late, standIns: this.#sources.stood, firsts: [...this.#sources.firsts, ...this.#player.drawer.firsts], photos: pictures.count, photoBytes: pictures.bytes, decoders: videos.stats.open, videoFiles: videos.files, soundFiles: this.#mix.files };
+	}
+
+	/** Writes down the `most` slowest pictures while it plays, and what was made for each, in `measured`: see slowest.js. 0 ends it. */
+	measure(most = 20) {
+		this.#slowest = most > 0 ? new Slowest(most) : null;
+		this.#ahead.longest = { ms: 0, what: "" };
+	}
+
+	get measured() {
+		return this.#slowest;
 	}
 
 	resize(width, height) {
@@ -394,22 +392,27 @@ export class Show {
 		this.#playing = run;
 		this.#seconds = momentOf(seconds);
 		this.#lookAnew();
-		this.#sources.standsIn = true;
+		this.#sources.standsIn = this.#sources.videos.tidiesLater = true;
 		this.#pace("play");
 		this.#quality.begin();
 		this.#draw(this.#fit());
 		this.#look(this.#seconds);
+		let isHeard = false;
+		this.#work(MOST, () => this.#playing === run && !isHeard);
 		try {
 			await this.#mix.play(this.#seconds, speed);
 		} catch (e) {
 			if (this.#playing === run) this.stop();
 			throw e;
 		}
+		isHeard = true;
 		if (this.#playing !== run) return;
+		let last = 0;
 		const step = (at) => {
 			if (this.#playing !== run) return;
 			const now = this.#mix.time ?? this.#seconds;
 			const end = this.#film.seconds;
+			this.#slowest?.begins(at, now);
 			if (now >= end) {
 				this.stop();
 				this.#seconds = end;
@@ -417,11 +420,29 @@ export class Show {
 				return;
 			}
 			this.#seconds = now;
-			this.#draw(this.#quality.tick(at, this.#film.fps || 30) && this.#fit());
-			if (Math.abs(now - this.#looked) >= LOOK) this.#look(now);
+			const isResized = this.#quality.tick(at, this.#film.fps || 30) && this.#fit();
+			this.#draw(isResized);
+			// Texts are painted for the size they are seen at.
+			if (isResized) this.#ahead.anew();
+			if (isResized || Math.abs(now - this.#looked) >= LOOK) this.#look(now);
+			this.#work(Math.min(MOST, Math.max(LEAST, last ? (at - last) * SHARE : 0)));
+			last = at;
 			requestAnimationFrame(step);
 		};
 		requestAnimationFrame(step);
+	}
+
+	/** Gets ready what comes soon, for so many milliseconds, once the picture of now is on its way. `goesOn`: again and again, until the sound begins and with it the pictures. */
+	#work(ms, goesOn = null) {
+		if (this.#works || !this.#ahead.isBusy(this.#seconds)) return;
+		this.#works = setTimeout(() => {
+			this.#works = 0;
+			if (!this.#playing || this.#isClosed || this.#player.lost) return;
+			const began = performance.now();
+			this.#ahead.work(this.#seconds, began + ms, this.#speed);
+			this.#slowest?.worked(performance.now() - began, this.#ahead.longest);
+			if (goesOn?.()) this.#work(ms, goesOn);
+		}, 0);
 	}
 
 	/** Stops at once, and answers the second it stopped at. */
@@ -430,6 +451,10 @@ export class Show {
 		if (this.#playing) this.#justStopped = true;
 		if (this.#playing) this.#pace("still");
 		this.#playing = 0;
+		this.#sources.videos.tidiesLater = false;
+		this.#slowest?.ends();
+		clearTimeout(this.#works);
+		this.#works = 0;
 		this.#mix.stop();
 		// What was drawn smaller to keep up is drawn whole now.
 		if (this.#fit()) this.#draw(true);
@@ -442,7 +467,10 @@ export class Show {
 	changed() {
 		if (!this.#playing) this.#sources.standsIn = false;
 		this.#draw(true);
-		if (this.#playing) this.#mix.changed();
+		if (!this.#playing) return;
+		this.#ahead.anew();
+		this.#look(this.#seconds);
+		this.#mix.changed();
 	}
 
 	/** The open 3D scene is seen from there in place of through its camera, in this canvas only: see README.md. */
@@ -607,7 +635,7 @@ export class Show {
 		this.#sources.close();
 		this.#player.close();
 		this.#room.free();
-		this.#ahead.free();
+		this.#ahead.close();
 		this.#context.unconfigure();
 		if (this.#ownsDevice) this.#device.destroy();
 	}
@@ -629,12 +657,18 @@ export class Show {
 		if (film.made !== this.#made) {
 			this.#made = film.made;
 			this.#player.fresh();
-			this.#aheadReader = new Reader();
-			lastRoom.delete(film);
+			emptied(film);
+			this.#ticks = -1;
 			this.#lookAnew();
 		}
-		const isNew = filled(film, this.#room, framesAt(film, tickOf(film, this.#seconds)));
-		if (isNew === null || (!isNew && !always && !this.#stale)) return false;
+		const ticks = tickOf(film, this.#seconds);
+		// The screen has more pictures than the film: for the same one nothing is asked.
+		if (ticks === this.#ticks && !always && !this.#stale) return false;
+		const began = this.#slowest ? performance.now() : 0;
+		const isNew = filled(film, this.#room, framesAt(film, ticks));
+		if (isNew === null) return false;
+		this.#ticks = ticks;
+		if (!isNew && !always && !this.#stale) return false;
 		this.#player.prepare(film.wasm.memory.buffer, this.#room.at);
 		// At a cut to a video that is not decoded yet the picture before it stays: a black one in between is a flash.
 		if (!this.playing || !this.#sources.videos.late) this.#heldFrom = null;
@@ -647,6 +681,7 @@ export class Show {
 		}
 		this.#stale = false;
 		this.#player.again(this.#context.getCurrentTexture());
+		this.#slowest?.drew(performance.now() - began, [...this.#sources.firsts, ...this.#player.drawer.firsts]);
 		this.#told({ kind: "picture", seconds: this.#seconds });
 		clearTimeout(this.#rests);
 		if (!this.playing) this.#rest();
@@ -657,27 +692,27 @@ export class Show {
 	}
 
 	#rest() {
-		this.#rests = setTimeout(() => !this.playing && this.#sources.rest() && this.#rest(), REST);
+		this.#rests = setTimeout(() => {
+			if (this.playing) return;
+			// What was opened for later is not needed now.
+			this.#ahead.anew();
+			this.#ahead.letGo();
+			this.#sources.cool();
+			if (this.#sources.rest()) this.#rest();
+		}, REST);
 	}
 
 	/** Opens the files of the clips that come next. */
 	#look(now) {
 		this.#looked = now;
-		const film = this.#film;
-		const fps = film.fps || 30;
-		// Every frame up to there is looked at once: so a clip is met where it begins, also one that begins soon after
-		// the start or after an edit, and is opened at the frame it is going to show first.
-		const last = Math.min(Math.floor((now + SOON) * fps), Math.ceil(film.seconds * fps) - 1);
-		for (let i = Math.max(this.#lookedTo + 1, Math.ceil(now * fps)); i <= last; i++) {
-			this.#lookedTo = i;
-			if (filled(film, this.#ahead, framesAt(film, tickOf(film, i / fps)))) this.#sources.warm(this.#aheadReader.read(film.wasm.memory.buffer, this.#ahead.at), SECOND / fps);
-		}
+		this.#sources.videos.tidy();
+		this.#ahead.look(now, this.#speed);
 	}
 
 	/** Clips stand elsewhere now, or it goes on from elsewhere: what comes is looked for afresh. */
 	#lookAnew() {
 		this.#looked = -1;
-		this.#lookedTo = -1;
+		this.#ahead.anew();
 		this.#sources.cool();
 	}
 }

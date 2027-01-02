@@ -63,6 +63,8 @@ void main() {
 }
 
 export class Around {
+	/** How many lights were let go of so far. */
+	dropped = 0;
 	/** For each picture its light, and itself to be seen; the latest ones. */
 	#photos = new Map();
 	#ball = null;
@@ -107,6 +109,7 @@ void main() {
 		for (const [oldest, { light, seen }] of this.#photos) {
 			if (this.#photos.size <= PHOTOS) break;
 			this.#photos.delete(oldest);
+			this.dropped++;
 			light?.dispose();
 			seen?.dispose();
 		}
@@ -124,6 +127,22 @@ void main() {
 		// So far away that the floor of a mirror picture, which cuts off all that lies under it, leaves the rest of it whole.
 		ball.scale.setScalar(camera.far * 0.9);
 		return ball;
+	}
+
+	/** Goes through working out a light that is not there yet, for its programs alone: what came out is thrown away. */
+	compile(gl, scene, around) {
+		const { photo, room, color, ground } = around;
+		const key = `${room}|${color}|${ground}`;
+		if (photo ? this.#photo(photo.picture).light : this.#kept.has(key)) return;
+		this.light(gl, scene, around);
+		if (photo) {
+			const kept = this.#photo(photo.picture);
+			kept.light.dispose();
+			kept.light = null;
+		} else {
+			this.#kept.get(key).dispose();
+			this.#kept.delete(key);
+		}
 	}
 
 	/** Lights `scene` with what is around it; `scene.environment` and its turn have to be taken away again. */
@@ -157,6 +176,7 @@ void main() {
 		for (const [oldest, unused] of this.#kept) {
 			if (this.#kept.size <= KEPT) break;
 			this.#kept.delete(oldest);
+			this.dropped++;
 			unused.dispose();
 		}
 		scene.environment = target.texture;

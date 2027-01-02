@@ -79,6 +79,8 @@ const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Da
 export class Videos {
 	/** What could not be shown and why, in plain words: `{ name, problem }`. */
 	notes = [];
+	/** Decoders that were opened for a picture that needed them at once, in words, since somebody emptied the list. */
+	firsts = [];
 	/** For the checks: frames decoded, look-ups in a file, decoders open now. */
 	stats = { decoded: 0, lookups: 0, open: 0 };
 	#address;
@@ -113,6 +115,9 @@ export class Videos {
 		this.#small = exact ? null : small;
 	}
 
+	/** Somebody calls `tidy` between two pictures, now and then: none has to wait for it. */
+	tidiesLater = false;
+
 	/** A frame of the timeline begins: a clip that is asked for twice in it gets two decoders. */
 	begin() {
 		this.#counts.clear();
@@ -120,6 +125,11 @@ export class Videos {
 		this.late = 0;
 		if (this.#follows.size > 200) this.#follows.clear();
 		this.#pass++;
+		if (!this.tidiesLater) this.tidy();
+	}
+
+	/** Lets go of decoders and files that the last pictures did not need. */
+	tidy() {
 		this.#thin(2);
 		if (this.#files.size > FILES) this.#closeFiles();
 	}
@@ -329,6 +339,7 @@ export class Videos {
 			reader = newReader(file);
 			this.#readers.set(key, reader);
 			this.stats.open++;
+			this.firsts.push(`decoder ${file.name}`);
 		}
 		if (reader.last !== null) {
 			if (t < reader.last - EPS) reader.back = true;
@@ -389,6 +400,21 @@ export class Videos {
 		reader.pass = this.#pass;
 		if (reader.file.state === "open") this.#serve(reader);
 		else if (reader.file.state === "plain") this.#servePlain(reader);
+	}
+
+	/**
+	 * The picture a clip that comes soon shows first, at `ticks` of its file, opened as `warm` does: null while it is on its
+	 * way, and undefined when there is nothing to wait for.
+	 */
+	early(clip, media, ticks) {
+		this.warm(clip, media, ticks);
+		const file = this.#files.get(media);
+		const light = this.#files.get(lightOf(media));
+		if (file?.state === "opening" || light?.state === "opening") return null;
+		const key = `${clip}|${media}|0`;
+		const reader = this.#readers.get(lightOf(key)) ?? this.#readers.get(key);
+		if (!reader || reader.file.state === "broken" || reader.badUntil !== null) return undefined;
+		return reader.source.image && !reader.seeking ? reader.source : null;
 	}
 
 	/** Clips were moved: a decoder that was opened for one that comes soon may have to go elsewhere. */

@@ -365,6 +365,15 @@ export class Screen {
 		return show && { seconds: show.time, moving: show.playing, left: show.stats.left, notes: show.notes };
 	}
 
+	/** Writes down the slowest pictures while it plays, for who looks for where a film stops: `measure()`, play, `measured`. */
+	measure(most) {
+		this.#show?.measure(most);
+	}
+
+	get measured() {
+		return this.#show?.measured?.list ?? null;
+	}
+
 	get sounds() {
 		return [];
 	}

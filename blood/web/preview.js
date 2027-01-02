@@ -134,6 +134,10 @@ export function addPreview(surface) {
 		get sounds() {
 			return view.sounds;
 		},
+		measure: (most) => view.measure?.(most),
+		get measured() {
+			return view.measured ?? null;
+		},
 	};
 }
 

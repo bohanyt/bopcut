@@ -2,6 +2,7 @@
 // sticker is named "kind:name". Nothing is fetched and no set of pictures comes with the editor, so an emoji looks as
 // it does everywhere else on that computer. README.md says which names are read.
 
+import { Early } from "./early.js";
 import { makeCanvas } from "./text.js";
 import { silhouette } from "./graphics.js";
 
@@ -33,12 +34,21 @@ export function signOf(name) {
 /** The outline a sticker of the plain shapes has, or "". */
 const shapeOf = (name) => (/^shapes?:/.test(name) ? (PLAIN[name.slice(name.indexOf(":") + 1)] ?? "") : "");
 
+function newEntry() {
+	const entry = { key: "", clip: null, canvas: null, source: { image: null, slot: null, version: 0, size: [1, 1] } };
+	entry.source.slot = entry;
+	return entry;
+}
+
 export class Emoji {
 	/** What the font of this computer has no picture of: `{ name, problem }`. */
 	notes = [];
 	/** How many were painted so far. */
 	painted = 0;
+	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
+	firsts = [];
 	#of = new WeakMap();
+	#early = new Early();
 	#known = new Map();
 	#ink = null;
 
@@ -49,6 +59,20 @@ export class Emoji {
 
 	/** The picture of a sticker layer, as a source of the drawer: `{ image, slot, version, size }`, or nothing when the font has none. */
 	source(layer, scale = 1) {
+		return this.#source(layer, scale, false, true);
+	}
+
+	/** The same for one that shows soon: see `early` in text.js. */
+	early(layer, scale, may) {
+		return this.#source(layer, scale, true, may);
+	}
+
+	/** Lets go of what was painted early before `time`, by the clock of the page, and never shown. */
+	letGoSoon(time) {
+		this.#early.letGo(time);
+	}
+
+	#source(layer, scale, isEarly, may) {
 		const name = layer.name;
 		const shape = shapeOf(name);
 		const sign = shape ? "" : signOf(name);
@@ -60,12 +84,23 @@ export class Emoji {
 		const [w, h] = [layer.width ?? USUAL, layer.height ?? USUAL];
 		const key = `${name}|${w}|${h}|${sharp}`;
 		let entry = this.#of.get(layer);
-		if (!entry) {
-			entry = { key: "", source: { image: null, slot: null, version: 0, size: [1, 1] } };
-			entry.source.slot = entry;
-			this.#of.set(layer, entry);
+		if (isEarly) {
+			const found = this.#early.find(key);
+			if (found) return found.source;
+			if (!may) return undefined;
+			entry = this.#early.spare() ?? newEntry();
+			this.#early.put(key, entry);
+		} else {
+			if (!entry) this.#of.set(layer, (entry = newEntry()));
+			if (entry.key === key) return entry.source;
+			const ready = this.#early.take(key, entry);
+			if (ready) {
+				this.#of.set(layer, ready);
+				return ready.source;
+			}
+			if (entry.clip !== layer.clip) this.firsts.push(`sticker ${layer.clip}`);
 		}
-		if (entry.key === key) return entry.source;
+		entry.clip = layer.clip;
 		entry.key = key;
 		const q = Math.min(sharp, MOST / w, MOST / h);
 		const [cw, ch] = [Math.max(1, Math.ceil(w * q)), Math.max(1, Math.ceil(h * q))];
@@ -88,7 +123,7 @@ export class Emoji {
 			ink.fillStyle = "#ffffff";
 			ink.fillText(box.text, (w - box.width * k) / 2 + box.left * k, (h - box.height * k) / 2 + box.top * k);
 		}
-		entry.source.image = canvas;
+		entry.source.image = entry.canvas = canvas;
 		entry.source.version++;
 		entry.source.size[0] = w;
 		entry.source.size[1] = h;

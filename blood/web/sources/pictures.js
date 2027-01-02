@@ -99,6 +99,20 @@ export class Pictures {
 		return null;
 	}
 
+	/**
+	 * The first picture of a file that shows soon: read now when it is not here, and null while it is on its way. Nothing
+	 * (undefined) when there is nothing to get ready: it cannot be shown, or each of its pictures is made when it shows.
+	 */
+	early(kind, name, seconds) {
+		const entry = this.#of.get(`${kind}:${name}`);
+		if (!entry) this.source(kind, name, seconds);
+		if (!entry || entry.state === "coming") return null;
+		entry.pass = this.#pass;
+		if (entry.state === "still") return entry.source;
+		if (entry.state !== "moving" || !entry.moving.keeps) return undefined;
+		return { image: entry.moving.frames[0], slot: entry, version: 1 };
+	}
+
 	/** Whether a picture that was asked for cannot be shown. */
 	isBroken(kind, name) {
 		return this.#of.get(`${kind}:${name}`)?.state === "broken";

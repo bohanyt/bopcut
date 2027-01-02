@@ -32,6 +32,8 @@ function letGo({ shown, sum, add, put }) {
 }
 
 export class Average {
+	/** How often its pictures of one size were let go of. */
+	dropped = 0;
 	#kept = new Map();
 
 	#of(width, height) {
@@ -48,6 +50,7 @@ export class Average {
 		for (const [oldest, unused] of this.#kept) {
 			if (this.#kept.size <= KEPT) break;
 			this.#kept.delete(oldest);
+			this.dropped++;
 			letGo(unused);
 		}
 		return one;

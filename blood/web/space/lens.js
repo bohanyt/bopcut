@@ -149,6 +149,8 @@ function newPasses() {
 }
 
 export class Lens {
+	/** How often its pictures of one size were let go of. */
+	dropped = 0;
 	#passes = null;
 	#kept = null;
 
@@ -162,6 +164,7 @@ export class Lens {
 
 	#letGo() {
 		if (!this.#kept) return;
+		this.dropped++;
 		const { shown, depth, corners, glow } = this.#kept;
 		depth.depthTexture.dispose();
 		for (const each of [shown, depth, corners, ...(glow ?? [])]) each?.dispose();

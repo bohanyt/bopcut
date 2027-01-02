@@ -114,6 +114,18 @@ export class Shapes {
 	constructor(stage) {
 		this.stage = stage;
 		this.kept = new Map();
+		/** Another number when letters may look different: a font came. */
+		this.fonts = 0;
+	}
+
+	#key(m, layerWidth, layerHeight, unit) {
+		const s = m.settings;
+		return `${m.kind}|${m.kind === "text" ? this.fonts : 0}|${s.content ?? ""}|${s.fontFamily ?? ""}|${s.fontWeight ?? ""}|${s.fontStyle ?? ""}|${s.fontSize ?? ""}|${JSON.stringify(s.path ?? "")}|${s.scale ?? 1}|${Math.round(layerWidth)}|${Math.round(layerHeight)}|${unit}`;
+	}
+
+	/** The same as `of` when it is there already: undefined when it would have to be made. */
+	find(m, layerWidth, layerHeight, unit) {
+		return DRAWN[m.kind] ? this.kept.get(this.#key(m, layerWidth, layerHeight, unit)) : null;
 	}
 
 	/** The picture of a mask's shape with its size in pixels of the layer, or nothing for a kind nobody draws. */
@@ -121,11 +133,12 @@ export class Shapes {
 		const draw = DRAWN[m.kind];
 		if (!draw) return null;
 		const s = m.settings;
-		const key = `${m.kind}|${s.content ?? ""}|${s.fontFamily ?? ""}|${s.fontWeight ?? ""}|${s.fontStyle ?? ""}|${s.fontSize ?? ""}|${JSON.stringify(s.path ?? "")}|${s.scale ?? 1}|${Math.round(layerWidth)}|${Math.round(layerHeight)}|${unit}`;
+		const key = this.#key(m, layerWidth, layerHeight, unit);
 		let found = this.kept.get(key);
 		if (!found) {
 			found = this.make(draw, s, layerWidth, layerHeight, unit);
 			this.kept.set(key, found);
+			this.stage.firsts?.push(`shape of a ${m.kind}`);
 			// Each place of a corner that is dragged is a shape of its own: those of a moment ago go when they are many.
 			let whole = 0;
 			for (const one of this.kept.values()) whole += one ? one.width * one.height : 0;

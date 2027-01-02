@@ -154,6 +154,10 @@ export class Cards {
 	#all = new Map();
 	#plane = new THREE.PlaneGeometry(1, 1);
 	#drawings = 0;
+	#longer = 0;
+	#takes = true;
+	/** Of each kind the materials of the card that went last: with them the programs go, and the next one of its kind needs these. */
+	#spare = new Map();
 	/** 1 while they are drawn into a picture that holds light, not colours: what a wet floor mirrors. */
 	#asLight = { value: 0 };
 
@@ -161,8 +165,15 @@ export class Cards {
 		this.#asLight.value = is ? 1 : 0;
 	}
 
-	begin() {
-		this.#drawings++;
+	/**
+	 * A drawing begins. What it uses stays for so many drawings `longer`: one of a space that shows soon.
+	 * Without `takes` nothing is drawn: then a card gets no new picture, which has to go to the card in the same moment.
+	 */
+	begin(longer = 0, takes = true) {
+		// An unseen drawing makes nothing of what shows older.
+		if (!longer) this.#drawings++;
+		this.#longer = longer;
+		this.#takes = takes;
 	}
 
 	#material(uniforms, defines) {
@@ -179,7 +190,8 @@ export class Cards {
 	 */
 	card(name, { take, version, part = null }, { opacity, blend, order, isScreen = false, anisotropy = 1, isShaded = false }) {
 		// A card that changes its kind is another one.
-		const key = `${name}|${isScreen}|${blend === "normal"}|${isShaded}`;
+		const kind = `${isScreen}|${blend === "normal"}|${isShaded}`;
+		const key = `${name}|${kind}`;
 		let card = this.#all.get(key);
 		if (!card) {
 			const uniforms = {
@@ -206,12 +218,12 @@ export class Cards {
 				mesh.receiveShadow = isShaded;
 				mesh.frustumCulled = !isScreen;
 			}
-			card = { holder: new THREE.Group().add(solid, soft, caster), solid, soft, caster, uniforms, version: null, shape: "", depth: null, used: 0 };
+			card = { holder: new THREE.Group().add(solid, soft, caster), solid, soft, caster, uniforms, version: null, shape: "", depth: null, used: 0, kind };
 			this.#all.set(key, card);
 		}
-		card.used = this.#drawings;
+		card.used = this.#drawings + this.#longer;
 		const { uniforms } = card;
-		if (card.version !== version) {
+		if (card.version !== version && this.#takes) {
 			const image = take();
 			const before = uniforms.picture.value;
 			const shape = `${image.width} ${image.height} ${Boolean(image.data)}`;
@@ -248,17 +260,29 @@ export class Cards {
 		return card.depth;
 	}
 
-	#release({ uniforms, depth, solid, soft, caster }) {
+	#release({ uniforms, depth, solid, soft, caster, kind }) {
 		uniforms.picture.value?.dispose();
 		depth?.depthTexture.dispose();
 		depth?.dispose();
-		for (const { material } of [solid, soft, caster]) material.dispose();
+		uniforms.picture.value = uniforms.depthPicture.value = null;
+		for (const material of this.#spare.get(kind) ?? []) material.dispose();
+		this.#spare.set(kind, [solid, soft, caster].map(({ material }) => material));
 	}
 
-	/** Lets go of the cards that no drawing showed lately. */
+	/** Lets go of the cards that no drawing showed lately. After an unseen one each card asks for its picture again: not all of them were drawn with it. */
 	end() {
+		if (this.#longer) for (const card of this.#all.values()) if (card.used === this.#drawings + this.#longer) card.version = null;
 		for (const [key, card] of this.#all)
 			if (this.#drawings - card.used >= KEEP) {
+				this.#release(card);
+				this.#all.delete(key);
+			}
+	}
+
+	/** Lets go of the cards that only a space to come has used. */
+	letGoSoon() {
+		for (const [key, card] of this.#all)
+			if (card.used > this.#drawings) {
 				this.#release(card);
 				this.#all.delete(key);
 			}
@@ -267,6 +291,8 @@ export class Cards {
 	close() {
 		for (const card of this.#all.values()) this.#release(card);
 		this.#all.clear();
+		for (const material of [...this.#spare.values()].flat()) material.dispose();
+		this.#spare.clear();
 		this.#plane.dispose();
 	}
 }

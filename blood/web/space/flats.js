@@ -48,14 +48,24 @@ export class Shelf {
 		}
 	}
 
-	/** The entry of this name that has `key` already, else one that is free in this frame, else a new one. */
-	take(name, key, make) {
+	/** The entry of this name that has `key` already, else one that is free in this frame, else a new one. It stays `longer` frames more than others. */
+	take(name, key, make, longer = 0) {
 		if (!this.#all.has(name)) this.#all.set(name, []);
 		const list = this.#all.get(name);
 		let entry = list.find((each) => each.key === key) ?? list.find((each) => each.stamp !== this.#stamp);
 		if (!entry) list.push((entry = make()));
-		entry.stamp = this.#stamp;
+		entry.stamp = this.#stamp + longer;
 		return entry;
+	}
+
+	/** Lets go of what was taken for later and not since. */
+	letGoSoon() {
+		for (const [name, list] of this.#all) {
+			const kept = list.filter((entry) => entry.stamp <= this.#stamp);
+			for (const entry of list) if (!kept.includes(entry)) this.#letGo(entry);
+			if (kept.length) this.#all.set(name, kept);
+			else this.#all.delete(name);
+		}
 	}
 
 	clear() {
@@ -103,11 +113,12 @@ export class Flats {
 	/**
 	 * The picture of `layer` in `frame`: `{ take, version, size, used }`, `size` in pixels of the frame, or null while it
 	 * is on its way. `key` says what makes it another one; `isLive`: it can be another one with the same key. `used()`
-	 * says that it was drawn: with `exact` a live one that is asked for after that is drawn anew.
+	 * says that it was drawn: with `exact` a live one that is asked for after that is drawn anew. For a space that shows soon
+	 * `flat` draws it in place of the player, and it stays `longer` frames.
 	 */
-	picture(name, layer, frame, scale, key, isLive) {
-		const { exact, flat, arrived } = this.#given;
-		const entry = this.#shelf.take(name, key, () => ({ id: ++made, key: null, stamp: 0, arrived: -1, keep: null, context: null, bytes: null, read: null, isStale: false, isUsed: false, isSet: false, picture: { take: () => this.#image(entry), version: "", size: [0, 0], used: () => (entry.isUsed = true) }, versions: 0, isGone: false }));
+	picture(name, layer, frame, scale, key, isLive, flat = this.#given.flat, longer = 0) {
+		const { exact, arrived } = this.#given;
+		const entry = this.#shelf.take(name, key, () => ({ id: ++made, key: null, stamp: 0, arrived: -1, keep: null, context: null, bytes: null, read: null, isStale: false, isUsed: false, isSet: false, picture: { take: () => this.#image(entry), version: "", size: [0, 0], used: () => (entry.isUsed = true) }, versions: 0, isGone: false }), longer);
 		const isSame = entry.key === key && entry.arrived === arrived();
 		const isFresh = isSame && !(isLive && (!exact || entry.isUsed));
 		if (isFresh && (!this.#isRead || entry.bytes)) return entry.picture;
@@ -194,6 +205,10 @@ export class Flats {
 			}
 		})().finally(() => this.#waits.delete(wait));
 		this.#waits.add(wait);
+	}
+
+	letGoSoon() {
+		this.#shelf.letGoSoon();
 	}
 
 	close() {
