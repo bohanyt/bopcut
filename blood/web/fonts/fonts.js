@@ -40,6 +40,8 @@ export class Fonts {
 	/** What is on its way, by the same words. */
 	#coming = new Map();
 	#listeners = new Set();
+	/** How each face is made: one whose file did not come never asks for it again. */
+	#made = new Map();
 	#installed = new Map();
 	#ink = null;
 
@@ -47,8 +49,35 @@ export class Fonts {
 		this.#set = set;
 		if (!set) return;
 		for (const [family, weight, style, file, unicodeRange] of SHIPPED) {
-			set.add(new FontFace(family, `url("${new URL(file, import.meta.url)}")`, { weight: String(weight), style, unicodeRange, display: "swap" }));
+			this.#add(() => new FontFace(family, `url("${new URL(file, import.meta.url)}")`, { weight: String(weight), style, unicodeRange, display: "swap" }));
 		}
+	}
+
+	#add(make) {
+		const face = make();
+		this.#made.set(face, make);
+		this.#set.add(face);
+		return face;
+	}
+
+	/** The server is heard again: what it could not send meanwhile is fetched when a text needs it. */
+	again() {
+		if (!this.#set) return;
+		let isOther = false;
+		for (const [face, make] of [...this.#made]) {
+			if (face.status !== "error" || this.isKept(face.family.replace(/^["']|["']$/g, ""))) continue;
+			this.#set.delete(face);
+			this.#made.delete(face);
+			const other = this.#add(make);
+			for (const one of this.#own.values()) if (one.face === face) one.face = other;
+			isOther = true;
+		}
+		if (isOther) this.#tellOthers();
+	}
+
+	#tellOthers() {
+		this.#settled.clear();
+		for (const told of [...this.#listeners]) told();
 	}
 
 	/** Calls `told()` when there are other own fonts: a text drawn before can look different now. Answers a function that ends it. */
@@ -67,20 +96,18 @@ export class Fonts {
 			if (this.isKept(family)) continue;
 			if (now.has(id) && is === JSON.stringify(now.get(id))) continue;
 			this.#set.delete(face);
+			this.#made.delete(face);
 			this.#own.delete(id);
 			isOther = true;
 		}
 		for (const [id, one] of now) {
 			if (this.#own.has(id) || this.isKept(one.family)) continue;
 			// The name as it is, "20th Century" too: the browser puts the quotes itself, and any here would be part of it.
-			const face = new FontFace(one.family, `url(${JSON.stringify(one.url)})`, { weight: [one.weight ?? 400].flat().join(" "), style: one.italic ? "italic" : "normal", display: "swap" });
-			this.#set.add(face);
+			const face = this.#add(() => new FontFace(one.family, `url(${JSON.stringify(one.url)})`, { weight: [one.weight ?? 400].flat().join(" "), style: one.italic ? "italic" : "normal", display: "swap" }));
 			this.#own.set(id, { family: one.family, face, is: JSON.stringify(one) });
 			isOther = true;
 		}
-		if (!isOther) return;
-		this.#settled.clear();
-		for (const told of [...this.#listeners]) told();
+		if (isOther) this.#tellOthers();
 	}
 
 	/**
