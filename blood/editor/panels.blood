@@ -182,10 +182,11 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
     out
 }
 
-/// The tabs of the settings in their order: for a sound the first is Sound, for a transition the effects, where it is.
+/// The tabs of the settings in their order: for a sound the first is Sound, for a transition the effects, where it is, and
+/// for clips of several kinds where they are, which they have in common.
 priv fn Editor.tabs_beside(s: Editor) -> Vec<shell.Tab> {
     let all = shell.tabs_in(s.settings.kind, .Settings)
-    let front = if s.picks_sounds() { "sound" } else if s.picks_transitions() { "looks" } else { return all }
+    let front = if s.picks_sounds() { "sound" } else if s.picks_transitions() { "looks" } else if s.picks_kinds() { "place" } else { return all }
     let first = [one.clone() for one in all if one.feature == front]
     first.append_move([one.clone() for one in all if one.feature != front])
     first
@@ -199,6 +200,17 @@ priv fn Editor.picks_transitions(s: Editor) -> bool {
 priv fn Editor.picks_sounds(s: Editor) -> bool {
     for id in s.picked.items_view() { if s.scene().clip(id) is .Some(c) { if !(c.content is .Sound(_)) { return false } } }
     !s.picked.is_empty()
+}
+
+/// Clips of more than one kind, as after a box over several tracks.
+priv fn Editor.picks_kinds(s: Editor) -> bool {
+    let first = ""
+    for id in s.picked.items_view() {
+        let c = s.scene().clip(id) ?? continue
+        let kind = c.content.kind()
+        if first.is_empty() { first = "$kind" } else if first != kind { return true }
+    }
+    false
 }
 
 priv fn Editor.picks_picture(s: Editor) -> bool {

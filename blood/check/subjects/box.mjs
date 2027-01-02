@@ -1,7 +1,7 @@
 // The box that is pulled over the empty part of the timeline, and what is done with what it selected.
 import { equal } from "../lib/checks.mjs";
-import { FILM, SIDE, SOUND, TITLES } from "../lib/page.mjs";
-import { big, manyTracks, NESTED, SAMPLE } from "../lib/project.mjs";
+import { FILM, FLOOR, SIDE, SOUND, TITLES } from "../lib/page.mjs";
+import { big, clip, manyTracks, NESTED, SAMPLE, simple, track, video } from "../lib/project.mjs";
 
 export const seconds = 150;
 
@@ -48,7 +48,10 @@ export default async function (page, check) {
 		await page.drag([FREE, TITLES], [GAP, FILM], { drop: false });
 		const now = await report();
 		equal(`${now.selected} ${now.box}`, "2 1", "selected clips, and the box");
-		await page.look("pulled");
+		const pixel = await page.look("pulled");
+		// Its line, and its ground over the empty track: bluer than the track.
+		const [line, ground] = [await pixel(FREE, TITLES + 24), await pixel(FREE + 30, TITLES + 12)];
+		if (!(line[2] > 140 && line[2] > line[0] + 50 && ground[2] > FLOOR[2] + 8 && ground[2] < 110)) throw Error(`the line is ${line} and the ground ${ground}`);
 		await tab.mouse.up();
 		await page.wait(300);
 		const { selected: stay, box, playhead, revision } = await report();
@@ -141,13 +144,29 @@ export default async function (page, check) {
 		await page.drag([FREE, TITLES], [GAP, FILM]);
 		await page.wait(500);
 		await page.look("common");
-		const { tabs, boxes, name } = await tab.evaluate(() => ({
-			tabs: [...document.querySelectorAll("#title button")].map((one) => one.ariaLabel || one.textContent),
-			boxes: document.querySelectorAll("#handles .box").length,
-			name: document.querySelector("#details, #settings")?.textContent.slice(0, 120),
-		}));
-		if (!tabs.length) throw Error("no settings");
-		return `${tabs.join(", ")}; ${boxes} boxes; ${name}`;
+		const tabs = await tab.evaluate(() => [...document.querySelectorAll("#title button")].map((one) => one.ariaLabel || one.textContent));
+		equal(tabs[0], "Transform", "the tab that opens for a text and a video");
+		// Sixty shapes at one moment, each on a track of its own.
+		const shape = { type: "graphic", definitionId: "rectangle" };
+		const params = (i) => ({ params: { fill: "#40a0ff", "transform.scaleX": 0.1, "transform.scaleY": 0.1, "transform.positionX": ((i % 10) - 5) * 150, "transform.positionY": (Math.floor(i / 10) - 3) * 150 } });
+		await page.openProject(simple([clip("v", "Film", video("m1"), 0, 3000)], Array.from({ length: 60 }, (_, i) => track(`g${i}`, `Shapes ${i + 1}`, "graphic", [clip(`s${i}`, `Shape ${i + 1}`, shape, 0, 3000, params(i))]))));
+		await page.go(1);
+		const { x, y, width } = await page.clip("Shape 1");
+		await page.drag([x + width + 60, y + 10], [x + width - 20, 700], { drop: false });
+		await page.until(() => editor.report().box === 1, "the last track", 15000);
+		await tab.mouse.up();
+		await page.wait(500);
+		await page.look("boxes");
+		equal(await selected(), 61, "selected clips");
+		const boxes = await tab.locator("#handles polygon.box").count();
+		if (boxes < 60) throw Error(`${boxes} boxes in the preview`);
+		const going = await tab.evaluate(() => {
+			const { scene } = editor.where();
+			const began = performance.now();
+			for (let i = 1; i <= 5; i++) editor.send({ kind: "go", scene, at: 120000 + i * 4000 });
+			return (performance.now() - began) / 5;
+		});
+		return `${tabs.join(", ")}; ${boxes} boxes, and a move of the playhead with them ${going.toFixed(0)} ms`;
 	});
 	await check("it works in an open compound clip", async () => {
 		await page.openProject(NESTED);
@@ -212,12 +231,15 @@ export default async function (page, check) {
 			await new Promise(requestAnimationFrame);
 		}, [SIDE + 860, SIDE + 660, 620, TITLES]);
 		const pulled = await tab.evaluate(() => framesSeen());
+		await tab.mouse.move(SIDE + 660, TITLES);
+		await page.wait();
 		const many = await selected();
 		if (many < 500) throw Error(`only ${many} clips`);
 		await page.look("many");
 		await tab.evaluate(timeNext, "pointerup");
 		await tab.mouse.up();
 		await page.wait(400);
+		equal(await selected(), many, "selected after it was let go");
 		const release = await tab.evaluate(() => window.kept);
 		const where = await tab.evaluate(() => {
 			const { scene, picked } = editor.where();
@@ -246,7 +268,20 @@ export default async function (page, check) {
 		equal(left, 3000 - many, "clips after Delete");
 		await page.key("Control+z");
 		equal((await report()).clips, 3000, "clips after undo");
-		const line = `${many} clips, ${pulled.count} frames: work ${told(pulled.work)} ms, between frames ${told(pulled.between)} ms (middle / 95% / worst); let go ${release.toFixed(0)} ms (${where}); a move of the playhead ${going.toFixed(0)} ms; Delete ${deleted.toFixed(0)} ms`;
+		// All of them held and moved, as one.
+		await page.drag([SIDE + 860, 620], [SIDE + 660, TITLES]);
+		const [px, py] = [SIDE + 760, FILM];
+		await tab.mouse.move(px, py);
+		await tab.mouse.down();
+		await tab.mouse.move(px + 30, py);
+		await tab.evaluate(timeNext, "pointermove");
+		await tab.mouse.move(px + 40, py);
+		const held = await tab.evaluate(() => window.kept);
+		const went = (await report()).selected;
+		await page.key("Escape");
+		await tab.mouse.up();
+		await page.wait(300);
+		const line = `${many} clips, ${pulled.count} frames: work ${told(pulled.work)} ms, between frames ${told(pulled.between)} ms (middle / 95% / worst); let go ${release.toFixed(0)} ms (${where}); a move of the playhead ${going.toFixed(0)} ms; Delete ${deleted.toFixed(0)} ms; a move of ${went} held clips ${held.toFixed(0)} ms`;
 		console.log(`  ${line}`);
 		if (pulled.work[0] > 25) throw Error(line);
 		return line;
