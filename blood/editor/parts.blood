@@ -125,10 +125,17 @@ pub fn Editor.lay_out(s: Editor) -> Laid {
     let keys: Vec<KeyOf> = []
     for b in s.binds { for key in b.keys { keys.push(KeyOf { key: key.clone(), tool: b.tool.clone() }) } }
     Laid {
-        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), in_scene: s.in_scene(), boxed: s.boxed(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), lacking: s.lacking(), note: s.t(s.note), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
+        look: s.theme.vars(), bar: s.bar_parts(), path, details: s.details_parts(), staged: review.waiting(s.work.project), panels: s.panels.clone(), placed: s.placed.clone(), in_scene: s.in_scene(), boxed: s.boxed(), open: s.open_bin(), open_settings: s.settings_open(), bin_words: s.bin_words(), lacking: s.lacking(), note: s.news(), focus: s.wish.clone(), asked: s.wished, menu, about, x, y, dialog, title
         rooms: s.rooms(), cards: s.card_boxes(), angles: s.angles(), cut_views: s.cut_views(), phone: s.phone, drawer: s.drawer.key(), upright: s.style.stands.tools == .Beside, hand: s.hand.key(), plain_numbers: s.style.stands.plain_numbers, keys, shortcuts: s.shortcut_rows(), shortcut_words: s.shortcut_words(), projects: s.projects_parts()
         kept: s.settings.text(), lang: s.settings.tongue.key(), act: s.act.clone(), acted: s.acted
     }
+}
+
+/// What the page tells the person, in their language. The refusal of a locked clip has the name of that clip in it.
+fn Editor.news(s: Editor) -> str {
+    let locked = "\" is locked. Unlock it first."
+    if s.note.starts_with("\"") && s.note.ends_with(locked) { return s.fill("\"{1}\" is locked. Unlock it first.", "${s.note[1..s.note.len() - locked.len()]}") }
+    s.t(s.note)
 }
 
 /// The button that brings files in, the button on a file, what an empty bin says, and a file that is gone.
