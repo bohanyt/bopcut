@@ -25,3 +25,19 @@ green subject visitor 43s
 green subject words 26s
 green subject files 13s
 green subject first 19s
+green subject cards 40s
+green subject fonts 17s
+green subject like 12s
+red subject graphics 13s
+    ! FAIL  only the places that changed are drawn again  (when a clip is selected, the picture is not as if all was drawn: 3414 pixels differ, by 87 of 255 at most, inside 12,357,1014,717 (180,357: 82,85,93,255 whole 81,85,92,255; 183,357: 49,51,57,255 whole 48,51,57,255; 193,357: 108,113,122,255 whole 108,113,121,255; 199,357: 107,111,120,255 whole 106,111,120,255; 209,357: 82,85,93,255 whole 81,85,92
+    ! 4 checks, 1 failed, 7 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    | graphics
+    |   ok    a frame that looks like the last one is not drawn
+    |   ok    a move to a finer screen keeps it sharp
+    |   warning: Canvas2D: Multiple readback operations using getImageData are faster with the willReadFrequently attribute set to true. See: https://html.spec.whatwg.org/multipage/canvas.html#concept-canvas-will-read
+    |   FAIL  only the places that changed are drawn again  (when a clip is selected, the picture is not as if all was drawn: 3414 pixels differ, by 87 of 255 at most, inside 12,357,1014,717 (180,357: 82,85,93,255 whole 81,85,92,255; 183,357: 49,51,57,255 whole 48,51,57,255; 193,357: 108,113,122,255 whole 108,113,121,255; 199,357: 107,111,120,255 whole 106,111,120,255; 209,357: 82,85,93,255 whole 81,85,
+    |   ok    no errors in the page
+    |   graphics took 6.0 s
+    | 
+    | 4 checks, 1 failed, 7 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
