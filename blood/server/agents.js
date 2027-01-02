@@ -1149,6 +1149,7 @@ export class Agents {
 		// What has just arrived would be put into a folder that is gone.
 		await within(Promise.all(running.map(({ done }) => done)), ENDS_WITHIN);
 		await this.rooms.remove(project);
+		this.#origins.delete(project);
 		for (const key of this.#missed.keys()) if (key.startsWith(`full ${project} `)) this.#missed.delete(key);
 		for (const key of [...this.#places.keys()]) if (key.startsWith(`${project}\n`)) this.#drop(key);
 	}
