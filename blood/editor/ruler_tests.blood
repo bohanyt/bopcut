@@ -59,3 +59,19 @@ test "a time on a ruler with marks is not under the grip of the playhead" {
     let grip = p.rect(there.child("head grip").child("grip"))
     assert time.x >= grip.right() && time.x < grip.right() + 4.0
 }
+
+test "no mark of the ruler runs through a time" {
+    let p = open()
+    p.tell(kept("capcut", "en"))
+    let ruler = root().child("cards").child("at timeline").child("card").child("tl").child("area").child("rows").child("ruler")
+    let time = p.rect(ruler.child("times").index(0).child("at"))
+    let seen: i64 = 0
+    for k in 0..12 {
+        let mark = ruler.child("marks").index(k).child("mark")
+        if !p.shows(mark) { continue }
+        seen += 1
+        let x = p.rect(mark).x
+        assert x < time.x || x > time.right()
+    }
+    assert seen > 3 && seen < 12
+}

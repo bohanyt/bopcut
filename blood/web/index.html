@@ -12,14 +12,33 @@
 <style>
 	body { margin: 0; overflow: hidden; background: #16181c; color: #e8eaee; font: 13px var(--letters); }
 	#surface { height: 100dvh; touch-action: none; outline: none; }
+	/* Before the first frame: a fast computer never shows it. */
+	#starting { position: fixed; inset: 0; margin: auto; width: fit-content; height: fit-content; max-width: 80vw; text-align: center; animation: starting .2s .5s both; }
+	@keyframes starting { from { visibility: hidden; opacity: 0; } }
 	#error { position: fixed; inset: 0 0 auto; margin: 12px; }
 </style>
 <div id="surface" data-capture-scroll="true">
 	<canvas id="back"></canvas>
 	<div id="access"></div>
 </div>
+<p id="starting" role="status"></p>
 <p id="status" hidden></p>
 <p id="error" hidden></p>
 <script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny.mjs", "@lottiefiles/dotlottie-web": "./vendor/dotlottie/index.js", "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
-<script type="module" src="main.js"></script>
+<script>
+	// The editor itself is on its way: this says so, and when it can't come.
+	{
+		const line = document.getElementById("starting");
+		let lang = "";
+		try {
+			lang = JSON.parse(localStorage.getItem("editor.settings"))?.lang;
+		} catch {}
+		lang ||= navigator.languages.some((one) => one.startsWith("id")) || /^Asia\/(Jakarta|Pontianak|Makassar|Ujung_Pandang|Jayapura)$/.test(Intl.DateTimeFormat().resolvedOptions().timeZone) ? "id" : "en";
+		const say = (english, indonesian) => (line.textContent = lang === "id" ? indonesian : english);
+		say("Starting the editor…", "Menyiapkan editor…");
+		setTimeout(say, 15000, "Still starting. The first time takes longest.", "Masih disiapkan. Pertama kali memang paling lama.");
+		window.startingFailed = () => say("The editor could not be loaded. Reload the page.", "Editornya tidak bisa dimuat. Muat ulang halamannya.");
+	}
+</script>
+<script type="module" src="main.js" onerror="startingFailed()"></script>
 </html>

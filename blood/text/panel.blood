@@ -48,10 +48,11 @@ pub fn Sheet.color(mut sheet: Sheet, key: str, label: str, now: str, none: bool)
     sheet.put("color", key, label, move v)
 }
 
-/// A slider. Without a number the selected texts differ.
-pub fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, slider: Slider) {
+/// A slider. Without a number the selected texts differ, and a person goes on from that of the first.
+pub fn Sheet.number(mut sheet: Sheet, key: str, label: str, now: Option<f64>, first: f64, slider: Slider) {
     let v = feature.Values.new()
     v.text("side", if now is .Some(x) { num(x) } else { "" })
+    if now.is_none() { v.number("first", first) }
     v.number("least", slider.least)
     v.number("most", slider.most)
     v.number("step", slider.step)
@@ -150,7 +151,7 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     listen_parts(mut sheet, p, s)
     if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) } else {
         let label = sheet.say("Words per caption", "Kata per caption")
-        sheet.number("count", label, .Some(usual_count(p).to_f64()), COUNT)
+        sheet.number("count", label, .Some(usual_count(p).to_f64()), 0.0, COUNT)
     }
     let looks = sheet.say("Caption style", "Gaya caption")
     sheet.put("more", "looks", looks, feature.Values.new())
@@ -249,7 +250,7 @@ priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     for id in ids { if s.clip(id) is .Some(c) { most = std.num.max(most, shown_words(c).len()) } }
     if most == 0 { return }
     let label = sheet.say("Words per caption", "Kata per caption")
-    sheet.number("count", label, .Some(most.to_f64()), COUNT)
+    sheet.number("count", label, .Some(most.to_f64()), 0.0, COUNT)
 }
 
 /// What a style is called in Indonesian. One of the person's own keeps its name.
@@ -385,15 +386,18 @@ priv fn amount_in(s: project.Scene, ids: Vec<str>, amount: project.Clip -> f64) 
 priv fn slider_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, key: str, en: str, id: str) {
     let i = SLIDERS.find_index({ r => r.key == key }) ?? return
     let setting = SLIDERS[i].setting
-    made_slider(mut sheet, SLIDERS[i], amount_in(s, ids, { c => amount_of(c, setting) }), en, id)
+    made_slider(mut sheet, SLIDERS[i], s, ids, en, id, { c => amount_of(c, setting) })
 }
 
-/// `now` as the setting has it. A share is shown in whole percents.
-priv fn made_slider(mut sheet: Sheet, slider: Slider, now: Option<f64>, en: str, id: str) {
+/// `amount` as the setting has it. A share is shown in whole percents.
+priv fn made_slider(mut sheet: Sheet, slider: Slider, s: project.Scene, ids: Vec<str>, en: str, id: str, amount: project.Clip -> f64) {
     let label = sheet.say(en, id)
-    let shown: Option<f64> = if now is .Some(x) { .Some(if slider.setting.is_empty() { std.f64.round(x * slider.scale) } else { x * slider.scale }) } else { .None }
-    sheet.number(slider.key, label, shown, slider)
+    let now = amount_in(s, ids, amount)
+    let first = if s.clip(ids[0]) is .Some(c) { amount(c) } else { 0.0 }
+    sheet.number(slider.key, label, if now is .Some(x) { Option.Some(shown_amount(slider, x)) } else { .None }, shown_amount(slider, first), slider)
 }
+
+priv fn shown_amount(slider: Slider, x: f64) -> f64 { if slider.setting.is_empty() { std.f64.round(x * slider.scale) } else { x * slider.scale } }
 
 /// The shadow of a text is below it, a glow right behind it.
 priv fn has_shadow(c: project.Clip, below: bool) -> bool {
@@ -513,7 +517,7 @@ priv fn more_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project
         sheet.toggle("popIn", pop, pops(c))
         slider_part(mut sheet, s, ids, "wordSpacing", "Space between words", "Jarak antarkata")
     }
-    made_slider(mut sheet, WIDEST, amount_in(s, ids, { one => widest_of(one, frame) }), "Widest line", "Lebar baris maksimal")
+    made_slider(mut sheet, WIDEST, s, ids, "Widest line", "Lebar baris maksimal", { one => widest_of(one, frame) })
     slider_part(mut sheet, s, ids, "spacing", "Letter spacing", "Jarak huruf")
     slider_part(mut sheet, s, ids, "lineHeight", "Line height", "Tinggi baris")
     slider_part(mut sheet, s, ids, "opacity", "Opacity", "Opasitas")
@@ -552,11 +556,11 @@ priv fn solid_parts(mut sheet: Sheet, c: project.Clip) {
 priv fn flat_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>, c: project.Clip, frame: project.Size) {
     let outline = sheet.say("Outline", "Garis tepi")
     sheet.color("outline", outline, if ring_of(c, "inner", frame) > 0.0 { word_of(c, "stroke.inner.color") } else { "" }, true)
-    made_slider(mut sheet, OUTLINE, amount_in(s, ids, { one => ring_of(one, "inner", frame) }), "Outline width", "Tebal garis tepi")
+    made_slider(mut sheet, OUTLINE, s, ids, "Outline width", "Tebal garis tepi", { one => ring_of(one, "inner", frame) })
     let second = sheet.say("Second outline", "Garis tepi kedua")
     let has_second = second_of(c, frame) > 0.0
     sheet.color("second", second, if has_second { word_of(c, "stroke.outer.color") } else { "" }, true)
-    if has_second { made_slider(mut sheet, SECOND, amount_in(s, ids, { one => second_of(one, frame) }), "Second outline width", "Tebal garis kedua") }
+    if has_second { made_slider(mut sheet, SECOND, s, ids, "Second outline width", "Tebal garis kedua", { one => second_of(one, frame) }) }
     let behind = sheet.say("Background", "Latar belakang")
     sheet.color("background", behind, if is_set(c, "background.enabled") { word_of(c, "background.color") } else { "" }, true)
     if is_set(c, "background.enabled") {

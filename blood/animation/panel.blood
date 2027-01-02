@@ -103,9 +103,9 @@ priv fn come_and_go(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     let first = way_now(s, ids, "in")
     let last = way_now(s, ids, "out")
     sheet.choice("in", "In", "Masuk", first, comes)
-    if first != "none" { sheet.number("inTime", "In duration", "Durasi masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
+    if first != "none" { sheet.shared("inTime", "In duration", "Durasi masuk", same_number(s, ids) { c => length_of(c, "in", false) }, LENGTH) }
     sheet.choice("out", "Out", "Keluar", last, goes)
-    if last != "none" { sheet.number("outTime", "Out duration", "Durasi keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
+    if last != "none" { sheet.shared("outTime", "Out duration", "Durasi keluar", same_number(s, ids) { c => length_of(c, "out", true) }, LENGTH) }
     let types = !ids.any({ id => if s.clip(id) is .Some(c) { !types_itself(c) } else { true } })
     if !ids.any({ id => if s.clip(id) is .Some(c) { stands_up(c) || !(types_itself(c) || is_half_typed(c)) } else { true } }) { sheet.toggle("cursor", "Typing cursor", "Kursor ketik", has_cursor(s, ids)) }
     // It is made by the package of the sounds: the editor sends the press there.
@@ -158,8 +158,8 @@ priv fn loop_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     let now = same_of(s, ids) { c => if loop_now(s, c) is .Some(x) { x.0 } else { "none" } }
     sheet.choice("loop", "While it shows", "Selama tampil", now, items_of(LOOPS))
     if now == "none" || now.is_empty() { return }
-    sheet.number("loopTime", "Loop duration", "Durasi satu putaran", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.2 } else { 0.0 } }, ROUND)
-    sheet.number("loopFar", "Loop strength", "Kekuatan gerakan", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.1 } else { 0.0 } }, sway_slider(now))
+    sheet.shared("loopTime", "Loop duration", "Durasi satu putaran", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.2 } else { 0.0 } }, ROUND)
+    sheet.shared("loopFar", "Loop strength", "Kekuatan gerakan", same_number(s, ids) { c => if loop_now(s, c) is .Some(x) { x.1 } else { 0.0 } }, sway_slider(now))
 }
 
 /// Whether the playhead is over all of these clips.
@@ -360,8 +360,8 @@ priv fn shake_parts(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
     sheet.choice("shake", "Camera shake", "Camera shake", now, items_of(SHAKE_KINDS))
     if now == "off" || now.is_empty() { return }
     if now == "hit" { sheet.button("hitHere", "One more at the playhead", "Tambah lagi di playhead", true) }
-    sheet.number("shakeFar", "Shake strength", "Kekuatan guncangan", same_number(s, ids) { c => shake_now(c).1 }, Slider { least: 0.0, most: 100.0, step: 1.0, unit: "px" })
-    sheet.number("shakeOften", "Shake speed", "Kecepatan guncangan", same_number(s, ids) { c => c.params.number("shake.frequency") ?? 12.0 }, Slider { least: 0.5, most: 30.0, step: 0.5 })
+    sheet.shared("shakeFar", "Shake strength", "Kekuatan guncangan", same_number(s, ids) { c => shake_now(c).1 }, Slider { least: 0.0, most: 100.0, step: 1.0, unit: "px" })
+    sheet.shared("shakeOften", "Shake speed", "Kecepatan guncangan", same_number(s, ids) { c => c.params.number("shake.frequency") ?? 12.0 }, Slider { least: 0.5, most: 30.0, step: 0.5 })
 }
 
 /// The link of a setting to another clip.
@@ -403,7 +403,7 @@ priv fn follow_parts(mut sheet: Sheet, p: project.Project, s: project.Scene, ids
     for (name, en, id) in [("x", "Position X", "Posisi X"), ("y", "Position Y", "Posisi Y"), ("scale", "Scale", "Skala"), ("turn", "Rotation", "Putaran"), ("opacity", "Opacity", "Opasitas")] {
         sheet.toggle("follow:${name}", en, id, same_of(s, ids) { c => if link_now(s, c, name).is_some() { "on" } else { "off" } } == "on")
     }
-    sheet.number("followLate", "Delay", "Jeda", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })
+    sheet.shared("followLate", "Delay", "Jeda", same_number(s, ids) { c => late_now(s, c) }, Slider { least: 0.0, most: 3.0, step: 0.05, unit: "s" })
 }
 
 priv fn late_now(s: project.Scene, c: project.Clip) -> f64 {

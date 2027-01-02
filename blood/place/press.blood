@@ -45,9 +45,8 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         return feature.says(v)
     }
     if key == "backwards" {
-        let ids = turning(s, chosen)
+        let ids = sheet.free_ones(s, turning(s, chosen))?
         if ids.is_empty() { fail sheet.nothing_picked() }
-        sheet.need_free(s, ids)?
         let on = !all_backwards(s, ids)
         let v = animation.for_clips(s, ids)
         v.flag("on", on)
@@ -55,9 +54,8 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         return t.done(if on { "Reverse" } else { "Play forwards" })
     }
     if key == "pitch" {
-        let ids = playing_of(s, chosen)
+        let ids = sheet.free_ones(s, playing_of(s, chosen))?
         if ids.is_empty() { fail sheet.nothing_picked() }
-        sheet.need_free(s, ids)?
         let on = !all_keep_pitch(s, ids)
         for id in ids {
             let c = s.clip(id) ?? continue
@@ -68,9 +66,8 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         }
         return t.done("Keep pitch")
     }
-    let ids = seen_of(s, chosen)
+    let ids = sheet.free_ones(s, seen_of(s, chosen))?
     if ids.is_empty() { fail sheet.nothing_picked() }
-    sheet.need_free(s, ids)?
     if animation.after_word(key, "keyed ") is .Some(name) {
         if !is_slider(name) { return .Unknown }
         let now = animation.setting_now(p, s, ids, name, at) ?? return .Unknown
@@ -227,9 +224,8 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     let at = animation.playhead(ask)?
     let t = animation.turn_of(p)
     if key == "speed" || key == "ramp" || key == "paceLine" {
-        let ids = playing_of(s, chosen)
+        let ids = sheet.free_ones(s, playing_of(s, chosen))?
         if ids.is_empty() { fail sheet.nothing_picked() }
-        sheet.need_free(s, ids)?
         if key == "paceLine" {
             for id in ids {
                 let c = s.clip(id) ?? continue
@@ -259,9 +255,8 @@ priv fn typed(ask: std.json.DocNode, body: [u8], p: project.Project) -> feature.
     // From the menu of a clip it is about that clip.
     if animation.after_word(key, "face:") is .Some(id) { return nose_picked(ask, p, sheet, s, [id.clone()], value, at)? }
     if animation.after_word(key, "swap:") is .Some(id) { return file_picked(ask, p, s, id, value)? }
-    let ids = seen_of(s, chosen)
+    let ids = sheet.free_ones(s, seen_of(s, chosen))?
     if ids.is_empty() { fail sheet.nothing_picked() }
-    sheet.need_free(s, ids)?
     if key == "face" { return nose_picked(ask, p, sheet, s, ids, value, at)? }
     if key == "steady" {
         if !STRENGTHS.any({ x => x.0 == value }) { return .Unknown }

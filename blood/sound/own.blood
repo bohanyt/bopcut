@@ -1,0 +1,133 @@
+/// What belongs to one take of a voice and not to the others: the volume somebody drew over its words, and its captions.
+///
+/// The clip keeps both for the takes that don't play. The one that is chosen has its own again. A new take has the volume
+/// of the one before as far as that is no matter of the words: where it fades out.
+namespace sound
+
+/// On the clip of a voice, a list with one of each take that played and does not now: its `media`, the keys of its `volume`,
+/// and its `captions`, each an edit as in the journal, that puts it on its track. Their times count from the start of the clip.
+priv const OWN: str = "voice.own"
+
+priv struct Own { media: str, volume: Option<project.Channel> = .None, captions: Vec<CaptionOf> = [] }
+
+/// A caption and the id of its track.
+priv struct CaptionOf { track: str, clip: project.Clip }
+
+priv fn owns_of(c: project.Clip) -> Vec<Own> {
+    let out: Vec<Own> = []
+    let .Some(.Json(text)) = c.params.get_view(OWN) else { return out }
+    let doc = std.json.Doc.parse(text) catch { _bad => return out }
+    let list = doc.root()
+    if !list.is_array() { return out }
+    let items = list.elems()
+    while items.next(list) is .Some(it) {
+        let one = Own { media: word_in(it, "media"), volume: volume_in(word_in(it, "volume")) }
+        let texts: Vec<str> = field_texts(it, "captions") catch { _wrong => [] }
+        for written in texts { if caption_in(written) is .Some(word) { one.captions.push(move word) } }
+        if !one.media.is_empty() { out.push(move one) }
+    }
+    out
+}
+
+priv fn volume_in(written: str) -> Option<project.Channel> {
+    if written.is_empty() { return .None }
+    let edit = project.Edit.parse(written) catch { _bad => return .None }
+    let .In { scene: _, edit: .SetClip { id: _, change: .Animation(change) } } = edit else { return .None }
+    let .Some(.One(channel)) = change.channels else { return .None }
+    .Some(channel.clone())
+}
+
+priv fn caption_in(written: str) -> Option<CaptionOf> {
+    let edit = project.Edit.parse(written) catch { _bad => return .None }
+    let .In { scene: _, edit: .InsertClip { track, clip, .. } } = edit else { return .None }
+    .Some(CaptionOf { track: track.clone(), clip: clip.view().to_owned() })
+}
+
+priv fn owns_value(all: Vec<Own>) -> Option<project.Value> {
+    let out: Vec<str> = []
+    for one in all {
+        let v = feature.Values.new()
+        v.text("media", one.media)
+        if one.volume is .Some(channel) { v.text("volume", project.Edit.set_clip("", "", .Animation(project.AnimationChange { path: "volume", channels: .Some(.One(channel.clone())) })).json()) }
+        if !one.captions.is_empty() { v.json("captions", list_json([project.Edit.insert_clip("", word.track, word.clip.clone(), .None).json() for word in one.captions])) }
+        out.push(v.done())
+    }
+    if out.is_empty() { .None } else { .Some(.Json("[${std.text.join(out, ",")}]")) }
+}
+
+/// The captions of these clips that can go, and their times from the start of the clip.
+priv fn captions_over(s: project.Scene, of: Vec<str>) -> Vec<CaptionOf> {
+    let out: Vec<CaptionOf> = []
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        if t.locked { continue }
+        for c in t.clips {
+            if c.locked || !(c.content is .Text(_)) { continue }
+            let .Some(id) = c.links.caption_of else { continue }
+            if !of.contains(id) { continue }
+            let voice = s.clip(id) ?? continue
+            let word = c.clone()
+            word.start = c.start.sub(voice.start)
+            out.push(CaptionOf { track: t.id.clone(), clip: move word })
+        }
+    }
+    out
+}
+
+/// Gives the clip `c` of a voice what belongs to the take `media` that it plays now, and keeps what belongs to `old`, the
+/// same clip with the take `before`, and its `captions`. Answers the captions that are to come back. What a person set stays
+/// for an agent.
+priv fn take_own(mut c: project.Clip, old: project.Clip, media: str, before: str, captions: Vec<CaptionOf>, may_change: bool) -> Vec<CaptionOf> {
+    let all = owns_of(old)
+    let back = all.find_index({ one => one.media == media })
+    let volume = volume_channel(old)
+    let own: Option<Own> = .None
+    if back is .Some(i) { own = .Some(all[i].clone()) }
+    all.retain({ one => one.media != media && one.media != before })
+    all.push(Own { media: before.clone(), volume: volume.clone(), captions: captions.clone() })
+    if owns_value(all) is .Some(value) { c.params.set(OWN, move value) }
+    if may_change {
+        let new: Option<project.Channel> = .None
+        if own is .Some(one) { new = one.volume.clone() } else if volume is .Some(channel) { new = .Some(with_length(old, channel, c.duration)) }
+        if new != volume { c = with_volume_keys(c, new ?? project.Channel {}) }
+    }
+    if own is .Some(one) { one.captions.clone() } else { [] }
+}
+
+/// The volume of a take for another one that is as long as `length`: it fades out at the end of that, and what was drawn
+/// before stays at its time while there is room for it.
+priv fn with_length(old: project.Clip, channel: project.Channel, length: tempo.Time) -> project.Channel {
+    let fade = fade_from(old, channel.keys)
+    // A beep that lasts to the end is no fade.
+    for i in fade..channel.keys.len() { if is_of_beep(channel.keys[i]) { fade = channel.keys.len() } }
+    let first = length
+    if fade < channel.keys.len() { first = channel.keys[fade].time.add(length).sub(old.duration) }
+    let keys: Vec<project.Keyframe> = []
+    for i in 0..channel.keys.len() {
+        let key = channel.keys[i].clone()
+        if i >= fade { key.time = key.time.add(length).sub(old.duration).max(tempo.Time.TICK.times(keys.len().to_i64())) } else if key.time >= first && key.time > tempo.Time.ZERO { continue }
+        keys.push(move key)
+    }
+    project.Channel { keys, ..channel.clone() }
+}
+
+/// Puts the captions of a take back over its clip, each on its track, or all of a track that is gone or full on a new one.
+priv fn bring_back(mut b: Bench, id: str, all: Vec<CaptionOf>) fails { No } {
+    let start = start_on(b, id)
+    let made: Map<str, str> = Map.new()
+    for one in all {
+        let word = one.clip.clone()
+        word.start = word.start.add(start)
+        word.links.caption_of = .Some(id.clone())
+        let track = made.get_cloned(one.track) ?? one.track.clone()
+        let to: timeline.Where = .New { at: .First }
+        if b.p.scenes[0].track(track) is .Some(t) { if t.kind == .Text && !t.locked && !t.clips.any({ x => x.start < word.end() && word.start < x.end() }) { to = .On(track.clone()) } }
+        let is_new = to is .New { .. }
+        // A take is never refused for its captions.
+        let edits = match try timeline.add(b.p.scenes[0], b.how, mut b.ids, move word, to) { .Ok(edits) => edits.clone(), .Err(_) => continue }
+        let ids = timeline.new_clips(edits)
+        use_edits(mut b, move edits)?
+        for new in ids { b.along.push(new.clone()) }
+        if is_new && !ids.is_empty() { if b.p.scenes[0].track_of(ids[0]) is .Some(t) { made.insert(one.track.clone(), t.to_owned()) } }
+    }
+}

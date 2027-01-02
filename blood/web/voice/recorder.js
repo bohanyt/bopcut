@@ -1,19 +1,16 @@
 // Records a voice: what the parts of the Sounds tab do (blood/sound/recorder.blood). The page gives it the preview, the
 // server and a way to draw; README.md has the list.
 
+import { Clocks } from "./clocks.js";
 import { zip } from "./files.js";
 import { Keeper } from "./keep.js";
 import { Follower, linesOf } from "./lines.js";
 import { judge, Listener } from "./listen.js";
-import { microphones, nameOf, openMicrophone } from "./microphone.js";
+import { microphones, nameOf, openMicrophone, watchMicrophones } from "./microphone.js";
 import { frameAt, layOut, samplesOf, wav } from "./track.js";
 
 /** Milliseconds between two tries to reach a server that is away. */
 const AGAIN = 5000;
-/** So long nothing came from the microphone, and time went on: the computer slept. Milliseconds. */
-const SLEPT = 3000;
-/** The clock of the computer was set when it is off by more than this from one that only counts. Milliseconds. */
-const SET = 500;
 /** Shorter than this is a press by mistake. Seconds. */
 const NOTHING = 0.2;
 export const COUNTS = [0, 1, 3, 5];
@@ -34,8 +31,8 @@ export class Recorder {
 	#now;
 	#steady;
 	#wait;
-	/** When the last piece came and when it was heard, in milliseconds of a clock that nobody sets, and how many came since nothing did for a while. */
-	#last = null;
+	/** The frame after the last piece of the take, or null before the first. */
+	#end = null;
 	#mic = null;
 	#listener = null;
 	/** Goes up with everything a person does: what still waits for something older gives up. */
@@ -52,9 +49,8 @@ export class Recorder {
 	#count = 0;
 	/** Set while the film goes back for a take that starts over; "stop" when a person ended it meanwhile. */
 	#over = "";
-	/** The take that is being made or saved, with its pieces' number and the writes that are still going on. */
+	/** The take that is being made or saved, with the writes that are still going on. */
 	#take = null;
-	#n = 0;
 	#writes = new Set();
 	/** The take when it is done: `{ parts, rate, from, to, length, problem, pauses, saves }`. */
 	#made = null;
@@ -85,7 +81,7 @@ export class Recorder {
 	#given = new Set();
 	#choice = { device: "", countIn: 3, quieter: false, tighten: false, muted: true };
 
-	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, now = Date.now, steady = now === Date.now ? () => performance.now() : now, wait = pause } = {}) {
+	constructor(page, { keep = new Keeper(), open = openMicrophone, list = microphones, watch = watchMicrophones, now = Date.now, steady = now === Date.now ? () => performance.now() : now, wait = pause } = {}) {
 		this.#page = page;
 		this.#keep = keep;
 		this.#open = open;
@@ -93,11 +89,13 @@ export class Recorder {
 		this.#now = now;
 		this.#steady = steady;
 		this.#wait = wait;
+		globalThis.addEventListener?.("pagehide", () => this.goes());
 		try {
 			Object.assign(this.#choice, JSON.parse(localStorage.getItem(REMEMBERED) ?? "{}"));
 		} catch {
 			// It asks again.
 		}
+		void watch(() => this.#others());
 	}
 
 	/** What `sound.panel`, `sound.press` and `sound.typed` want as `"recorder"`. */
@@ -302,6 +300,7 @@ export class Recorder {
 				device: this.#choice.device,
 				quieter: this.#choice.quieter,
 				heard: (piece) => this.#heard(turn, piece),
+				line: this.#keep.line(),
 				ended: () => this.#unplugged(turn),
 			});
 		} catch (error) {
@@ -330,6 +329,19 @@ export class Recorder {
 		return true;
 	}
 
+	/** Another microphone is there, or one may be used now. One that did not open is tried again, and so is the chosen one that was away. */
+	async #others() {
+		if (this.#phase !== "setup" || this.#told === "opening") return;
+		const turn = this.#turn;
+		const all = await this.#list();
+		if (turn !== this.#turn || this.#phase !== "setup") return;
+		const { device } = this.#choice;
+		const isBack = !!device && this.#mic?.device !== device && all.some(({ id }) => id === device);
+		if (!this.#mic || isBack) return this.#setup(this.#again, this.#from, this.#instead);
+		this.#devices = all;
+		this.#page.changed?.();
+	}
+
 	async #release() {
 		const mic = this.#mic;
 		this.#mic = null;
@@ -338,18 +350,7 @@ export class Recorder {
 
 	/** How far the clock of the computer was set since the take began. */
 	#set() {
-		const by = this.#now() - this.#steady() - (this.#take?.clocks ?? 0);
-		return Math.abs(by) > SET ? by : 0;
-	}
-
-	/** Whether the computer slept right before this piece. One that was begun before that comes first. */
-	#slept(piece) {
-		const last = this.#last;
-		const came = this.#steady();
-		const length = (piece.samples.length / this.#mic.rate) * 1000;
-		const since = last && came - last.came > SLEPT ? 0 : (last?.since ?? Infinity) + 1;
-		this.#last = { came, heard: piece.ms, since };
-		return !!last && since < 10 && piece.ms - last.heard - length > SLEPT;
+		return this.#take?.clocks.set ?? 0;
 	}
 
 	#heard(turn, given) {
@@ -358,13 +359,14 @@ export class Recorder {
 		let piece = given;
 		if (take?.turn === turn && take.state === "recording" && !take.slept) {
 			piece = { ...given, ms: given.ms - this.#set() };
-			if (this.#slept(piece)) {
+			if (take.clocks.slept(piece, this.#mic.rate)) {
 				// What was said until then is the take. After it the film and the voice are no longer together.
 				take.slept = true;
 				void this.stop("slept");
 				return;
 			}
-			const write = this.#keep.add(take.id, this.#n++, piece).finally(() => this.#writes.delete(write));
+			this.#end = piece.frame + piece.samples.length;
+			const write = this.#keep.add(take.id, piece).finally(() => this.#writes.delete(write));
 			this.#writes.add(write);
 		}
 		if (take?.whole && take.play && this.#phase === "recording" && this.#follower?.add(given.samples)) this.#page.onward?.();
@@ -384,6 +386,11 @@ export class Recorder {
 		await this.#release();
 		this.#devices = await this.#list();
 		this.#show("setup", "none");
+	}
+
+	/** The page ends, and may not wait: what was said until now goes to the thread that stores it. */
+	leave() {
+		if (this.#phase === "starting" || this.#phase === "recording") void this.#mic?.flush();
 	}
 
 	/** Closes the microphone. A take that is being made is ended and kept, never thrown away. */
@@ -434,11 +441,11 @@ export class Recorder {
 	/** From here on what is said is the take, and the film plays along. */
 	async #roll(about, isOver = false) {
 		const id = `${this.#now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-		const take = { id, ...about, state: "recording", rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), clocks: this.#now() - this.#steady(), play: null };
+		const take = { id, ...about, state: "recording", rate: this.#mic.rate, late: this.#mic.latency, started: this.#now(), clocks: new Clocks(this.#now, this.#steady), play: null };
 		this.#take = take;
-		this.#last = null;
-		this.#n = 0;
+		this.#end = null;
 		this.#made = null;
+		this.#keep.begin(take);
 		await this.#note(take);
 		if (take.whole) {
 			if (take.ends || take.state !== "recording") return;
@@ -489,6 +496,15 @@ export class Recorder {
 		}
 		void Promise.all(stored).then(() => this.#keep.drop(old.id));
 		await this.#roll({ turn, project, scene, at, again, instead, between, lines, line }, true);
+	}
+
+	/** The page goes this very moment. What was said until now and is not stored yet is kept, and found when it is opened again. */
+	goes() {
+		const take = this.#take;
+		if (!take || !["recording", "done"].includes(take.state)) return;
+		const tail = take.state === "recording" && !take.slept && this.#end !== null ? this.#mic?.tail?.(this.#end) : null;
+		const { turn, ends, slept, clocks, ...kept } = take;
+		this.#keep.hurry(kept, tail ? { ...tail, n: tail.frame, ms: tail.ms - this.#set() } : null);
 	}
 
 	#note(take) {
@@ -874,6 +890,7 @@ export class Recorder {
 			this.#take = take;
 			this.#made = made;
 			this.#turn++;
+			this.#page.found?.(take.lines ?? null);
 			return this.#show("recovery", "before");
 		}
 	}

@@ -32,8 +32,7 @@ priv fn picked_in(ask: std.json.DocNode, p: project.Project, s: project.Scene, s
     let ids = animation.picked(ask, s)?
     let kind = kind_of(p, s, ids)
     if kind == .Nothing { fail animation.stop(sheet.say("Select a 3D clip first.", "Pilih klip 3D dulu.")) }
-    sheet.need_free(s, ids)?
-    Picked { ids, kind }
+    Picked { ids: sheet.free_ones(s, ids)?, kind }
 }
 
 /// A press in the open 3D scene, with nothing selected.
