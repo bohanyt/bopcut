@@ -250,7 +250,7 @@ const DOES = {
 
 /** What is done alone, and how long is looked on: a film is written and handed over meanwhile, or is not done yet. */
 // No two are the same: what looks at files for Windows knows one again. It is so large that the window has to ask.
-const LARGE = (name) => `import("./save-as.js").then(({ saveAs }) => saveAs(new Blob([crypto.getRandomValues(new Uint8Array(64)), ...Array.from({ length: 16 }, () => new Uint8Array(5e7))]), "${name}"))`;
+const LARGE = (name) => `import("./save-as.js").then(({ saveAs }) => saveAs(new Blob([crypto.getRandomValues(new Uint8Array(64)), ...Array.from({ length: 12 }, () => new Uint8Array(5e7))]), "${name}"))`;
 const SOME = Date.now().toString(36);
 const PRESS = 'document.querySelector("#export .go").click()';
 const ALONE = {

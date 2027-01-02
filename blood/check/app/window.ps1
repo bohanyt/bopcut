@@ -190,6 +190,7 @@ if ($Times) {
 			if ($closes) { [void]$first.CloseMainWindow() }
 			$isOver = Wait-For 60 { if ($closes) { $first.HasExited } else { (Get-Ends).Count -gt $ends } }
 			"$n  $Kind  $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s  $(if (-not $isOver) { "STANDS" })  $((Get-Ends | Select-Object -Last 1) -replace "^.*Downloads.", '')"
+			if ($isOver -and (Get-Ends | Select-Object -Last 1) -notmatch ": Completed$") { throw "FAILED it did not come" }
 			if (-not $isOver) {
 				$stood++
 				foreach ($wait in 0, 10, 40) {
@@ -219,8 +220,14 @@ if ($Times) {
 			Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 } | ForEach-Object { "    $($_.Name) has $((Get-Item $_.FullName -Stream * | ForEach-Object { "$($_.Stream) $($_.Length)" }) -join ', ')" }
 		}
 		Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 -or $_.Name -match "crdownload|\.tmp$" } | Remove-Item -Force -ErrorAction SilentlyContinue
+		# The browser leaves what it had of the file, and has less room for the next one then.
+		if ($Kind -ne "stays") {
+			if (Test-Path "$data\window-log.txt") { Copy-Item "$data\window-log.txt" "$Out\window-log-$n.txt" }
+			$null = Wait-For 10 { @(Get-Views).Count -eq 0 }
+			Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+		}
 	}
-	"$stood of $Times stood still"
+	"$stood of $Times stood still or did not come"
 	exit [int]($stood -gt 0)
 }
 
@@ -471,7 +478,7 @@ Step "a download is not lost" {
 	Use-Page large
 	[void]$first.CloseMainWindow()
 	Test-That "the window waits for a download and closes" ($first.WaitForExit(120000))
-	Test-Download "a large file is there, whole" "^large.*\.zip$" 800000000
+	Test-Download "a large file is there, whole" "^large.*\.zip$" 600000000
 }
 
 Step "the window is ended hard" {
