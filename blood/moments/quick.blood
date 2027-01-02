@@ -13,7 +13,7 @@ priv const TOOLS: [Tool; 9] = [
     Tool { key: "captions", en: "Make captions", id: "Buat caption" },
     Tool { key: "duck", en: "Lower music under speech", id: "Kecilkan musik saat bicara" },
     Tool { key: "beats", en: "Show beats", id: "Tampilkan ketukan" },
-    Tool { key: "cut", en: "Cut to the beats", id: "Potong sesuai ketukan" },
+    Tool { key: "cut", en: "Cut to beats", id: "Potong sesuai ketukan" },
     Tool { key: "fade", en: "Fade in and out", id: "Masuk dan keluar pelan" },
 ]
 
