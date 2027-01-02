@@ -33,4 +33,5 @@ red subject daily 30s
 green native interface 54s
 green subject menu 10s
 green host modules 62s
+green native rules 92s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
