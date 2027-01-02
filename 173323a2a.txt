@@ -44,3 +44,48 @@ red subject cameras 75s
     |   cameras took 73.9 s
     | 
     | 15 checks, 4 failed, 75 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red host 41s
+    ! not ok 24 - a 16 MB file opens in under 0.5 s
+    ! error: 'the best of 6 was 510 ms'
+    ! --- FAILED: the host on the module of the checks
+    ---- log
+    | # Subtest: what is kept of a history has a limit, and makes room for itself where nothing is lost
+    | ok 23 - what is kept of a history has a limit, and makes room for itself where nothing is lost
+    |   ---
+    |   duration_ms: 6.89603
+    |   type: 'test'
+    |   ...
+    | # 15.6 MB opened in 1218, 1104, 633, 564, 510, 733 ms; memory 251 MB (16.1 times the file, 16 times reserved); the module grew it 0 times itself
+    | # without: 3449 ms, the module grew its memory 1 time(s) by itself
+    | # new module and 101 calls played in 1462 ms
+    | # 10000 clips, each 0 ticks on the next: a writer opened in 345 ms, a log in 788 ms; a step 0.34 ms at least, 0.49 ms in the middle
+    | # 10000 clips, each 20 ticks on the next: a writer opened in 457 ms, a log in 589 ms; a step 0.79 ms at least, 1.09 ms in the middle
+    | # Subtest: a 16 MB file opens in under 0.5 s
+    | not ok 24 - a 16 MB file opens in under 0.5 s
+    |   ---
+    |   duration_ms: 5961.121348
+    |   type: 'test'
+    |   location: 'host/blood/web/host/tests/memory.test.mjs:11:1'
+    |   failureType: 'testCodeFailure'
+    |   error: 'the best of 6 was 510 ms'
+    |   code: 'ERR_ASSERTION'
+    |   name: 'AssertionError'
+    |   expected: true
+    |   actual: false
+    |   operator: '=='
+    |   stack: |-
+    |     TestContext.<anonymous> (file://host/blood/web/host/tests/memory.test.mjs:31:9)
+    |     Test.runInAsyncScope (node:async_hooks:214:14)
+    |     Test.run (node:internal/test_runner/test:1047:25)
+    |     Test.start (node:internal/test_runner/test:944:17)
+    |     startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)
+    |   ...
+    | # Subtest: without memory grown ahead the same file opens slower
+    | ok 25 - without memory grown ahead the same file opens slower
+    |   ---
+    |   duration_ms: 4012.923777
+    |   type: 'test'
+    |   ...
+    | # Subtest: a trap on a 16 MB project: the journal plays in under two seconds
+    | ok 26 - a trap on a 16 MB project: the journal plays in under two seconds
+    |   ---
