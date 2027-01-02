@@ -17,7 +17,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { mkdir, readdir, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
+import { copyFile, link, mkdir, readdir, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { availableParallelism, constants, setPriority } from "node:os";
 import { renameSoon } from "./disk.js";
 import { ONLY_MEDIA } from "./only-media.js";
@@ -253,6 +253,17 @@ export class Small {
 		// When it was used last.
 		await utimes(at, new Date(), new Date()).catch(() => {});
 		return at;
+	}
+
+	/** The file at `from` has a twin at `to` now, which is read from then on: the copy of the one is that of the other too. */
+	async moved(from, to) {
+		const [was, is] = await Promise.all([from, to].map((path) => this.#keyOf(path)));
+		if (!was || !is) return;
+		for (const ending of ["mp4", "no"]) {
+			const [old, now] = [was, is].map((key) => `${this.folder}/${key}.${ending}`);
+			// A help only: without it another one is made.
+			if (existsSync(old) && !existsSync(now)) await link(old, now).catch(() => copyFile(old, now)).catch(() => {});
+		}
 	}
 
 	/** What is still to make of these files: `{ files, seconds, bytes }`, how long it takes and how large the copies are, about. */

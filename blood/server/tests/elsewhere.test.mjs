@@ -1,8 +1,9 @@
 // Files that a project plays from another disk, and bringing them into it while everybody works on (elsewhere.js):
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/elsewhere.test.mjs
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
-import { appendFile, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, cp, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { Elsewhere } from "../elsewhere.js";
@@ -147,6 +148,35 @@ test("a file that is written meanwhile is copied again", TIME, async (t) => {
 	const one = bin().find(({ id }) => id === "second");
 	assert.equal(one.bytes, 64 * MB + 11);
 	assert.ok((await readFile(one.path)).subarray(-11).equals(Buffer.from("and its end")));
+});
+
+test("while files are copied the end of the editor is told of it, one project waits for the other, and a small copy goes along", TIME, async (t) => {
+	const { elsewhere, agents, root, id, bin, media } = await apart(t, { first: 96 * MB });
+	const { small, outside } = agents;
+	small.set({ on: true });
+	small.pause(600);
+	t.after(() => small.close());
+	const [{ path: was }] = bin();
+	// As one that was made of the film there is called.
+	const { size, mtimeNs } = await stat(was, { bigint: true });
+	await writeFile(`${small.folder}/${createHash("sha256").update(`${was}\n${size}\n${mtimeNs}`).digest("hex").slice(0, 32)}.mp4`, "small");
+	assert.ok(await small.ready(was));
+	// A second project that plays another file there.
+	const other = `${id.slice(0, 20)}-two`;
+	await cp(`${root}/${id}`, `${root}/${other}`, { recursive: true });
+	await writeFile(`${media}/other.mp4`, bytesOf(1000, "other"));
+	outside.setKept(other, "media", { files: bin().map((file) => ({ ...file, id: "other", path: `${media}/other.mp4` })) });
+	assert.deepEqual(agents.under, []);
+	await elsewhere.start(id);
+	await until(async () => ((await elsewhere.of(id)).copying?.copied ?? 0) > 0, "it is being copied");
+	assert.equal((await elsewhere.start(other)).copying.waits, true, "one that waits says so");
+	assert.equal((await elsewhere.of(id)).copying.waits, undefined, "and one that is being copied does not");
+	assert.deepEqual(agents.under, ["file"]);
+	await Promise.all([over(elsewhere, id), over(elsewhere, other)]);
+	assert.deepEqual(agents.under, []);
+	const [{ path, copied }] = bin();
+	assert.ok(copied && path !== was);
+	assert.equal(await readFile(await small.ready(path), "utf8"), "small", "nobody makes the small copy again");
 });
 
 test("files that do not fit are not begun, and one the project lets go of meanwhile is not put into it", TIME, async (t) => {

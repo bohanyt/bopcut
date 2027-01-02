@@ -1034,7 +1034,7 @@ export class Agents {
 	get under() {
 		const jobs = [...this.#jobs].filter(([, { over }]) => !over).map(([key]) => (/^(fetch|full) /.test(key) ? "file" : "work"));
 		const calls = [...this.#places.values()].some(({ busy }) => busy > 0) ? ["work"] : [];
-		return [...new Set([...jobs, ...calls, ...(this.small.isMaking ? ["small"] : [])])];
+		return [...new Set([...jobs, ...calls, ...(this.elsewhere.isBusy ? ["file"] : []), ...(this.small.isMaking ? ["small"] : [])])];
 	}
 
 	/**

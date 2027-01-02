@@ -73,9 +73,14 @@ export class Elsewhere {
 		return out;
 	}
 
-	/** How far a copying is: `{ files, bytes, done, copied }`, `done` files and `copied` bytes of them. */
-	#farOf({ files, bytes, done, copied }) {
-		return { files, bytes, done, copied };
+	/** Whether something is being copied or waits for it: the end of the editor would cut it off, and nobody begins it again. */
+	get isBusy() {
+		return this.#jobs.size > 0;
+	}
+
+	/** How far a copying is: `{ files, bytes, done, copied }`, `done` files and `copied` bytes of them. With `waits` another project comes first. */
+	#farOf({ files, bytes, done, copied, began }) {
+		return { files, bytes, done, copied, ...(!began && { waits: true }) };
 	}
 
 	/**
@@ -215,7 +220,7 @@ export class Elsewhere {
 				if (isSame && (await stat(part)).size === before.size) {
 					// By its time a newer one of the older editor is known from it (takeover.js).
 					await utimes(part, before.atime, before.mtime).catch(() => {});
-					return await this.#settle(project, one, part, before.size);
+					return await this.#settle(project, one, { from, part, size: before.size });
 				}
 			} finally {
 				// It has another name when all went well.
@@ -251,14 +256,16 @@ export class Elsewhere {
 		}
 	}
 
-	async #settle(project, one, part, size) {
-		const { files, outside, rooms } = this.#agents;
+	async #settle(project, one, { from, part, size }) {
+		const { files, outside, rooms, small } = this.#agents;
 		// It keeps its name, so that the project counts as edited by nobody (`isEdited`).
 		const wanted = basename(one.path);
 		const taken = new Set((await files.copies(project)).map((name) => name.toLowerCase()));
 		let name = wanted;
 		for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = wanted.replace(/(\.[^.]*)?$/, (ending) => ` (${n})${ending}`);
 		const to = await files.settle(project, part, name);
+		// Its small copy is called after the place.
+		await small?.moved(from, to);
 		// Another file than the one that was brought in once.
 		const isOther = one.bytes !== undefined && one.bytes !== size;
 		const { unread: _, ...facts } = isOther ? await files.facts(to).catch(() => ({})) : {};
