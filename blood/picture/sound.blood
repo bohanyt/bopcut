@@ -136,7 +136,7 @@ pub fn Picture.sounds(mut pic: Picture, p: project.Project, scene: str, from: te
     follow_project(mut pic, p)
     let out: Vec<Sound> = []
     let .Some(s) = p.scene(scene) else { return out }
-    gather(Ear { pic, p, media }, s, Around { shift: 0, first: from.ticks, last: to.ticks, opens: std.i64.MIN, closes: std.i64.MAX, scenes: [], within: [], levels: [], buses: [] }, mut out)
+    gather(Ear { pic, p, media }, s, Around { shift: 0, first: from.ticks, last: to.ticks, opens: std.i64.MIN, closes: std.i64.MAX, goes_in: false, goes_out: false, scenes: [], within: [], levels: [], buses: [] }, mut out)
     out
 }
 
@@ -158,6 +158,9 @@ priv struct Around {
     last: i64
     opens: i64
     closes: i64
+    /// Another piece of the same compound clip goes on with the sound where this one opens, and where it closes.
+    goes_in: bool
+    goes_out: bool
     scenes: Vec<str>
     within: Vec<str>
     levels: Vec<Level>
@@ -195,9 +198,11 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
                 joined.push(run.first.clone())
                 let opens = std.num.max(around.opens, run.start + around.shift)
                 let closes = std.num.min(around.closes, run.end + around.shift)
+                let goes_in = if opens > run.start + around.shift { around.goes_in } else { is_compound_kept_up(ear, s, c, run.start, false) }
+                let goes_out = if closes < run.end + around.shift { around.goes_out } else { is_compound_kept_up(ear, s, c, run.end, true) }
                 let within = around.within.clone()
                 within.push(run.first)
-                gather(ear, inner, Around { shift: begins - c.trim_start.ticks, first: around.first, last: around.last, opens, closes, scenes, within, levels, buses }, mut out)
+                gather(ear, inner, Around { shift: begins - c.trim_start.ticks, first: around.first, last: around.last, opens, closes, goes_in, goes_out, scenes, within, levels, buses }, mut out)
                 continue
             }
             let heard = sound_alone(c, ear.media) ?? continue
@@ -207,8 +212,8 @@ priv fn gather(ear: Ear, s: project.Scene, around: Around, mut out: Vec<Sound>) 
             heard.buses = move buses
             heard.begins = begins
             heard.levels = move levels
-            heard.cut_in = opens > begins || (c.trim_start.ticks > 0 && !is_kept_up(ear, s, heard, c.start.ticks, false))
-            heard.cut_out = closes < begins + c.duration.ticks || (c.trim_end.ticks > 0 && !is_kept_up(ear, s, heard, c.start.ticks + c.duration.ticks, true))
+            heard.cut_in = if opens > begins { !around.goes_in } else { c.trim_start.ticks > 0 && !is_kept_up(ear, s, heard, c.start.ticks, false) }
+            heard.cut_out = if closes < begins + c.duration.ticks { !around.goes_out } else { c.trim_end.ticks > 0 && !is_kept_up(ear, s, heard, c.start.ticks + c.duration.ticks, true) }
             tell_volume(mut heard)
             out.push(move heard)
         }
@@ -238,6 +243,25 @@ priv fn is_kept_up(ear: Ear, s: project.Scene, one: Sound, at: i64, after: bool)
             if other.source != one.source || (after && other.fade_in > 0.0) || (!after && other.fade_out > 0.0) { continue }
             if std.f64.abs(other.source_at(now) - one.source_at(mine)) > SAME { continue }
             if std.f64.abs(level_at(other.levels[0], now) - level_at(one.levels[0], mine)) <= AS_LOUD { return true }
+        }
+    }
+    false
+}
+
+/// The same for a compound clip at `at`: where its volume has keys, or is another one, its pieces are not one sound.
+priv fn is_compound_kept_up(ear: Ear, s: project.Scene, one: project.Clip, at: i64, after: bool) -> bool {
+    let .Compound { scene: mine, .. } = one.content else { return false }
+    let .Some(index) = index_in(ear.pic, s.id) else { return false }
+    let places = s.track_places()
+    for n in 0..places.len() {
+        let t = s.track_at(places[n]) ?? continue
+        if t.muted || hides_sound(s, t) { continue }
+        for i in if after { playing_in(index.tracks[n], t.clips, at, at + 1) } else { playing_in(index.tracks[n], t.clips, at - 1, at) } {
+            let c = t.clips[i]
+            let .Compound { scene: other, .. } = c.content else { continue }
+            if other != mine || c.id == one.id || (if after { c.start.ticks } else { c.end().ticks }) != at { continue }
+            if c.start.sub(c.trim_start) != one.start.sub(one.trim_start) || c.hidden || is_muted(c) || is_off_with_clip(s, c) { continue }
+            if std.f64.abs(level_at(level_of(c, c.start.ticks), at.to_f64()) - level_at(level_of(one, one.start.ticks), at.to_f64())) <= AS_LOUD { return true }
         }
     }
     false
