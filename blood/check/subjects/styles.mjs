@@ -272,6 +272,8 @@ export default async function (page, check) {
 		await page.key("Escape");
 		await page.key("Control+b");
 		equal(await clips(), 10, "clips after Ctrl+B with none selected");
+		// Where a title, a video and the music play.
+		await page.go(6);
 		await page.key("Control+Shift+b");
 		equal(await clips(), 13, "clips after Ctrl+Shift+B");
 		await page.key("Control+z");
