@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [blood-joined]
-    paths: ['blood/web/sources/export.js', 'blood/web/sources/show.js', 'blood/web/sources/video.js', 'blood/web/sources/lean.js', 'blood/web/sources/sound.js', 'blood/web/sources/clock*.js', 'blood/web/sources/breaks.js', 'blood/web/sources/lead.js', 'blood/check/sources/ten-run.mjs', 'blood/check/sources/unseen-run.mjs', 'blood/check/sources/sync-run.mjs', 'blood/check/sources/card-run.mjs', 'blood/web/gpu/stage.js', 'blood/web/gpu/drawer.js', '.github/workflows/blood-long.yml']
+    paths: ['blood/web/sources/export.js', 'blood/web/sources/show.js', 'blood/web/sources/video.js', 'blood/web/sources/lean.js', 'blood/web/sources/sound.js', 'blood/web/sources/clock*.js', 'blood/web/sources/breaks.js', 'blood/web/sources/lead.js', 'blood/web/encode/**', 'blood/server/encode/**', 'blood/check/sources/ten-run.mjs', 'blood/check/sources/unseen-run.mjs', 'blood/check/sources/sync-run.mjs', 'blood/check/sources/card-run.mjs', 'blood/web/gpu/stage.js', 'blood/web/gpu/drawer.js', '.github/workflows/blood-long.yml']
 
 permissions:
   contents: read

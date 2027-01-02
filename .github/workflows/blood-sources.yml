@@ -11,7 +11,7 @@ on:
         default: ''
   push:
     branches: [gpu-drawer, blood-gabung, blood-joined, blood-drawer]
-    paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/media-http.js', '.github/workflows/blood-sources.yml']
+    paths: ['blood/web/sources/**', 'blood/check/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/web/encode/**', 'blood/server/encode/**', 'blood/check/encode/**', 'blood/server/media-http.js', '.github/workflows/blood-sources.yml']
 
 permissions:
   contents: read
