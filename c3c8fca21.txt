@@ -98,4 +98,6 @@ green sources video 51s
 green sources colours 7s
 green sources sound 24s
 green sources export 8s
+green sources cutout 97s
+green sources formats 15s
 note not run here, though their files changed: blood-fonts
