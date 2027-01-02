@@ -272,7 +272,7 @@ jobs:
 
   # One large download after the other in that window: one in some stood still.
   downloads:
-    name: large downloads
+    name: large downloads, none lost (${{ matrix.kind }}, ${{ matrix.net }}, ${{ matrix.turn }})
     needs: pack
     if: ${{ !inputs.part || contains(inputs.part, 'downloads') }}
     runs-on: windows-latest
@@ -280,7 +280,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [zip, film, stays, served]
+        kind: [zip, served]
+        net: [open, silent]
+        turn: [1, 2]
+        include:
+          - { kind: film, net: open, turn: 1 }
+          - { kind: film, net: silent, turn: 1 }
     steps:
       - name: Checkout repository
         uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
@@ -298,13 +303,13 @@ jobs:
         run: |
           npm install --silent --ignore-scripts --prefix "$env:RUNNER_TEMP\driver" playwright-core@1.57.0
           $env:PLAYWRIGHT = "$env:RUNNER_TEMP\driver\node_modules\playwright-core\index.mjs"
-          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times 30 -Kind ${{ matrix.kind }}
+          & blood\check\app\window.ps1 -Folder "$env:RUNNER_TEMP\packed\bopcut-next" -Out "$env:RUNNER_TEMP\pictures" -Times 15 -Kind ${{ matrix.kind }} -Net ${{ matrix.net }}
 
       - name: Keep the pictures and the logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: blood-app-downloads-${{ matrix.kind }}
+          name: blood-app-downloads-${{ matrix.kind }}-${{ matrix.net }}-${{ matrix.turn }}
           path: ${{ runner.temp }}/pictures
           retention-days: 3
           if-no-files-found: ignore

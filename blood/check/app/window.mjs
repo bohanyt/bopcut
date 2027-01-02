@@ -221,6 +221,7 @@ const DOES = {
 	// A quiet sound of 250 MB.
 	async given(page) {
 		const sound = Buffer.alloc(250e6);
+		sound.writeDoubleLE(Math.random(), 1000);
 		wav(1, () => 0).copy(sound, 0, 0, 44);
 		sound.writeUInt32LE(sound.length - 8, 4);
 		sound.writeUInt32LE(sound.length - 44, 40);
@@ -248,16 +249,18 @@ const DOES = {
 };
 
 /** What is done alone, and how long is looked on: a film is written and handed over meanwhile, or is not done yet. */
-const LARGE = (name) => `import("./save-as.js").then(({ saveAs }) => saveAs(new Blob(Array.from({ length: 5 }, () => new Uint8Array(5e7))), "${name}"))`;
+// No two are the same: what looks at files for Windows knows one again.
+const LARGE = (name) => `import("./save-as.js").then(({ saveAs }) => saveAs(new Blob([crypto.getRandomValues(new Uint8Array(64)), ...Array.from({ length: 5 }, () => new Uint8Array(5e7))]), "${name}"))`;
+const SOME = Date.now().toString(36);
 const PRESS = 'document.querySelector("#export .go").click()';
 const ALONE = {
 	press: [PRESS, 4000],
 	"press-now": [PRESS, 300],
 	// A large file of the page, as it gives all of them to the person: it takes its time to be on the disk.
 	large: [LARGE("large.zip"), 0],
-	"large-zip": [LARGE("large.zip"), 0],
-	"large-stays": [LARGE("large.zip"), 0],
-	"large-film": [LARGE("large.mp4"), 0],
+	"large-zip": [LARGE(`large ${SOME}.zip`), 0],
+	"large-stays": [LARGE(`large ${SOME}.zip`), 0],
+	"large-film": [LARGE(`large ${SOME}.mp4`), 0],
 	// One that the server sends: the project as one file.
 	"large-served": ['import("./save-as.js").then(({ download }) => download(new URL("../projects/" + new URLSearchParams(location.search).get("shared") + "/file", location.href).href))', 0],
 };

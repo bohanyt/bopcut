@@ -1,8 +1,9 @@
 # Opens the packed editor by bopcut.exe, as a double press on it does, and looks at its window:
-#   window.ps1 -Folder <bopcut-next> -Out <folder for pictures and logs> [-Times <many> -Kind <zip, film, stays or served>]
-# With -Times it only has a large file downloaded so often, and says of each one how long it took.
+#   window.ps1 -Folder <bopcut-next> -Out <folder for pictures and logs> [-Times <many> -Kind <zip, film, stays or served> -Net <open or silent>]
+# With -Times it only has a large file downloaded so often, and says of each one how long it took. With -Net silent nobody
+# outside of the computer answers the browser meanwhile.
 # What is in the page is looked at by window.mjs, through the port for that of WebView2.
-param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out, [int]$Times = 0, [string]$Kind = "zip")
+param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out, [int]$Times = 0, [string]$Kind = "zip", [string]$Net = "open")
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
 
@@ -36,6 +37,8 @@ $data = Join-Path $env:RUNNER_TEMP "window data"
 $port = 9333
 $env:BOPCUT_NEXT_DATA = $data
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --use-fake-device-for-media-stream --enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
+# An address that nobody has: who asks it waits.
+if ($Net -eq "silent") { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --host-resolver-rules="MAP * 10.255.255.1, EXCLUDE 127.0.0.1"' }
 $exe = "$Folder\bopcut.exe"
 
 function Test-That($what, $is) { if ($is) { "ok    $what" } else { throw "FAILED $what" } }
@@ -165,12 +168,14 @@ function Open-Window {
 # One large file after the other: as zip or film the page has it and the window is closed at once, one stays open, and one
 # comes from the editor.
 if ($Times) {
-	$log = "$data\window-log.txt"
-	function Get-Ends { @(Get-Content $log -ErrorAction SilentlyContinue | Where-Object { $_ -match "Download to .*: \w+" }) }
+	function Get-Ends { @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "Download to .*: \w+" }) }
 	$stood = 0
 	for ($n = 1; $n -le $Times; $n++) {
 		try {
 			if (-not $first -or $first.HasExited) {
+				# A computer that never had the editor: what the browser learned of files is forgotten.
+				$data = Join-Path $env:RUNNER_TEMP "window data $n"
+				$env:BOPCUT_NEXT_DATA = $data
 				$first = Start-Process $exe -PassThru
 				$null = $first.Handle
 				Use-Page open | Out-Null
@@ -208,9 +213,9 @@ if ($Times) {
 			$first = $null
 			Start-Sleep 2
 		}
+		Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "stands still" } | ForEach-Object { "    $_" }
 		Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 -or $_.Name -match "crdownload|\.tmp$" } | Remove-Item -Force -ErrorAction SilentlyContinue
 	}
-	if (Test-Path $log) { Copy-Item $log $Out }
 	"$stood of $Times stood still"
 	exit [int]($stood -gt 0)
 }
