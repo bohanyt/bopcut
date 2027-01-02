@@ -252,6 +252,8 @@ export const FALLS = {
 	/** The page is loaded again and again, before the one before it was there: by somebody who is in a hurry. */
 	async hurry(world, random) {
 		const [tab] = world.tabs;
+		// A page that is left while it loads gets the rest of it refused.
+		world.isRough = true;
 		await again(world, tab, async () => {
 			for (let n = 1 + random.below(4); n > 0; n -= 1) {
 				await tab.evaluate(() => setTimeout(() => location.reload())).catch(() => {});
