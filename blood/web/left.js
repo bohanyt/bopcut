@@ -30,11 +30,22 @@ function put(key, value) {
 /** Keeps the steps of a seat that wait, as long as they do. `waits()` is called with each step; nothing runs while none waits. */
 export class Waiting {
 	#timer = null;
-	/** The counts of the first and the last step that were kept, or "". */
+	/** The counts of the first and the last step that were kept, or "". Null: something is kept, and it is not known what. */
 	#has = "";
 
 	constructor(seat, project) {
 		Object.assign(this, { seat, project });
+	}
+
+	/** What was kept of this writer before is this seat's now. It goes, or is written anew, once it is clear what still waits: until then another tab finds it. */
+	tookOver() {
+		this.#has = null;
+		if (!this.seat.host.pending.size) return this.keep();
+		this.waits();
+		this.seat.settled().then(
+			() => this.keep(),
+			() => {},
+		);
 	}
 
 	waits() {
@@ -68,27 +79,33 @@ export class Waiting {
 	}
 }
 
+const namesOf = (project) => Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((name) => name?.startsWith(`${BEGINS}${project}.`));
+
 /**
  * What a page that is gone kept of this project, as `take` of host/keep.js gives it, or null. `isFree(writer)` answers
- * whether no page has that name any more, and holds it then. It stays kept until the new page says otherwise (`Waiting.keep`).
+ * whether no page has that name any more, and holds it then. It stays kept until `Waiting.tookOver` of the new page.
  */
 export async function leftBy(project, isFree) {
+	let names = [];
 	try {
-		const names = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((name) => name?.startsWith(`${BEGINS}${project}.`));
-		for (const name of names) {
+		names = namesOf(project);
+	} catch {
+		// Nothing can be kept in this browser.
+	}
+	for (const name of names)
+		try {
 			const value = JSON.parse(storage.getItem(name));
 			if (value?.v === 1 && value.steps?.length && name === keyOf(project, value.writer) && (await isFree(value.writer))) return value;
+		} catch {
+			// Another version wrote it.
 		}
-	} catch {
-		// Nothing can be kept in this browser, or another version wrote it.
-	}
 	return null;
 }
 
-/** The page has it, in the same tab or from there. */
-export function forget(project, writer) {
+/** The project was deleted: another one may get its name, and has nothing to do with these. */
+export function forgetProject(project) {
 	try {
-		storage.removeItem(keyOf(project, writer));
+		for (const name of namesOf(project)) storage.removeItem(name);
 	} catch {
 		// See above.
 	}

@@ -7,6 +7,7 @@ import { elsewhereOn } from "./elsewhere.js";
 import { askNew } from "./home-new.js";
 import { askAway, askName, showAbout, showMenu } from "./home-asks.js";
 import { lengthOf } from "./project-facts.js";
+import { forgetProject } from "./left.js";
 import { olderOn } from "./older.js";
 import { inWords } from "./refusals.js";
 import { hasServer } from "./server-there.js";
@@ -183,7 +184,7 @@ async function withAll(some, work) {
 }
 const copyAll = (some) => withAll(some, (one) => ask(one, "POST", { copy: true }));
 const putAway = (some) => withAll(some, (one) => ask(one, "POST", { archived: !one.archived }));
-const removeAll = (some) => askAway(some.map(({ name }) => name), () => withAll(some, (one) => (alone ? alone.remove(one.id).catch((error) => tell(`${one.name}: ${error.message}`)) : ask(one, "DELETE"))));
+const removeAll = (some) => askAway(some.map(({ name }) => name), () => withAll(some, (one) => (alone ? alone.remove(one.id).catch((error) => tell(`${one.name}: ${error.message}`)) : ask(one, "DELETE").then((gone) => gone && forgetProject(one.id)))));
 
 function actionsOf(project) {
 	const one = [project];

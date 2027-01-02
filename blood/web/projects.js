@@ -18,7 +18,7 @@ import {
 import { readAgain } from "./back.js";
 import { holdClose } from "./before-close.js";
 import { take } from "./host/keep.js";
-import { forget, leftBy, Waiting } from "./left.js";
+import { leftBy, Waiting } from "./left.js";
 import { media } from "./media.js";
 import { asKnown, isForServer, openFile, openOrRemake, remaking } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
@@ -127,9 +127,9 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	const host = await newHost();
 	// What the page before this one had not sent yet, when the editor changed to another version.
 	const own = take(storage, id);
-	// Or what a tab that is gone could not send any more.
-	const left = own ? null : await leftBy(id, (writer) => !!navigator.locks && holdName(`${id} ${writer}`));
-	const kept = own ?? left;
+	// Or what a tab that is gone could not send any more: that counts more than the history of a page that owes nothing.
+	const left = own?.steps.length ? null : await leftBy(id, (writer) => !!navigator.locks && holdName(`${id} ${writer}`));
+	const kept = left ?? own;
 	const writer = await ownName(id, kept?.writer);
 	const joining = new Seat({
 		host,
@@ -162,8 +162,8 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	seat = joining;
 	shared = { id, base };
 	waiting = waits;
-	if (kept) forget(id, writer);
-	if (joining.host.pending.size) waits.waits();
+	if (kept) waits.tookOver();
+	else if (joining.host.pending.size) waits.waits();
 	use(host);
 	comeBack(id);
 	if (left && joining.host.pending.size) send({ kind: "note", text: say("Changes that were not stored before are here again.", "Perubahan yang tadi belum tersimpan sudah ada lagi.") });
