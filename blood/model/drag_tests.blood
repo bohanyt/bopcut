@@ -83,3 +83,26 @@ test "a camera that stands still gets a view for its whole clip, and nothing is 
     assert seen_as(c, id, "cameraOrbit", 0.0) == 25.0 && seen_as(c, id, "y", 0.0) == -30.0
     if c.project.scenes[1].clip(id) is .Some(x) { assert x.animations.is_empty() } else { assert false }
 }
+
+test "a keyframe in the middle of a soft move leaves the move as it was, and another view there is reached as softly" {
+    let c = stage()
+    assert dragged(mut c, 0.0, r#""view":{"cameraOrbit":0,"cameraDistance":4}"#).starts_with("ok")
+    let .Some(id) = shown_of(c.project.scenes[1], CAMERA, tempo.Time.ZERO) else { assert false; return }
+    assert dragged(mut c, 0.0, r#""view":{},"keys":true"#).starts_with("ok")
+    assert dragged(mut c, 2.0, r#""view":{"cameraOrbit":40}"#).starts_with("ok")
+    let v = animation.for_clips(c.project.scenes[1], [id.clone()])
+    v.text("set", "cameraOrbit")
+    v.json("at", "0")
+    v.text("ease", "ease-in-out")
+    let t = animation.turn_of(c.project)
+    t.send("ease", v) catch { _wrong => { assert false; return } }
+    assert carried_out(mut c, t.done("Ease")) == "ok Ease"
+    let other = project.Client.alone(c.project.clone())
+    let at: Vec<f64> = [0.2, 0.5, 0.8, 1.2, 1.6, 1.9]
+    let was: Vec<f64> = [seen_as(c, id, "cameraOrbit", x) for x in at]
+    assert dragged(mut c, 0.6, r#""view":{},"keys":true"#) == "ok Camera keyframe"
+    for i in 0..at.len() { assert std.f64.abs(seen_as(c, id, "cameraOrbit", at[i]) - was[i]) < 0.1 }
+    // With another view in the middle it arrives there and leaves as softly as at the ends.
+    assert dragged(mut other, 1.0, r#""view":{"cameraOrbit":-60}"#).starts_with("ok")
+    assert std.f64.abs(seen_as(other, id, "cameraOrbit", 0.98) + 60.0) < 1.0 && std.f64.abs(seen_as(other, id, "cameraOrbit", 1.02) + 60.0) < 1.0
+}

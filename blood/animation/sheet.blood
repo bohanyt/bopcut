@@ -440,6 +440,72 @@ priv fn key_json(f: Found, time: tempo.Time, x: project.Value) -> str {
 
 priv fn value_json(x: project.Value) -> str { if x is .Number(n) { exact(n) } else { said_as_json(x) } }
 
+/// After a new keyframe at `at` on a clip that was `was`: the way it is in the middle of goes on as it did. With the value
+/// that was there both halves together are the curve from before; with another one each of them gets that curve.
+pub fn Turn.keep_curve(mut t: Turn, scene: str, was: project.Clip, name: str, at: tempo.Time) fails { Stop } {
+    let p = t.now.clone()
+    let s = p.scene(scene) ?? return
+    let c = s.clip(was.id) ?? return
+    let time = here(was, at) ?? return
+    for f in settings_of(s, was, name)? {
+        if f.is_choice || f.is_color { continue }
+        let keys = lanes_of(was, f)[0].channel.keys.clone()
+        if keys.any({ k => k.time.sub(time).abs() <= nearly(p) }) { continue }
+        let i = keys.find_index({ k => k.time > time }) ?? continue
+        if i == 0 { continue }
+        let (a, b) = (keys[i - 1].clone(), keys[i].clone())
+        let whole = ease_from_keys(keys, i - 1)
+        let first = a.value.number() ?? continue
+        let last = b.value.number() ?? continue
+        let between = plain_value(was, f, time).number() ?? continue
+        let now = plain_value(c, f, time).number() ?? continue
+        let halves: [(tempo.Time, str); 2] = match whole {
+            .Line | .Bounce => continue
+            .Hold => [(a.time, "\"hold\""), (time, "\"hold\"")]
+            .Curve { x1, y1, x2, y2 } => if std.f64.abs(now - between) < 0.0005 {
+                let share = time.sub(a.time).ticks.to_f64() / b.time.sub(a.time).ticks.to_f64()
+                let (one, other) = cut_curve(x1, y1, x2, y2, share)
+                [(a.time, one), (time, other)]
+            } else { [(a.time, four(x1, y1, x2, y2)), (time, four(x1, y1, x2, y2))] }
+        }
+        for (from, ease) in halves {
+            if ease.is_empty() { continue }
+            let v = for_clips(s, [was.id.clone()])
+            v.text("set", f.path)
+            v.json("at", exact(from.to_seconds()))
+            v.json("ease", ease)
+            t.send("ease", v)?
+        }
+    }
+}
+
+priv fn four(x1: f64, y1: f64, x2: f64, y2: f64) -> str { "[${exact(x1)},${exact(y1)},${exact(x2)},${exact(y2)}]" }
+
+/// The two parts of a curve that is cut where `share` of its time is over, each as a curve of its own. Empty for a part
+/// that goes nowhere.
+priv fn cut_curve(x1: f64, y1: f64, x2: f64, y2: f64, share: f64) -> (str, str) {
+    let low: f64 = 0.0
+    let high: f64 = 1.0
+    for _ in 0..50 {
+        let u = (low + high) / 2.0
+        let x = 3.0 * (1.0 - u) * (1.0 - u) * u * x1 + 3.0 * (1.0 - u) * u * u * x2 + u * u * u
+        if x < share { low = u } else { high = u }
+    }
+    let u = (low + high) / 2.0
+    let (ax, ay) = (x1 * u, y1 * u)
+    let (bx, by) = (on_the_way(x1, x2, u), on_the_way(y1, y2, u))
+    let (cx, cy) = (on_the_way(x2, 1.0, u), on_the_way(y2, 1.0, u))
+    let (dx, dy) = (on_the_way(ax, bx, u), on_the_way(ay, by, u))
+    let (ex, ey) = (on_the_way(bx, cx, u), on_the_way(by, cy, u))
+    let (x, y) = (on_the_way(dx, ex, u), on_the_way(dy, ey, u))
+    if x < 0.000001 || x > 0.999999 { return ("", "") }
+    let one = if std.f64.abs(y) < 0.000001 { "" } else { four(ax / x, ay / y, dx / x, dy / y) }
+    let other = if std.f64.abs(1.0 - y) < 0.000001 { "" } else { four((ex - x) / (1.0 - x), (ey - y) / (1.0 - y), (cx - x) / (1.0 - x), (cy - y) / (1.0 - y)) }
+    (one, other)
+}
+
+priv fn on_the_way(a: f64, b: f64, share: f64) -> f64 { a + (b - a) * share }
+
 /// Sets a setting of the clips. One with keyframes gets one at the playhead, so the playhead has to be over the clip.
 /// A number is held to what the setting can have. The two sides of a size keep their proportion, and a mirrored one
 /// stays mirrored.

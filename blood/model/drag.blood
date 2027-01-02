@@ -155,6 +155,8 @@ priv fn see_from(ask: std.json.DocNode, view: std.json.DocNode, sheet: animation
             if std.f64.abs(was - to) < 0.0005 { continue }
             t.set(sheet, p, s, ids, key, at, .Number(within(now.limits, to)))?
         }
+        for name in STANDS { t.keep_curve(s.id, old, name, at)? }
+        t.keep_curve(s.id, old, "cameraFov", at)?
         return t.done(if keyed ?? false { "Camera keyframe" } else { "Camera" })
     }
     if view.len() == 0 { return .Unknown }
