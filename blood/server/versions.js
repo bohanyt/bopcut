@@ -76,7 +76,10 @@ export class Versions {
 		const taken = existsSync(folder) ? readdirSync(folder).map((name) => Number(/^v(\d+)\.json$/.exec(name)?.[1] ?? 0)) : [];
 		const id = `v${Math.max(0, ...taken, ...all.map((one) => Number(one.id.slice(1)))) + 1}`;
 		put(`${folder}/${id}.json`, text);
-		const stay = [{ id, ...facts }, ...all.filter((one) => !gone.includes(one.id))];
+		// One of a server that stopped before it came to the list comes in now, when it is whole.
+		const missed = this.#found(folder).filter((one) => one.id !== id && !gone.includes(one.id) && !all.some((other) => other.id === one.id) && isText(`${folder}/${one.id}.json`));
+		const older = [...missed, ...all.filter((one) => !gone.includes(one.id))].sort((a, b) => Number(b.id.slice(1)) - Number(a.id.slice(1)));
+		const stay = [{ id, ...facts }, ...older];
 		put(`${folder}/list.json`, JSON.stringify(stay), { copy: true });
 		// What a server that stopped left half written goes too.
 		const old = gone.filter((one) => ID.test(String(one)) && one !== id).map((one) => `${one}.json`);

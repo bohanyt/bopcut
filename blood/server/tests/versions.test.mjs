@@ -50,6 +50,10 @@ test("the files of the versions: the newest first, and what is let go of leaves 
 	await writeFile(`${folder}/list.json`, Buffer.alloc(40));
 	assert.deepEqual(versions.list("p").map((one) => one.id), ["v10", "v9", "v8", "v7", "v2"]);
 	assert.equal(JSON.parse(await readFile(`${folder}/list.json`, "utf8")).length, 5);
+	// A text of a server that stopped before it wrote the list: the next one that is kept brings it along.
+	await writeFile(`${folder}/v11.json`, '{"stopped":11}');
+	assert.equal(versions.add("p", { at: "2026-01-02T03:04:09.500Z", kind: "saved" }, '{"twelve":12}'), "v12");
+	assert.deepEqual(versions.list("p").map((one) => one.id), ["v12", "v11", "v10", "v9", "v8", "v7", "v2"]);
 	// The disk is waited for with the list only: everybody waits along, and a text can be large.
 	const waits = t.mock.method(fs, "fsyncSync");
 	versions.add("p", { at: "2026-01-02T03:04:10.000Z", kind: "saved" }, '{"six":6}');

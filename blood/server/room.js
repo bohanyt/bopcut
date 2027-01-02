@@ -154,14 +154,15 @@ export class Room {
 			/** What the pair gives: `{ text, at, isNow, isWhole }`. `isNow`: the log of now goes on from it. */
 			let pair = null;
 			if (before && host.open(before.text, { as: "log", last: before.last, answered: before.answered }).ok) {
-				let [isNow, isWhole] = [false, true];
+				let [isNow, isWhole, at] = [false, true, null];
 				for (const part of before.parts) {
 					if (host.state().last !== part.last) continue;
 					isWhole = part.records.every((record) => played(host, record).ok) && !part.isCut && isWhole;
 					isNow ||= part.isNow;
+					at = part.at ?? at;
 				}
 				const saved = host.broken ? { ok: false } : host.save({ length: true });
-				if (saved.ok) pair = { text: saved.text, at: before.at, isNow, isWhole };
+				if (saved.ok) pair = { text: saved.text, at: at ?? before.at, isNow, isWhole };
 			}
 			// A version of the editor that knows of no pair may have saved since: then the newest of all there is counts.
 			const version = pair?.isNow ? null : newestThatOpens(makeHost, versions, id);
