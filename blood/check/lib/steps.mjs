@@ -179,7 +179,7 @@ export async function startSteps(wasm) {
 			const call = await this.tools(name);
 			return async (id, ops) => {
 				const { text, isError } = await call("do", { project: id, ops });
-				if (isError) throw Error(text.slice(0, 400));
+				if (isError) throw Error(text.slice(0, 2000));
 				return text;
 			};
 		},
