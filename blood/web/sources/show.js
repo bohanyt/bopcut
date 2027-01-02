@@ -1,7 +1,8 @@
 // A film in a canvas, with its sound: the few calls a page needs. README.md says how to use them.
 
 import { Reader, Room } from "../frame/read.js";
-import { isProgram, Plain } from "../player/plain.js";
+import { isProgram } from "../gpu/stage.js";
+import { Plain } from "../player/plain.js";
 import { Player } from "../player/player.js";
 import { Ahead } from "./ahead.js";
 import { breaks } from "./breaks.js";
