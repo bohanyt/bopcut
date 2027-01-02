@@ -57,3 +57,4 @@ red sources long 175s
     | 1 failed
 green sources hour 153s
 green subject again 19s
+green subject cards 41s
