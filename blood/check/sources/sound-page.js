@@ -137,8 +137,19 @@ report.live = (c) =>
 				return list(from, to);
 			};
 			const slowly = (kind, name) => (c.slow?.[name] ? new Promise((done) => setTimeout(() => done(address(kind, name)), c.slow[name])) : address(kind, name));
+			const [Decoder, Beside] = [window.AudioDecoder, window.Worker];
+			let decoders = 0;
+			window.AudioDecoder = class extends Decoder {
+				constructor(how) {
+					super(how);
+					decoders++;
+				}
+			};
+			if (c.isAlone) window.Worker = class { constructor() { setTimeout(() => this.onerror(new Event("error", { cancelable: true })), 50); } postMessage() {} terminate() {} };
 			mix = mixOf(c, { context, output: () => tap, sounds, address: slowly });
+			const asked = performance.now();
 			await mix.play(c.from);
+			const waited = performance.now() - asked;
 			const started = mix.started;
 			// The page can do nothing else meanwhile, as when a slow computer draws: `[after milliseconds, for so many]`.
 			if (c.stops) setTimeout(() => {
@@ -152,6 +163,8 @@ report.live = (c) =>
 			}
 			mix.stop();
 			const late = mix.late;
+			const inPage = decoders;
+			[window.AudioDecoder, window.Worker] = [Decoder, Beside];
 			const want = await offline(mixOf(c), c.from, c.from + c.seconds);
 			// A caught sample is the sample of the mix that many frames after the start.
 			const first = Math.round(started * RATE);
@@ -167,7 +180,7 @@ report.live = (c) =>
 				}
 			// The clock of the mix against the clock of the context.
 			const drift = Math.max(...clock.filter(([, time]) => time !== null).map(([now, time]) => Math.abs(time - (c.from + Math.max(0, now - started - (context.outputLatency || 0))))));
-			const out = { apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, stale, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
+			const out = { apart: stretches(blocks, first, [want.left], want.left.length - RATE * 0.3), holes: holes(blocks), renumbered: blocks.renumbered ?? 0, worst, worstAt, stale, waited, inPage, lead: mix.lead, phase: first % 128, compared, loudest, late, drift, ran: clock.length ? clock[clock.length - 1][1] - c.from : 0, notes: mix.notes.map((n) => n.problem) };
 			mix.close();
 			await context.close();
 			return out;

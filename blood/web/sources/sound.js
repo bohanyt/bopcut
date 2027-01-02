@@ -12,16 +12,17 @@
 // Another pitch, and another speed with the pitch kept, are made there too (`Stretch`). After that it goes through
 // its effects and those of its tracks, one node each (`web/sound`): the same graph for playing and for an export.
 
-import { AudioSampleSink } from "mediabunny";
+import * as reader from "mediabunny";
 import * as effects from "../sound/sound.js";
 import { spans, Stretch } from "../sound/stretch.js";
-import { openInput } from "./files.js";
+import { BLOCK, Decoding, openSound } from "./blocks.js";
 
 /** A second, in the ticks of the timeline. */
 const SECOND = 120000;
-/** A file is decoded in blocks of this many seconds, and so many of a file are kept. */
-const BLOCK = 4;
+/** So many blocks of a file are kept. */
 const KEPT = 24;
+/** What comes after so many seconds is asked for, so that the first sound of a cut is on its way long before its piece. */
+const SOON = 1;
 /** While it plays, the mix is made in pieces of this many seconds, this far ahead of what is heard. */
 const WINDOW = 0.25;
 const AHEAD = 0.8;
@@ -42,7 +43,6 @@ const PIECE = 30;
 const PAST = 30;
 /** Samples effects may come late are taken off before them: a mix without a loudspeaker has this many before its start. */
 const EARLY = 4096;
-const CACHE = 16 * 1024 * 1024;
 /** So many files stay open, and those used within the last pieces of sound; the others are opened again when they come back. */
 const FILES = 8;
 
@@ -59,6 +59,8 @@ export class Mix {
 	#output;
 	#ear;
 	#files = new Map();
+	/** Where the files of a mix that plays are decoded (sound-worker.js): null before, and false where that can't be. */
+	#beside = null;
 	#isClosed = false;
 	/** Counts the pieces of sound made so far. */
 	#pieces = 0;
@@ -90,6 +92,7 @@ export class Mix {
 		this.stop();
 		this.#context ??= new AudioContext({ sampleRate: this.rate, latencyHint: "interactive" });
 		const context = this.#context;
+		if (this.#beside === null) this.#startBeside();
 		const run = { context, from: seconds, speed, base: null, next: 0, epoch: 0, feeding: false, strips: new Map(), nodes: new Set(), timer: null, out: this.#output(context) };
 		this.#run = run;
 		if (context.state !== "running") {
@@ -124,7 +127,8 @@ export class Mix {
 		this.#schedule(run, first, 0, frames);
 		run.next = 1;
 		run.timer = setInterval(() => this.#feed(run), 80);
-		await this.#feed(run);
+		// Nobody waits for this: on a slow computer it is at work nearly all the time, and the picture goes on with the clock.
+		this.#feed(run);
 	}
 
 	/** The sounds changed: what has not begun to play is mixed anew. */
@@ -154,7 +158,7 @@ export class Mix {
 		this.notes = this.notes.filter((n) => n.name !== name);
 		for (const [key, file] of this.#files)
 			if (file.name === name) {
-				file.input?.dispose();
+				file.close();
 				this.#files.delete(key);
 			}
 	}
@@ -256,8 +260,9 @@ export class Mix {
 		this.#isClosed = true;
 		if (this.#owns) this.#context?.close().catch(() => {});
 		this.#context = null;
-		for (const file of this.#files.values()) file.input?.dispose();
+		for (const file of this.#files.values()) file.close();
 		this.#files.clear();
+		if (this.#beside) this.#beside.terminate();
 	}
 
 	#note(name, problem) {
@@ -281,6 +286,7 @@ export class Mix {
 				const index = run.next++;
 				const { epoch } = run;
 				const isSame = () => this.#run === run && run.epoch === epoch;
+				this.#foresee(run.from + (index * WINDOW + SOON) * run.speed, frames * run.speed);
 				const made = this.#window(run.from + index * WINDOW * run.speed, frames * run.speed, (part) => isSame() && this.#schedule(run, [part], index * WINDOW, frames, index));
 				await inTime(made, () => index * WINDOW - passed() - WAITS);
 				if (this.#run !== run) return;
@@ -296,6 +302,15 @@ export class Mix {
 				}
 		} finally {
 			run.feeding = false;
+		}
+	}
+
+	/** Has the files of a window that comes soon opened and decoded. */
+	#foresee(seconds, frames) {
+		for (const sound of this.#taken(Math.floor(seconds * SECOND), Math.ceil((seconds + frames / this.rate) * SECOND))) {
+			if (sound.keepsPitch) continue;
+			const file = this.#file(sound.kind, sound.name, sound.track);
+			for (const { low, high } of spans(sound.points, seconds, frames, this.rate)) this.#range(file, low - 0.02, high + 0.02, true).catch(() => {});
 		}
 	}
 
@@ -323,7 +338,7 @@ export class Mix {
 					for (let tries = 0; tries < 3; tries++) {
 						if (this.#isClosed) return;
 						file = this.#file(sound.kind, sound.name, sound.track);
-						isThere = await this.#range(file, low - 0.02, high + 0.02);
+						isThere = await this.#range(file, low - 0.02, high + 0.02, !!came);
 						if (this.#files.get(file.key) === file) break;
 					}
 					if (!isThere) return;
@@ -503,7 +518,7 @@ export class Mix {
 		for (const [key, file] of idle.slice(0, this.#files.size - FILES)) {
 			// What could not be read is remembered: it would only be tried again.
 			if (file.state === "broken" || file.state === "silent") continue;
-			file.input?.dispose();
+			file.close();
 			this.#files.delete(key);
 		}
 	}
@@ -513,12 +528,56 @@ export class Mix {
 		return this.#files.size;
 	}
 
+	#startBeside() {
+		this.#beside = false;
+		if (typeof Worker !== "function") return;
+		const worker = new Worker(new URL("./sound-worker.js", import.meta.url), { type: "module" });
+		worker.onmessage = ({ data }) => this.#heard(data);
+		worker.onerror = (event) => {
+			event.preventDefault();
+			if (this.#beside !== worker) return;
+			console.info(`The sound is decoded in the page: ${event.message || "the worker did not start"}`);
+			worker.terminate();
+			this.#beside = false;
+			const gone = [...this.#files.values()];
+			this.#files.clear();
+			for (const file of gone) if (file.tell) file.tell({ is: "broken", why: "" });
+			this.changed();
+		};
+		this.#beside = worker;
+	}
+
+	/** What the worker says of a file. */
+	#heard({ key, is, index, at, left, right, why, ...facts }) {
+		const file = [...this.#files.values()].find((one) => one.id === key);
+		if (!file) return;
+		const block = file.blocks.get(index);
+		if (is === "part") block?.put(at, left, right ?? left);
+		else if (is === "end") block?.ends(why);
+		else if (is === "changed") this.#isOther(file);
+		else file.tell({ is, why, ...facts });
+	}
+
+	/** The file has other bytes now. */
+	#isOther(file) {
+		if (this.#files.get(file.key) !== file) return;
+		this.forget(file.name);
+		this.#note(file.name, "This sound changed while it was open. It was read again.");
+		this.changed();
+	}
+
 	/** `number` is which audio track of the file, from 0: each is a file of its own here. */
 	#file(kind, name, number = 0) {
 		const key = `${kind}:${number}:${name}`;
 		let file = this.#files.get(key);
 		if (!file) {
-			file = { key, name, state: "opening", input: null, sink: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0 };
+			const worker = this.#beside || null;
+			file = { key, name, id: ++ids, worker, state: "opening", sound: null, rate: 0, channels: 0, seconds: 0, frames: 0, blocks: new Map(), opened: null, used: 0, tell: null };
+			file.close = () => {
+				for (const block of file.blocks.values()) block.leave();
+				if (worker) worker.postMessage({ key: file.id, does: "close" });
+				else file.sound?.input.dispose();
+			};
 			this.#files.set(key, file);
 			file.opened = (async () => {
 				try {
@@ -526,32 +585,24 @@ export class Mix {
 					// Closed or forgotten meanwhile: nothing is opened that nobody would close.
 					if (this.#files.get(key) !== file) throw Error("it is not asked for any more");
 					if (!address) throw Error("it has no address");
-					file.input = openInput(address, {
-						cache: CACHE,
-						changed: () => {
-							if (this.#files.get(key) !== file) return;
-							this.forget(name);
-							this.#note(name, "This sound changed while it was open. It was read again.");
-							this.changed();
-						},
-					});
-					const track = (number && (await file.input.getAudioTracks())[number]) || (await file.input.getPrimaryAudioTrack());
-					if (!track) {
+					if (worker) {
+						const said = new Promise((done) => (file.tell = done));
+						// A worker has neither the address of the page nor its import map.
+						worker.postMessage({ key: file.id, does: "open", address: new URL(address, document.baseURI).href, track: number, reader: import.meta.resolve("mediabunny") });
+						const { is, why, ...facts } = await said;
+						if (is === "broken") throw Error(why);
+						if (is === "silent") return void (file.state = "silent");
+						Object.assign(file, facts);
+					} else {
+						file.sound = await openSound(reader, address, number, () => this.#isOther(file));
 						// A video without sound is no fault.
-						file.state = "silent";
-						return;
+						if (!file.sound) return void (file.state = "silent");
+						const { rate, channels, seconds, frames } = file.sound;
+						Object.assign(file, { rate, channels, seconds, frames });
 					}
-					if (!(await track.canDecode())) throw Error(`this browser cannot decode it${track.codec ? ` (${track.codec})` : ""}`);
-					file.rate = track.sampleRate;
-					file.channels = track.numberOfChannels;
-					file.seconds = await track.computeDuration();
-					file.frames = Math.round(BLOCK * file.rate);
-					file.sink = new AudioSampleSink(track);
 					file.state = "open";
 				} catch (e) {
 					file.state = "broken";
-					file.input?.dispose();
-					file.input = null;
 					if (this.#files.get(key) === file) this.#note(name, `This sound cannot be played: ${e?.message ?? e}.`);
 				}
 			})();
@@ -560,54 +611,68 @@ export class Mix {
 		return file;
 	}
 
-	/** Makes sure the samples of a file between two of its seconds are decoded. False when it has none. */
-	async #range(file, from, to) {
+	/** Makes sure the samples of a file between two of its seconds are decoded. False when it has none. `isLive`: no more than that is wanted for now. */
+	async #range(file, from, to, isLive = false) {
 		await file.opened;
 		if (file.state !== "open" || !(to >= from)) return false;
 		const [first, last] = [Math.max(0, Math.floor(from / BLOCK)), Math.max(0, Math.floor(to / BLOCK))];
 		const waits = [];
-		for (let i = first; i <= last; i++) waits.push(this.#block(file, i));
+		for (let i = first; i <= last; i++) waits.push(this.#block(file, i, isLive ? Math.min(file.frames, Math.ceil((to - i * BLOCK) * file.rate) + 2) : file.frames));
 		await Promise.all(waits);
 		return true;
 	}
 
-	#block(file, index) {
+	/** Resolves when the first `count` samples of a block are there. */
+	#block(file, index, count) {
 		let block = file.blocks.get(index);
-		if (block) {
-			// Asked for again: it is the newest.
-			file.blocks.delete(index);
-			file.blocks.set(index, block);
-			return block.ready;
-		}
-		block = { left: new Float32Array(file.frames), right: new Float32Array(file.frames), ready: null };
-		file.blocks.set(index, block);
-		if (file.blocks.size > KEPT) file.blocks.delete(file.blocks.keys().next().value);
-		block.ready = (async () => {
-			const start = index * BLOCK;
-			let one = new Float32Array(0);
-			try {
-				for await (const sample of file.sink.samples(start, start + BLOCK)) {
-					const count = sample.numberOfFrames;
-					const at = Math.round(sample.timestamp * file.rate) - index * file.frames;
-					if (one.length < count) one = new Float32Array(count);
-					const [from, to] = [Math.max(0, -at), Math.min(count, file.frames - at)];
-					if (to > from) {
-						sample.copyTo(one, { planeIndex: 0, format: "f32-planar" });
-						block.left.set(one.subarray(from, to), at + from);
-						if (sample.numberOfChannels > 1) sample.copyTo(one, { planeIndex: 1, format: "f32-planar" });
-						block.right.set(one.subarray(from, to), at + from);
-					}
-					sample.close();
-				}
-			} catch (e) {
-				// Closed, or opened anew because it changed: that is no damage.
-				if (this.#files.get(file.key) !== file) return;
-				this.#note(file.name, `This sound is damaged near ${Math.floor(start / 60)}:${String(Math.floor(start % 60)).padStart(2, "0")}: it is silent there.`);
+		// Asked for again: it is the newest.
+		if (block) file.blocks.delete(index);
+		else {
+			block = this.#newBlock(file, index);
+			if (file.blocks.size >= KEPT) {
+				const [oldest, one] = file.blocks.entries().next().value;
+				one.leave();
+				file.blocks.delete(oldest);
 			}
-		})();
-		return block.ready;
+		}
+		file.blocks.set(index, block);
+		if (block.isWhole || block.there >= count) return undefined;
+		const ready = new Promise((done) => block.waits.push({ count, done }));
+		block.want(count);
+		return ready;
+	}
+
+	#newBlock(file, index) {
+		const block = { left: new Float32Array(file.frames), right: new Float32Array(file.frames), there: 0, isWhole: false, waits: [] };
+		const tell = () => (block.waits = block.waits.filter(({ count, done }) => (block.isWhole || block.there >= count ? done() : true)));
+		block.put = (at, left, right) => {
+			block.left.set(left, at);
+			block.right.set(right, at);
+			block.there = at + left.length;
+			tell();
+		};
+		block.ends = (error) => {
+			block.isWhole = true;
+			const start = index * BLOCK;
+			// Closed, or opened anew because it changed: that is no damage.
+			if (error && this.#files.get(file.key) === file) this.#note(file.name, `This sound is damaged near ${Math.floor(start / 60)}:${String(Math.floor(start % 60)).padStart(2, "0")}: it is silent there.`);
+			tell();
+		};
+		const decoding = file.worker ? null : new Decoding(file.sound, index, block);
+		block.want = (count) => (decoding ? decoding.want(count) : file.worker.postMessage({ key: file.id, does: "want", index, count }));
+		// Who still waits for it gets what there is.
+		block.leave = () => {
+			if (decoding) decoding.leave();
+			else file.worker.postMessage({ key: file.id, does: "leave", index });
+			block.isWhole = true;
+			tell();
+		};
+		return block;
 	}
 }
+
+/** The files a worker has open are told apart by these. */
+let ids = 0;
 
 /** Waits for `made`, but no longer than `left()` says, in seconds: asked again when that is over, as the clock may stand. */
 async function inTime(made, left) {
