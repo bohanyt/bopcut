@@ -40,7 +40,7 @@ export async function chooseOlder() {
 /** `place` is the section on the page, `dayOf` writes a day, `tell` says a line on top, and `again` brings the list of projects anew. */
 export function olderOn(place, { dayOf, tell, again }) {
 	let there = { folders: [], projects: [], newer: {} };
-	let [seen, query, isHidden, isAll, isBusy, isLooking] = ["", "", false, false, false, false];
+	let [seen, query, isHidden, isAll, isBusy, isLooking, hasArchived] = ["", "", false, false, false, false, false];
 	const line = make("p", { className: "line" });
 	line.setAttribute("role", "status");
 
@@ -60,22 +60,29 @@ export function olderOn(place, { dayOf, tell, again }) {
 		else location.href = `web/?shared=${encodeURIComponent(answer.id)}${answer.wanted ? "&fonts=1" : ""}`;
 	};
 
-	function row({ folder, name, changed, seconds }) {
+	function row({ folder, name: called, changed, seconds, damaged }) {
+		const name = called || say("A project without a name", "Proyek tanpa nama");
 		const room = make("span", { className: "room" }, sign("film"));
 		const image = make("img", { alt: "", loading: "lazy", decoding: "async", draggable: false });
 		image.addEventListener("error", () => image.remove());
 		image.src = `older?picture=${encodeURIComponent(folder)}&v=${Date.parse(changed)}`;
 		room.append(image);
-		const about = [dayOf(changed), ...(seconds > 0 ? [lengthOf(seconds)] : [])].join(" · ");
-		const one = make("button", { type: "button", title: name }, room, make("span", { className: "what" }, make("b", { textContent: name }), make("small", { textContent: about })), make("span", { className: "bring", textContent: say("Bring here", "Bawa ke sini") }));
+		const isLost = damaged === "";
+		const state = isLost ? [say("Damaged there, with no earlier version", "Rusak di sana, tanpa versi sebelumnya")] : damaged ? [say(`Damaged there. Its version of ${dayOf(damaged)} comes`, `Rusak di sana. Yang dibawa versi ${dayOf(damaged)}`)] : [dayOf(changed)];
+		const about = [...state, ...(seconds > 0 && !isLost ? [lengthOf(seconds)] : [])].join(" · ");
+		const what = [room, make("span", { className: "what" }, make("b", { textContent: name, title: name }), make("small", { textContent: about, title: about }))];
+		if (isLost) return make("li", {}, make("div", { className: "lost" }, ...what));
+		const one = make("button", { type: "button", title: name }, ...what, make("span", { className: "bring", textContent: say("Bring here", "Bawa ke sini") }));
 		one.addEventListener("click", () => bring(folder, one));
 		return make("li", {}, one);
 	}
 
 	function draw() {
-		const shown = there.projects.filter(({ name }) => name.toLowerCase().includes(query));
+		const found = (all = []) => all.filter(({ name }) => name.toLowerCase().includes(query));
+		const archived = found(there.archived);
+		const shown = [...found(there.projects), ...(hasArchived || query ? archived : [])];
 		const isKnown = there.folders.length > 0;
-		place.hidden = isHidden || (isKnown ? !shown.length : !!query);
+		place.hidden = isHidden || (isKnown ? !shown.length && !archived.length : !!query);
 		place.classList.toggle("quiet", !isKnown);
 		if (place.hidden) return;
 		if (!isKnown) {
@@ -96,6 +103,12 @@ export function olderOn(place, { dayOf, tell, again }) {
 			draw();
 			place.querySelectorAll("li button")[FIRST]?.focus();
 		})] : [];
+		if (archived.length && !hasArchived && !query) more.push(button(say(`Show archived (${archived.length})`, `Lihat arsip (${archived.length})`), () => {
+			const at = place.querySelectorAll("li").length;
+			hasArchived = isAll = true;
+			draw();
+			(place.querySelectorAll("li")[Math.max(at, shown.length)] ?? place).querySelector("button")?.focus();
+		}));
 		const box = make("details", { open: !!query || localStorage.getItem(FOLDED) !== "yes" }, make("summary", {}, make("h2", { textContent: say("Still in the older editor", "Masih di editor lama") }), make("span", { textContent: shown.length })), list, ...more, line);
 		box.firstChild.addEventListener("click", () => localStorage.setItem(FOLDED, box.open ? "yes" : "no"));
 		place.replaceChildren(box);

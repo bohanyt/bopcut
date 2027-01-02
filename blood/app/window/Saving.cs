@@ -20,10 +20,24 @@ sealed class Saving
 	readonly Form window;
 	readonly Func<string, bool> isOurs;
 	readonly List<CoreWebView2DownloadOperation> going = new List<CoreWebView2DownloadOperation>();
+	/// <summary>How far each is, since when, and whether the log has that it stands still.</summary>
+	readonly Dictionary<CoreWebView2DownloadOperation, (long Bytes, DateTime Since, bool IsTold)> far = new Dictionary<CoreWebView2DownloadOperation, (long, DateTime, bool)>();
+	readonly Timer look = new Timer { Interval = 1000 };
 	CoreWebView2Environment environment;
 
-	/// <summary>Those that did not come, in words for the person, since they were asked for last.</summary>
-	public readonly List<string> Failed = new List<string>();
+	/// <summary>Those that did not come, in words for the person, until they are told.</summary>
+	readonly List<(DateTime When, string Words)> failed = new List<(DateTime, string)>();
+	/// <summary>Who closes the window so soon after one failed has not seen it in the browser's own list.</summary>
+	static readonly TimeSpan Just = TimeSpan.FromSeconds(30);
+
+	public bool HasFailed => failed.Count > 0;
+	public void ForgetOld() => failed.RemoveAll(one => DateTime.UtcNow - one.When > Just);
+	public string TakeFailed()
+	{
+		string words = string.Join("\n", failed.Select(one => one.Words));
+		failed.Clear();
+		return words;
+	}
 	/// <summary>Whether one is on its way. Each is looked at: the word that one is done does not always come.</summary>
 	public bool IsGoing
 	{
@@ -61,6 +75,7 @@ sealed class Saving
 	{
 		this.window = window;
 		this.isOurs = isOurs;
+		look.Tick += (_, __) => Look();
 		// What an end without a word left.
 		try
 		{
@@ -309,6 +324,7 @@ sealed class Saving
 	{
 		this.environment = environment;
 		going.Clear();
+		far.Clear();
 		core.DownloadStarting += Begins;
 		core.WebMessageReceived += Asked;
 		await core.AddScriptToExecuteOnDocumentCreatedAsync(Can);
@@ -318,6 +334,8 @@ sealed class Saving
 	{
 		CoreWebView2DownloadOperation one = e.DownloadOperation;
 		going.Add(one);
+		far[one] = (-1, DateTime.UtcNow, false);
+		look.Start();
 		Program.Log($"Download to {one.ResultFilePath} begins, {one.TotalBytesToReceive} bytes");
 		one.StateChanged += (_, __) => Changed(one);
 		Changed(one);
@@ -325,30 +343,31 @@ sealed class Saving
 		((CoreWebView2)from).PostWebMessageAsString("download begins");
 	}
 
-	/// <summary>Until it is whole a download has another name on the disk. The browser does not always say that it is done.</summary>
-	static bool IsWhole(CoreWebView2DownloadOperation one)
+	/// <summary>Says in the log of one that stands still how far it came.</summary>
+	void Look()
 	{
-		try
+		if (!IsGoing) look.Stop();
+		foreach (CoreWebView2DownloadOperation one in going)
 		{
-			ulong? all = one.TotalBytesToReceive;
-			var file = new FileInfo(one.ResultFilePath);
-			return all > 0 && file.Exists && (ulong)file.Length == all;
-		}
-		catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is ArgumentException || error is COMException)
-		{
-			return false;
+			(long bytes, DateTime since, bool isTold) = far[one];
+			if (one.BytesReceived != bytes) far[one] = (one.BytesReceived, DateTime.UtcNow, false);
+			else if (!isTold && DateTime.UtcNow - since > TimeSpan.FromSeconds(5))
+			{
+				far[one] = (bytes, since, true);
+				Program.Log($"Download to {one.ResultFilePath} stands still at {bytes} of {one.TotalBytesToReceive} bytes");
+			}
 		}
 	}
 
 	void Changed(CoreWebView2DownloadOperation one)
 	{
-		bool isThere = one.State == CoreWebView2DownloadState.InProgress && IsWhole(one);
-		if (one.State == CoreWebView2DownloadState.InProgress && !isThere || !going.Remove(one)) return;
-		Program.Log($"Download to {one.ResultFilePath}: {(isThere ? "the file is there" : one.State.ToString())}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
+		if (one.State == CoreWebView2DownloadState.InProgress || !going.Remove(one)) return;
+		far.Remove(one);
+		Program.Log($"Download to {one.ResultFilePath}: {one.State}{(one.State == CoreWebView2DownloadState.Interrupted ? $", {one.InterruptReason}" : "")}");
 		if (one.State != CoreWebView2DownloadState.Interrupted || one.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled) return;
 		string name = Path.GetFileName(one.ResultFilePath);
 		string why = one.InterruptReason == CoreWebView2DownloadInterruptReason.FileNoSpace ? Program.Say(" There is no room on the disk.", " Tidak ada ruang di disk.") : "";
-		Failed.Add(Program.Say($"{name} was not saved.{why}", $"{name} tidak tersimpan.{why}"));
+		failed.Add((DateTime.UtcNow, Program.Say($"{name} was not saved.{why}", $"{name} tidak tersimpan.{why}")));
 	}
 
 	[DataContract]

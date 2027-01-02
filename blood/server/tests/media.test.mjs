@@ -4,19 +4,20 @@
 //   CORE_WASM=path/to/core-check.wasm node --test blood/server/tests/media.test.mjs
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Agents, emptyProject } from "../agents.js";
-import { duplicate } from "../bundle.js";
+import { clear, duplicate } from "../bundle.js";
 import { factsOf, Files } from "../files.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
 import { Outside } from "../outside.js";
+import { tone, wav } from "../../check/lib/sounds.mjs";
 import { givenHandler } from "../given-http.js";
 import { loadWants, Wants, wantsOf } from "../wants.js";
-import { fileText, glb, makeHost, makeRooms, makeSeat, newProject, REAL, soon, tempRoot, until } from "./setup.mjs";
+import { fileText, glb, makeHost, makeRooms, makeSeat, newProject, REAL, sleep, soon, tempRoot, until } from "./setup.mjs";
 
 const TIME = { timeout: 300000, skip: REAL ? false : "needs the real module: set CORE_WASM" };
 
@@ -191,6 +192,9 @@ test("a path leads to a file in an opened folder, and nowhere else", async (t) =
 	assert.deepEqual(new Files({ root, outside, probe }).folders, [at.footage]);
 	assert.deepEqual(await files.facts(`${at.footage}/take 1.mp4`), { kind: "video", duration: 62.5, width: 1920, height: 1080, fps: 30, audio: 2, bytes: 5 });
 	assert.deepEqual(await files.facts(`${at.footage}/voice.wav`), { bytes: 5, unread: true });
+	// A recorded voice says itself how long it is, where no ffprobe is installed.
+	await writeFile(`${root}/p/media/said.wav`, wav(1.5, tone(0.1), 8000));
+	assert.deepEqual(await new Files({ root, outside, probe: async () => null }).facts(`${root}/p/media/said.wav`), { kind: "audio", duration: 1.5, audio: 1, bytes: 24044 });
 });
 
 test("what is kept outside a project's text comes back as it was put, under plain names only", async (t) => {
@@ -579,6 +583,54 @@ test("a page sends a file, brings one in and takes it out, and everybody hears t
 	assert.equal(tab.host.seen, 0, "none of it is a step");
 });
 
+test("files a person takes out of the bin come back with their words, until the space is cleared", TIME, async (t) => {
+	const { root, rooms, agents, outside } = await start(t);
+	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(() => web.close());
+	const url = `${web.at}/media/my-files`;
+	const send = (method, more, body) => fetch(`${url}${more}`, { method, body }).then(async (got) => [got.status, await got.json()]);
+	const ask = (what) => send("POST", "", JSON.stringify(what)).then(([, got]) => got);
+	const list = () => fetch(url).then((got) => got.json());
+	const ids = async () => (await list()).files.map(({ id }) => id).join();
+	for (const name of ["one.mp4", "two.mp4", "three.mp4"]) await send("PUT", `?name=${name}`, name);
+	const words = [{ text: "so", start: 0.5, end: 0.8 }];
+	outside.setWords("my-files", "one", words);
+	outside.setLoud("my-files", "one", { db: [1] });
+	assert.equal(await one(agents, { do: "place", media: "two", duration: 4, id: "take" }), "1 place: ok clip=take");
+
+	// One that a clip plays stays. What another window took out already is no reason to stop.
+	assert.deepEqual(await ask({ do: "take", media: ["one", "two", "three", "nothing"] }), { ok: true, gone: ["one", "three"], stay: ["two"] });
+	assert.equal(await ids(), "two");
+	assert.deepEqual((await list()).removed.map(({ id }) => id), ["one", "three"]);
+	assert.equal(outside.words("my-files", "one"), null, "another file with its id would have its words");
+	assert.equal(readFileSync(`${root}/my-files/media/one.mp4`, "utf8"), "one.mp4");
+	// Each comes back to its place, with what was known of it. The second time there is nothing to do.
+	assert.deepEqual(await ask({ do: "back", media: ["one", "three"] }), { ok: true, back: ["three", "one"] });
+	assert.equal(await ids(), "one,two,three");
+	assert.deepEqual([outside.words("my-files", "one"), outside.loud("my-files", "one")], [words, { db: [1] }]);
+	assert.equal(await (await fetch(`${url}/three`)).text(), "three.mp4");
+	assert.deepEqual(await ask({ do: "back", media: ["one", "three"] }), { ok: true, back: [] });
+	assert.equal((await list()).removed, undefined);
+
+	// Another file of its name came meanwhile. It does not take the place of the one on the disk, and both are there.
+	await ask({ do: "take", media: ["three"] });
+	assert.equal((await send("PUT", "?name=three.mp4", "another three"))[1].media, "three-2");
+	assert.deepEqual(await ask({ do: "back", media: ["three"] }), { ok: true, back: ["three"] });
+	assert.equal(await (await fetch(`${url}/three`)).text(), "three.mp4");
+	assert.equal(await (await fetch(`${url}/three-2`)).text(), "another three");
+
+	// Only the person clears them, and then nothing says any more that they could come back.
+	await ask({ do: "take", media: ["one", "three"] });
+	const old = new Date(Date.now() - 3600000);
+	for (const name of ["one", "two", "three"]) await utimes(`${root}/my-files/media/${name}.mp4`, old, old);
+	assert.equal(await clear(root, "my-files", outside), "one.mp4".length + "three.mp4".length);
+	assert.deepEqual(outside.removed("my-files"), []);
+	assert.deepEqual(await ask({ do: "back", media: ["one"] }), { ok: true, back: [] });
+	assert.equal(await ids(), "two,three-2");
+	assert.equal((await send("POST", "", '{"do":"take","media":"two"}'))[0], 422);
+});
+
 test("a file that the project has already is not kept again when the page asks for that", TIME, async (t) => {
 	const { root, rooms, agents } = await start(t);
 	await agents.tool("do", { ops: [{ do: "new", name: "My files" }] });
@@ -840,6 +892,51 @@ test("an old project: looking at it changes nothing, its files are named and com
 	await rooms.close();
 	assert.equal(await fileText(root, "old"), text, "the file is as it was, to the letter");
 	assert.deepEqual(await all(), before);
+});
+
+test("files that the list lost with an older copy are taken up again under the ids of their clips, and none of them is loose", TIME, async (t) => {
+	const { root, rooms, agents, outside } = await start(t);
+	await newProject(root, "old", oldProject());
+	const folder = `${root}/old/media`;
+	await mkdir(folder);
+	// Loose before the copy was written, and that is no news.
+	await writeFile(`${folder}/long ago.png`, "picture");
+	await sleep(2600);
+	outside.setKept("old", "media", { files: [] });
+	await writeFile(`${folder}/Trip.mp4`, "the trip");
+	await writeFile(`${folder}/robot (2).glb`, glb({ scenes: [{ nodes: [0] }], nodes: [{ name: "Head" }] }));
+	await writeFile(`${folder}/new.png`, "picture");
+	await writeFile(`${folder}/odd.txt`, "words");
+	// The list had all of them, and is zeros now.
+	await writeFile(`${root}/old/kept/media.json`, Buffer.alloc(300));
+	const tab = makeSeat(rooms, "old", "tab-1");
+	await soon(tab.join(), "the tab to join");
+	await soon(agents.takeUp("old"), "the files to be taken up");
+	const files = outside.kept("old", "media").files;
+	assert.deepEqual(files.map(({ name }) => name).sort(), ["Trip.mp4", "new.png", "robot (2).glb"]);
+	assert.deepEqual(files.filter(({ id }) => ["5f1c", "3f2a"].includes(id)).map(({ id, name }) => `${id} ${name}`).sort(), ["3f2a robot (2).glb", "5f1c Trip.mp4"]);
+	assert.ok(files.every(({ copied }) => copied === true));
+	await until(() => tab.tells.some(({ kind }) => kind === "note"), "the tab to be told");
+	assert.equal(tab.tells.find(({ kind }) => kind === "note").why, "The list of this project's files was damaged. These are in it again: Trip.mp4, new.png, robot (2).glb. These could not be read and stay in the project's folder: odd.txt.");
+	// Once. And what could not be read is not thrown away as a loose file, however old it is.
+	assert.equal(agents.takeUp("old"), null);
+	const hourAgo = new Date(Date.now() - 3600_000);
+	await utimes(`${folder}/odd.txt`, hourAgo, hourAgo);
+	assert.equal(await clear(root, "old", outside), 0);
+	assert.ok(existsSync(`${folder}/odd.txt`));
+	tab.leave();
+});
+
+test("without any list that can be read all files of the project's folder come back", TIME, async (t) => {
+	const { root, agents, outside } = await start(t);
+	await newProject(root, "old", oldProject());
+	await mkdir(`${root}/old/media`);
+	await mkdir(`${root}/old/kept`);
+	// The clip is called "Trip.mp4": only its length tells.
+	await writeFile(`${root}/old/media/from the phone.mp4`, "the trip");
+	await writeFile(`${root}/old/kept/media.json`, '{"files":[{"id":');
+	await soon(agents.takeUp("old"), "the files to be taken up");
+	assert.deepEqual(outside.kept("old", "media").files.map(({ id, name }) => `${id} ${name}`), ["5f1c from the phone.mp4"]);
 });
 
 test("the files of an old project come back, and the first edit keeps the project as it was", TIME, async (t) => {

@@ -38,6 +38,7 @@ const SHORT = scene(
 					moves({ ...shot("film", 0, 4, 0, { y: 200, z: 60, scaleX: 1, scaleY: 1 }) }, { "transform.rotate": keys([0, -3], [2, 3], [4, -3]) }),
 					image("card", "p1", { x: -120, y: -430, z: 110, turn: -4, scaleX: 0.4, scaleY: 0.4 }, inside),
 					words("word", "WAIT", { y: -120, z: 150, turn: 5, fontSize: 9, color: "#ffe14d" }, inside),
+					words("late", "NOW", { y: 300, z: 150, fontSize: 9 }, { start: 2.5, seconds: 1.5 }),
 					moves(camera({ motionBlur: true }, inside), { "transform.positionX": keys([0, 0], [4, 160]), "params.cameraDistance": keys([0, 3.5], [4, 2.6]) }),
 				],
 				false,
@@ -61,7 +62,7 @@ export async function makeShort(steps, id) {
 
 /** Runs in the page before anything else: writes down each picture of the preview, each key, and where the playhead stood in each frame of the screen. */
 export function recorder() {
-	const own = (window.scrub = { drawn: [], keys: [], seen: [], slowBy: 0, reads: false });
+	const own = (window.scrub = { drawn: [], keys: [], seen: [], slowBy: 0, reads: false, fails: 0 });
 	const cards = new WeakMap();
 	const { configure, getCurrentTexture } = GPUCanvasContext.prototype;
 	const isPreview = ({ canvas }) => canvas instanceof HTMLCanvasElement && canvas.getRootNode() instanceof ShadowRoot;
@@ -72,6 +73,10 @@ export function recorder() {
 	GPUCanvasContext.prototype.getCurrentTexture = function () {
 		const texture = getCurrentTexture.call(this);
 		if (!isPreview(this)) return texture;
+		if (own.fails > 0) {
+			own.fails--;
+			throw Error("a picture that fails on purpose");
+		}
 		const one = { at: performance.now(), done: Infinity, second: 0, sum: null };
 		own.drawn.push(one);
 		while (performance.now() - one.at < own.slowBy);

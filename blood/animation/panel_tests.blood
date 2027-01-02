@@ -76,6 +76,8 @@ test "a curve of one's own is kept beside the projects, and taken away" {
     // It is there already, or is a ready one.
     assert kept_after("keepCurve", "0.301 0 0.2 1.4", one).is_empty() && kept_after("keepCurve", "0.42 0 1 1", one).is_empty()
     assert kept_after("dropCurve", "0.3 0 0.2 1.4", one) == r#"{"library":{"curves":[]}}"# && kept_after("dropCurve", "0.1 0 0.9 1", one).is_empty()
+    // What a later version keeps beside them stays.
+    assert kept_after("dropCurve", "0.3 0 0.2 1.4", r#"{"usual":{"way":"ease"},"curves":["0.3 0 0.2 1.4"]}"#) == r#"{"library":{"usual":{"way":"ease"},"curves":[]}}"#
     assert kept_after("keepCurve", "ease", one) == "something else" && kept_after("keepCurve", "2 0 0.2 1", one) == "something else"
     let c = project.Client.alone(film())
     assert send(mut c, "kinds", "{\"library\":${one}}").contains("Curves the person kept: [0.3,0,0.2,1.4].")

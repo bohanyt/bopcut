@@ -25,6 +25,7 @@ export function toldLine(told) {
 		case "quiet": return say("Only very soft sound so far. Say something, or move closer.", "Baru terdengar pelan sekali. Coba ngomong, atau dekatkan mikrofonnya.");
 		case "good": return say("Your voice comes through.", "Suaramu masuk.");
 		case "silent": return say("No sound at all from this microphone. It may be muted, or another one is the right one.", "Tidak ada suara dari mikrofon ini. Mungkin dibisukan, atau yang benar mikrofon lain.");
+		case "woke": return say("The microphone gave no sound for a moment. Say your last words again.", "Mikrofonnya sempat tidak mengirim suara. Ucapkan lagi kata-kata terakhirmu.");
 		case "loud": return say("Too loud, so your voice breaks. Move back a little.", "Terlalu keras, jadi suaranya pecah. Mundur sedikit.");
 		case "denied": return say("The browser may not use the microphone. Allow it beside the address, then try again.", "Browser belum boleh memakai mikrofon. Izinkan di samping alamatnya, lalu coba lagi.");
 		case "none": return say("No microphone found. Connect one and try again.", "Mikrofon tidak ditemukan. Hubungkan dulu, lalu coba lagi.");
@@ -48,7 +49,7 @@ export function toldLine(told) {
 export const overTip = () => say("Misread? The take begins again where it began, and what was said so far is dropped.", "Salah baca? Rekamannya mulai lagi dari titik awal, dan yang tadi diucapkan dibuang.");
 /** The same while the whole script is read. */
 export const lineTip = () => say("Misread? Say this line once more. Backspace does the same.", "Salah baca? Ucapkan baris ini sekali lagi. Backspace juga bisa.");
-export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "slept", "full", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
+export const isTrouble = (told) => ["silent", "woke", "loud", "denied", "none", "busy", "unplugged", "slept", "full", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
 /** A voice that is hard to hear, while it is recorded and after: that is told too. */
 export const isLow = (phase, told) => (phase === "recording" && told === "quiet") || (phase === "review" && told === "take-quiet");
 /** What the button does that says a take once more. */

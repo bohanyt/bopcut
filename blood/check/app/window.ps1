@@ -1,7 +1,9 @@
 # Opens the packed editor by bopcut.exe, as a double press on it does, and looks at its window:
-#   window.ps1 -Folder <bopcut-next> -Out <folder for pictures and logs>
+#   window.ps1 -Folder <bopcut-next> -Out <folder for pictures and logs> [-Times <many> -Kind <zip, film, stays or served> -Net <open or silent>]
+# With -Times it only has a large file downloaded so often, and says of each one how long it took. With -Net silent nobody
+# outside of the computer answers the browser meanwhile.
 # What is in the page is looked at by window.mjs, through the port for that of WebView2.
-param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out)
+param([Parameter(Mandatory)][string]$Folder, [Parameter(Mandatory)][string]$Out, [int]$Times = 0, [string]$Kind = "zip", [string]$Net = "open")
 $ErrorActionPreference = "Stop"
 New-Item -ItemType Directory -Force $Out | Out-Null
 
@@ -37,6 +39,8 @@ $data = Join-Path $env:RUNNER_TEMP "window data"
 $port = 9333
 $env:BOPCUT_NEXT_DATA = $data
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --use-fake-device-for-media-stream --enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist"
+# An address that nobody has: who asks it waits.
+if ($Net -eq "silent") { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --host-resolver-rules="MAP * 10.255.255.1, EXCLUDE 127.0.0.1"' }
 $exe = "$Folder\bopcut.exe"
 
 function Test-That($what, $is) { if ($is) { "ok    $what" } else { throw "FAILED $what" } }
@@ -180,6 +184,72 @@ function Open-Window {
 	Use-Page again
 	$script:handle = Get-Window $first
 }
+# One large file after the other: as zip or film the page has it and the window is closed at once, one stays open, and one
+# comes from the editor.
+if ($Times) {
+	function Get-Ends { @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "Download to .*: \w+" }) }
+	$stood = 0
+	for ($n = 1; $n -le $Times; $n++) {
+		try {
+			if (-not $first -or $first.HasExited) {
+				# A computer that never had the editor: what the browser learned of files is forgotten.
+				$data = Join-Path $env:RUNNER_TEMP "window data $n"
+				$env:BOPCUT_NEXT_DATA = $data
+				$first = Start-Process $exe -PassThru
+				$null = $first.Handle
+				Use-Page open | Out-Null
+				Use-Page project | Out-Null
+				if ($Kind -eq "served") { Use-Page given }
+			}
+			$handle = Get-Window $first
+			$ends = (Get-Ends).Count
+			$clock = [Diagnostics.Stopwatch]::StartNew()
+			Use-Page "large-$Kind"
+			$closes = $Kind -ne "stays"
+			if ($closes) { [void]$first.CloseMainWindow() }
+			$isOver = Wait-For 60 { if ($closes) { $first.HasExited } else { (Get-Ends).Count -gt $ends } }
+			"$n  $Kind  $([Math]::Round($clock.Elapsed.TotalSeconds, 1)) s  $(if (-not $isOver) { "STANDS" })  $((Get-Ends | Select-Object -Last 1) -replace "^.*Downloads.", '')"
+			if ($isOver -and (Get-Ends | Select-Object -Last 1) -notmatch ": Completed$") { throw "FAILED it did not come" }
+			if (-not $isOver) {
+				$stood++
+				foreach ($wait in 0, 10, 40) {
+					Start-Sleep $wait
+					Get-ChildItem $downloads -Force | ForEach-Object { "    $(Get-Date -Format HH:mm:ss) $($_.Name) $($_.Length)" }
+					Get-Views | ForEach-Object { "    $($_.ProcessId) $(([regex]"--type=\S+|--utility-sub-type=\S+").Matches($_.CommandLine) -join ' ') $([Math]::Round(($_.KernelModeTime + $_.UserModeTime) / 1e7, 1)) s $([Math]::Round($_.WorkingSetSize / 1e6)) MB" }
+				}
+				node "$PSScriptRoot\window.mjs" going $port $Out
+				Show-Trouble "$Kind $n"
+			}
+		} catch {
+			"$n  $Kind  $_"
+			$stood++
+			Show-Trouble "$Kind $n"
+			$isOver = $false
+		}
+		if (-not $isOver) {
+			Get-Process bopcut -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+			Start-Sleep 2
+			@(Get-Nodes) + @(Get-Views) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+			$first = $null
+			Start-Sleep 2
+		}
+		$odd = @(Get-Content "$data\window-log.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match "stands still" })
+		if ($odd) {
+			$odd | ForEach-Object { "    $_" }
+			Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 } | ForEach-Object { "    $($_.Name) has $((Get-Item $_.FullName -Stream * | ForEach-Object { "$($_.Stream) $($_.Length)" }) -join ', ')" }
+		}
+		Get-ChildItem $downloads -File | Where-Object { $_.Length -gt 1e8 -or $_.Name -match "crdownload|\.tmp$" } | Remove-Item -Force -ErrorAction SilentlyContinue
+		# The browser leaves what it had of the file, and has less room for the next one then.
+		if ($Kind -ne "stays") {
+			if (Test-Path "$data\window-log.txt") { Copy-Item "$data\window-log.txt" "$Out\window-log-$n.txt" }
+			$null = Wait-For 10 { @(Get-Views).Count -eq 0 }
+			Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue
+		}
+	}
+	"$stood of $Times stood still or did not come"
+	exit [int]($stood -gt 0)
+}
+
 Step "it opens" {
 	$script:before = [Seen]::Now()
 	$script:clock = [Diagnostics.Stopwatch]::StartNew()
@@ -491,6 +561,12 @@ Step "closing asks" {
 	Use-Page busy-
 	Start-Sleep 1
 	if ($first.HasExited) { throw "FAILED it stays after Windows did not end after all" }
+	# It is over while the box is there, and nobody presses anything.
+	Use-Page busy-export
+	[void]$first.CloseMainWindow()
+	Test-That "it asks once more" (Wait-For 15 { Get-Box "Keep it open" })
+	Use-Page busy-
+	Test-That "the box goes by itself when it is over, and the window closes" ($first.WaitForExit(15000))
 }
 
 Step "the editor falls over, and a take is kept" {
@@ -576,6 +652,22 @@ Step "a download is not lost" {
 	"in the folder: $(@(Get-ChildItem -Force $downloads | ForEach-Object { "$($_.Name) $($_.Length)" }) -join ', ')"
 	Test-That "the window waits for a download and closes" $isClosed
 	Test-Download "a large file is there, whole" "^large.*\.zip$" 250000000
+
+	# One that fails right before the window is closed: the person is told, and the window goes when they close it again.
+	$script:first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page open
+	Use-Page project
+	$script:handle = Get-Window $first
+	Use-Page lost
+	[void]$first.CloseMainWindow()
+	Test-That "a download that failed is told when the window is closed" (Wait-For 15 { Get-Box "lost.zip was not saved." })
+	Save-Screen "lost"
+	Push-Button "OK"
+	Start-Sleep 1
+	Test-That "the window is still there then" (-not $first.HasExited)
+	[void]$first.CloseMainWindow()
+	Test-That "and closes the next time" ($first.WaitForExit(15000))
 }
 
 Step "an AI's export is not cut off" {

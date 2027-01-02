@@ -57,11 +57,11 @@ test "the cut is the first picture of the new shot, also of a fast clip and of o
 
 test "without cuts it says what to look through: no more than the clip plays, and a little beside it" {
     let c = cut_already()
-    assert send(mut c, "shots", r#"{"clip":"take","try":true,"skip":[5]}"#) == r#"{"needs":["cuts"],"clip":"take","media":"rec","from":19.5,"to":30.5,"send":{"sensitivity":50,"shortest":0.5,"skip":[5],"try":true,"do":"moments.shots","scene":"s","clip":"take","read":[19.5,30.5]}}"#
-    assert send(mut c, "press", r#"{"place":"settings","clips":["take","song"],"key":"shots:take","lang":"id"}"#) == r#"{"name":"take","needs":["shots"],"clip":"take","media":"rec","from":19.5,"to":30.5,"send":{"person":true,"lang":"id","do":"moments.shots","scene":"s","clip":"take","read":[19.5,30.5]}}"#
+    assert send(mut c, "shots", r#"{"clip":"take","try":true,"skip":[5]}"#) == r#"{"needs":["cuts"],"clip":"take","media":"rec","from":19.5,"to":30.5,"send":{"sensitivity":50,"shortest":0.5,"skip":[5],"try":true,"do":"moments.shots","scene":"s","clip":"take","plays":"rec","read":[19.5,30.5]}}"#
+    assert send(mut c, "press", r#"{"place":"settings","clips":["take","song"],"key":"shots:take","lang":"id"}"#) == r#"{"name":"take","needs":["shots"],"clip":"take","media":"rec","from":19.5,"to":30.5,"send":{"person":true,"lang":"id","do":"moments.shots","scene":"s","clip":"take","plays":"rec","read":[19.5,30.5]}}"#
     // It got longer while it was looked through.
     let rows = cuts("[[23,0.9,0]]")
-    assert send(mut c, "shots", with(r#"{"clip":"take","read":[21,30.5]}"#, rows)) == "This clip is longer now. Try again."
+    assert send(mut c, "shots", with(r#"{"clip":"take","read":[21,30.5]}"#, rows)) == "This clip is longer now. Look again."
     assert send(mut c, "shots", with(r#"{"clip":"take","read":[19.5,30.5]}"#, rows)).starts_with("ok ")
 }
 
@@ -74,6 +74,53 @@ test "a person's clip is cut with its group, as by hand, and an agent's alone" {
     let said = send(mut c, "shots", with(r#"{"clip":"take","person":true}"#, rows))
     assert said.starts_with("ok ") && spans(c.project, 0, "main") == "0-2@0, 2-5@20, 5-12@23" && spans(c.project, 0, "music") == "0-5@0, 5-20@5"
     assert send(mut other, "shots", with(r#"{"clip":"take"}"#, rows)).starts_with("ok ") && spans(other.project, 0, "music") == "0-20@0"
+}
+
+test "what was found in one file does not cut another, and a cut that is to be left out has to be one" {
+    let c = cut_already()
+    let rows = cuts("[[23,0.9,0],[26,0.9,0]]")
+    // The clip plays another file by now, under the same id.
+    c.project.scenes[0].tracks.main.clips[1].content = .Video("new")
+    assert send(mut c, "shots", with(r#"{"clip":"take","plays":"rec"}"#, rows)) == "This clip plays another file now. Look again."
+    assert spans(c.project, 0, "main") == "0-2@0, 2-12@20"
+    assert send(mut c, "shots", with(r#"{"clip":"take","plays":"new","skip":[7]}"#, rows)) == "No cut is at 7 s, so \"skip\" leaves none out there. The cuts are at: 5, 8."
+    assert send(mut c, "shots", with(r#"{"clip":"take","plays":"new","skip":[8]}"#, rows)).starts_with(r#"ok {"found":2,"cuts":[5],"#)
+}
+
+/// How loud the clip on the main track is at a second.
+priv fn loud_on_main(s: project.Scene, x: f64) -> f64 {
+    for one in s.tracks.main.clips {
+        if !one.is_at(at(x)) { continue }
+        if picture.sound_alone(one, picture.Media {}) is .Some(heard) { return heard.gain_at(at(x).ticks.to_f64()) }
+    }
+    0.0 - 1.0
+}
+
+test "a fade that a cut falls into goes on, and one undo has all of it back" {
+    let c = cut_already()
+    c.project.scenes[0].tracks.main.clips[1].params.set("fadeIn", .Number(4.0))
+    let before = project.save(c.project)
+    let was = loud_on_main(c.project.scenes[0], 5.5)
+    assert send(mut c, "shots", with(r#"{"clip":"take"}"#, cuts("[[23,0.9,0]]"))).starts_with("ok ")
+    assert c.project.scenes[0].tracks.main.clips.len() == 3 && was > 0.8 && std.f64.abs(loud_on_main(c.project.scenes[0], 5.5) - was) < 0.000001
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    let by_hand = timeline.split(c.project.scenes[0], timeline.How.of(c.project), mut timeline.Ids.new("t"), ["take"], at(5.0), timeline.Keep.Both) catch { _why => [] }
+    let _ = try c.run("Split", move by_hand, .Strict)
+    assert c.project.scenes[0].tracks.main.clips.len() == 3 && std.f64.abs(loud_on_main(c.project.scenes[0], 5.5) - was) < 0.000001
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+}
+
+test "a clip with more shots than one message cuts says how many are left" {
+    let long = project.Clip { id: "long", name: "long", content: .Video("rec"), start: at(0.0), duration: at(1300.0), source_duration: .Some(at(1300.0)) }
+    let c = project.Client.alone(project_with([move long], []))
+    let rows: Vec<str> = []
+    for i in 1..1250 { rows.push("[$i,0.9,0]") }
+    let line = with(r#"{"clip":"long"}"#, cuts("[${std.text.join(rows, ",")}]"))
+    assert send(mut c, "shots", line).starts_with(r#"ok {"found":1249,"left":249,"cuts":[1,2,3,"#)
+    let clips = c.project.scenes[0].tracks.main.clips.len()
+    assert clips == 1001
 }
 
 test "only a video that is not locked is cut" {

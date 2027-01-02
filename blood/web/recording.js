@@ -17,8 +17,6 @@ import { say } from "./words.js";
 
 const later = (ms) => new Promise((done) => setTimeout(done, ms));
 
-/** Milliseconds that the last word needs from the microphone to the disk. */
-const LAST_WORD = 300;
 /** Where Backspace deletes a letter. */
 const isField = (target) => target.isContentEditable || target.matches?.("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button])");
 /** From the countdown until a take is in the project. */
@@ -309,7 +307,10 @@ export function recordVoices(view) {
 			begunAt = scriptOf.line();
 			if (lineNow()) void scriptOf.keep();
 		},
-		ended: () => void (endsAt = scriptOf.line()),
+		ended() {
+			isFound = false;
+			endsAt = scriptOf.line();
+		},
 		over: () => scriptOf.show(begunAt),
 	});
 
@@ -332,7 +333,9 @@ export function recordVoices(view) {
 		if (isField(target)) return false;
 		const { phase } = recorder.state;
 		const isPlain = !ctrlKey && !metaKey && !altKey && !shiftKey;
-		const isHere = target === document.body || !!target.closest?.("#script, #voice-during");
+		// A window over the editor has keys of its own, and Escape ends the full screen.
+		const isFree = !document.fullscreenElement && !document.querySelector("dialog:modal");
+		const isHere = isFree && (target === document.body || !!target.closest?.("#script, #voice-during"));
 		if (phase === "review" && isPlain && isHere && reviewKey(key)) {
 			if (!repeat) reviewKey(key)();
 			return true;
@@ -367,13 +370,6 @@ export function recordVoices(view) {
 	holdClose("recording", () => recorder.busy || recorder.isLoose, () => void recorder.close());
 	window.addEventListener("beforeunload", (event) => {
 		if (recorder.busy || recorder.isLoose) event.preventDefault();
-	});
-	// The page is closed while somebody speaks. Its threads go with it, so it stays until they have stored the last word.
-	window.addEventListener("pagehide", () => {
-		if (!["starting", "recording"].includes(recorder.state.phase)) return;
-		recorder.leave();
-		const until = performance.now() + LAST_WORD;
-		while (performance.now() < until);
 	});
 
 	let opened = -1;

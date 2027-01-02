@@ -126,6 +126,7 @@ fn Editor.redo_step(mut s: Editor) fails { NotDone } { s.make("\"do\":\"redo\",\
 /// step is not sent, so other writers would not see it.
 fn Editor.end_left_step(mut s: Editor) {
     if !s.work.is_open() { return }
+    if s.drag is .Some(held) && held.lost { s.cancel_drag(); return }
     let clip = s.drag is .Some(d) && d.open
     let mark = s.held_note is .Some(held) && held.open
     let text = s.renaming is .Some(now) && now.step
@@ -233,6 +234,17 @@ priv fn Editor.heard(mut s: Editor) {
     }
     let was_empty = s.length == 0
     s.look()
+    let is_other = s.edge_lost()
+    if is_other || s.held_gone() {
+        // This is inside a call of the host: the step goes with the next of the editor's own.
+        if std.mem.take(mut s.drag) is .Some(taken) {
+            let d = move taken
+            d.lost = true
+            s.drag = .Some(move d)
+        }
+        // That one was deleted the page says, with who did it.
+        if is_other { s.note = "This clip was changed while you trimmed it. Trim it again" }
+    }
     // An agent filled the empty project that is on the page: all of it is in view, as after a person's first files.
     if was_empty && s.length > 0 { s.show_all() }
     s.lay()

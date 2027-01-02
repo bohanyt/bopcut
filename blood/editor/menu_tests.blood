@@ -69,6 +69,16 @@ test "a caption gets another number of words from its menu, and a recording play
     assert p.app.scene().clip("c1") is .Some(c) && c.retime is .Some(r) && !r.points.is_empty()
     p.tool("undo")
     assert p.app.scene().clip("c1") is .Some(c) && c.retime is .None
+    // By a key that a person gave it nothing has to be selected.
+    p.key(27, 0)
+    assert p.app.picked.is_empty()
+    p.says("header", "gear")
+    p.command("shortcuts")
+    p.says("keys", "change slow-here")
+    p.tell("{\"kind\":\"key\",\"key\":\"q\"}")
+    p.says("keys", "close")
+    p.key(113, 0)
+    assert p.app.scene().clip("c1") is .Some(c) && c.retime is .Some(_)
 }
 
 /// The lines of the menu of c2 before its groups, in this style.

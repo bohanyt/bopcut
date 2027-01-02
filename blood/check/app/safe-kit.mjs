@@ -140,13 +140,15 @@ export function looksWhole(folder) {
 	return JSON.parse(text).scenes.length > 0 && text.length;
 }
 
-/** A browser as a person has one, with its own folder. */
+/** A browser as a person has one, with its own folder. With `mic` somebody speaks: the browser's own made-up microphone is silent for most of a second. */
 export async function browser(folder, { args = [], mic = false } = {}) {
 	const { chromium } = await import(pathToFileURL(process.env.PLAYWRIGHT).href);
 	const draws = ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
+	const voice = `${folder}-voice.wav`;
+	if (mic) writeFileSync(voice, tone(5, 48000));
 	const context = await chromium.launchPersistentContext(folder, {
 		channel: "chrome", headless: true, viewport: { width: 1280, height: 800 }, locale: "en-US",
-		args: [...draws, ...(mic ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] : []), ...args],
+		args: [...draws, ...(mic ? ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", `--use-file-for-fake-audio-capture=${voice}`] : []), ...args],
 	});
 	context.setDefaultTimeout(30000);
 	context.heard = [];

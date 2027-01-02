@@ -104,7 +104,7 @@ priv fn plain_name(name: str) -> str {
 
 /// Settings that only a clip with sound has: its own, and those of its effects, as `revMix` of the reverb.
 priv fn is_sound_setting(key: str) -> bool {
-    if ["volume", "muted", "fadeIn", "fadeOut", "pitch", "audioChain"].any({ name => key == name }) || key.starts_with("audioEffect") || key.starts_with("sound.") { return true }
+    if ["volume", "muted", "fadeIn", "fadeOut", "fadeIn.cut", "fadeOut.cut", "pitch", "audioChain"].any({ name => key == name }) || key.starts_with("audioEffect") || key.starts_with("sound.") { return true }
     // A capital letter follows, which keeps `saturation` of a picture out.
     ["gate", "eq", "comp", "sat", "deess", "rev", "limit"].any({ effect => starts_capital(std.text.strip_prefix(key, effect) ?? "") })
 }
