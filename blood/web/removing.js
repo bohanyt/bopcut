@@ -1,31 +1,12 @@
-// Files are taken out of the project here, and brought back. The server keeps what it needs for that (`take` and `back`
-// in server/media-http.js) until the person clears the space, so nobody is asked before: a card says what went, with
-// "Undo" on it. A removed file also comes back by itself when a step back brings a clip that plays it (projects.js).
-import { hideCard, showCard } from "./alone/cards.js";
-import { onFrame, projectText, report, send } from "./bridge.js";
+// Files are taken out of the project here, several at once too. They can come back (removed.js), so nobody is asked before.
+import { projectText, report, send } from "./bridge.js";
 import { choose, keepKeys } from "./chosen.js";
 import { media } from "./media.js";
 import { askMedia } from "./projects.js";
+import { keptLine, offerBack } from "./removed.js";
 import { say } from "./words.js";
 
-const CARD = "removed";
-/** So long it stays, in milliseconds. */
-const STAYS = 30000;
-/** So many names stand on it. */
-const MOST = 3;
-
 const note = (text) => send({ kind: "note", text });
-
-/** What was taken out last, in the project that is open: `{ opened, ids, text }`, with the project's text right after it. */
-let last = null;
-let timer = 0;
-
-function forget() {
-	last = null;
-	clearTimeout(timer);
-	hideCard(CARD);
-}
-onFrame(({ state }) => last && state.opened !== last.opened && setTimeout(forget));
 
 /** How many clips of all scenes use one of these files: as their own, in a mask, or as the font of their text. */
 function usersOf(files) {
@@ -65,37 +46,9 @@ export async function removeFiles(files) {
 	const stay = files.filter(({ id }) => answer.stay.includes(id));
 	if (gone.length) {
 		choose([]);
-		forget();
-		last = { opened, ids: gone.map(({ id }) => id), text: projectText() };
-		timer = setTimeout(() => hideCard(CARD), STAYS);
-		const names = gone.slice(0, MOST).map(({ name }) => name).join(", ");
-		const more = gone.length - MOST;
-		showCard(CARD, {
-			title: say(`${gone.length} ${gone.length === 1 ? "file" : "files"} removed`, `${gone.length} file dikeluarkan`),
-			text: more > 0 ? say(`${names} and ${more} more`, `${names} dan ${more} lagi`) : names,
-			actions: [[say("Undo", "Urungkan"), bringBack]],
-			isAlert: false,
-		});
+		const name = gone.length === 1 ? gone[0].name : say(`${gone.length} files`, `${gone.length} file`);
+		// The files of the person are where they were: "removed", and not "deleted".
+		offerBack(`${say(`${name} removed.`, `${name} dikeluarkan.`)} ${keptLine()}`, answer.keys, { after: keepKeys });
 	}
 	if (stay.length) note(whyTheyStay(stay));
-}
-
-async function bringBack() {
-	const { opened, ids } = last ?? {};
-	forget();
-	if (!ids || report()?.opened !== opened) return;
-	try {
-		const { back } = await askMedia({ do: "back", media: ids });
-		if (report()?.opened !== opened || back.length || ids.some((id) => media.get(id))) return;
-		note(say("These files were cleared from the disk.", "File ini sudah dihapus dari disk."));
-	} catch (error) {
-		note(error.message);
-	}
-}
-
-/** Undo by a key on the files: it takes a removal back when nothing was done in the project since. Answers whether it did. */
-export function undoesRemoval() {
-	if (!last || report()?.opened !== last.opened || projectText() !== last.text) return false;
-	bringBack();
-	return true;
 }

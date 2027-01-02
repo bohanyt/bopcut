@@ -174,6 +174,8 @@ export async function startSteps(wasm) {
 			known(socket);
 			if (!encodesUpgrade(request, socket)) upgrader(rooms, { prefix: PREFIX })(request, socket);
 		},
+		/** What is kept outside the texts of the projects (server/outside.js). */
+		outside: () => agents.outside,
 		/** A new project of the server with this text. */
 		make: (id, text) => makeProject(`${root}/${id}`, encoder.encode(text)),
 		/** The FFmpeg that encodes for an export as if the computer had a graphics card for it (check/encode/card.mjs). Answers how many run. */

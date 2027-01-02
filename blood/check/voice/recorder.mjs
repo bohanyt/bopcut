@@ -5,6 +5,7 @@ import { check, finish, noise } from "../sound/lib.mjs";
 import { Keeper } from "../../web/voice/keep.js";
 import { nameOf } from "../../web/voice/microphone.js";
 import { Recorder, Refused } from "../../web/voice/recorder.js";
+import { COUNT, Ring, SAMPLES } from "../../web/voice/tail.js";
 import { Going } from "../../web/voice/still-there.js";
 
 const RATE = 8000;
@@ -542,6 +543,11 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	const second = bench({ keep: new Keeper({ store, locks: null, quick }) });
 	await second.recorder.look();
 	same("opened again the take is there", second.is, "recovery before");
+	await second.press("discard");
+	same("thrown away it lies aside, its end too, and the quick place is free", [second.is, written.size, disk.takes.size], ["idle", 0, 1]);
+	const [away] = await second.recorder.aside();
+	check("it comes back", await second.recorder.putBack(away.id));
+	same("and is asked about again", second.is, "recovery before");
 	await second.press("retry");
 	same("with its end", Math.round(second.sent.length * 10) / 10, 3.3);
 	same("and then nothing of it stays", [written.size, disk.takes.size, disk.pieces.size], [0, 0, 0]);
@@ -560,6 +566,48 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	await after.recorder.look();
 	await after.press("retry");
 	same("what two threads stored of the same moment is there once", Math.round(after.sent.length * 10) / 10, 3.3);
+
+	// The browser was ended hard: the end of the take is only in the file that a thread of its own wrote.
+	const hard = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await hard.press("open");
+	await hard.press("countIn", "0");
+	await hard.push("start");
+	await hard.speak(2);
+	const memory = new ArrayBuffer(SAMPLES + 20 * RATE * 2);
+	new Int32Array(memory, COUNT, 2)[1] = RATE;
+	const ring = new Ring(memory);
+	first.late.forEach((sample, n) => ring.write(hard.frame, n, sample));
+	ring.done(hard.frame, first.late.length, hard.now);
+	const files = new Map([[[...disk.takes.keys()][0], memory]]);
+	const folder = {
+		getFileHandle: async (name) => ({ getFile: async () => ({ arrayBuffer: async () => files.get(name) ?? Promise.reject(Error("There is none.")) }) }),
+		removeEntry: async (name) => void files.delete(name),
+	};
+	const browser = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+	Object.defineProperty(globalThis, "navigator", { configurable: true, value: { storage: { getDirectory: async () => ({ getDirectoryHandle: async () => folder }) } } });
+	const next = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await next.recorder.look();
+	await next.press("discard");
+	same("thrown away after that, the end is in the store and the file is gone", [next.is, files.size, disk.takes.size], ["idle", 0, 1]);
+	const [thrown] = await next.recorder.aside();
+	await next.recorder.putBack(thrown.id);
+	await next.recorder.end(thrown.id);
+	same("one that is back is not ended by a list that is older", [next.is, disk.takes.size], ["recovery before", 1]);
+	await next.press("retry");
+	same("and it is as long as it was", Math.round(next.sent.length * 10) / 10, 3.3);
+	if (browser) Object.defineProperty(globalThis, "navigator", browser);
+	else delete globalThis.navigator;
+
+	// Said again because it could not be saved: what was said before lies aside too.
+	const anew = bench({ keep: new Keeper({ store, locks: null, quick }), fails: { upload: 1 } });
+	await take(anew);
+	await anew.push("anew");
+	same("said again, the one before lies aside", [anew.recorder.state.phase, (await anew.recorder.aside()).length], ["recording", 1]);
+	await anew.speak(1);
+	await anew.press("stop");
+	await anew.press("keep");
+	for (const { id } of await anew.recorder.aside()) await anew.recorder.end(id);
+	same("and goes when it is cleared", [disk.takes.size, disk.pieces.size], [0, 0]);
 
 	// The page went before the store had the last lines of a whole script.
 	disk.takes.set("all", { id: "all", project: "whole", started: 1, whole: true, play: 5, marks: [{ code: "A01", ms: 5 }] });

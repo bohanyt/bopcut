@@ -304,6 +304,30 @@ const parts = {
 		check("a file whose answer got lost is not sent twice", bins.get("away").length === before, `${before}, ${bins.get("away").length}`);
 		await one.page.close();
 	},
+	async "a take that was thrown away"() {
+		const one = await open("thrown");
+		await begin(one);
+		await one.wait(1500);
+		mood = "cut";
+		await one.does("stop");
+		await one.until("recovery");
+		await one.does("discard");
+		await one.until("idle");
+		mood = "";
+		await one.page.reload();
+		await one.page.waitForFunction(() => window.check?.ready, null, { timeout: 10000 });
+		check("is not asked about again", (await one.page.evaluate(() => window.check.state())).phase === "idle");
+		const aside = () => one.page.evaluate(() => window.check.recorder.aside().then((all) => all.map(({ id, project }) => ({ id, project }))));
+		const [{ id, project }] = await aside();
+		check("lies aside, with its project", project === "thrown");
+		check("comes back", await one.page.evaluate((id) => window.check.recorder.putBack(id), id));
+		await one.until("recovery");
+		await one.does("retry");
+		await one.until("review");
+		within("with all that was said", samplesIn(bins.get("thrown")[0]).length / rateOf(bins.get("thrown")[0]), 1.2, 3, " s");
+		check("and lies aside no more", (await aside()).length === 0);
+		await one.page.close();
+	},
 	async "it lies where it was said"() {
 		const one = await open("click");
 		await one.page.evaluate(() => window.check.wire());
