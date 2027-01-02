@@ -357,7 +357,7 @@ export default async function (first, check) {
 	});
 
 	await check("on a phone one types over the keyboard, and sees the whole text", async () => {
-		const phone = await first.another({ film: true, project: empty("Phone", TALL, [clip("x", "Words", TEXT, 0, 4000, white("Pagi", { "transform.positionY": 700 }))]), hand: [390, 844], sharpness: 2 });
+		const phone = await first.another({ film: true, project: empty("Phone", TALL, [clip("x", "Words", TEXT, 0, 4000, white("Pagi", { fontSize: 7, "transform.positionY": 700 }))]), hand: [390, 844], sharpness: 2 });
 		try {
 			const hand = new Hand(phone);
 			await phone.go(1);
@@ -384,7 +384,8 @@ export default async function (first, check) {
 			await phone.look("typing-phone");
 			const now = await where();
 			equal(now.field, "typed-in", "where one types");
-			if (!(now.text.top >= 0 && now.text.bottom <= 480 && now.preview.bottom <= 480)) throw Error(`the text is at ${now.text.top} to ${now.text.bottom}, the picture ends at ${now.preview.bottom}`);
+			const isInside = now.text.top >= now.preview.top && now.text.bottom <= now.preview.bottom && now.text.left >= now.preview.left && now.text.right <= now.preview.right;
+			if (!isInside || now.preview.bottom > 480) throw Error(`the text is at ${now.text.top} to ${now.text.bottom}, the picture ends at ${now.preview.bottom}`);
 			if (!(now.preview.height > 200)) throw Error(`the picture is only ${now.preview.height} high`);
 			const shown = await phone.tab.evaluate(() => document.getElementById("sheet")?.getClientRects().length ?? 0);
 			equal(shown, 0, "sheets over the timeline");
