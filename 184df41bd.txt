@@ -15,3 +15,4 @@ green native agent animation core cutout habits handover looks media model momen
 green page test 2s
 green subject daily 28s
 green subject menu 10s
+green scripts 52s
