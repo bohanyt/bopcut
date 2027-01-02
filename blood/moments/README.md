@@ -137,7 +137,7 @@ Whether somebody speaks in a clip the tab reads from the list of files: `"words"
 - **Where:** `cuts` has what was measured, `[second of the file, how sure, how long it takes]`. Without it the answer `needs` it, for the part the clip plays and half a second beside that: the server measures it for an agent, the page for a person, who sees the cuts first (`web/shots.js`).
 - **What counts:** a change at once that is sure enough for `sensitivity`, 0 to 100; 50 is what `web/measure` calls a scene change. Fades, flashes, a shaken camera and a lamp are none. Of two cuts nearer than `shortest` the surer stays, and none is that near to an end.
 - **On which frame:** the first one of the timeline that shows the new shot, at any speed and backwards.
-- **`skip`** are seconds of the timeline that are no cut after all, to a frame.
+- **`skip`** are seconds of the timeline that are no cut after all, to a frame. With `try` a person's answer also says which row of `cuts` each one is (`rows`): that stays the same when the clip moves.
 - **What is cut:** the first part keeps the id of the clip. Captions and transitions go along, as after any cut. A person's clip is cut with its group, a detached sound among it, as by hand; any other sound stays whole.
 - **`read`** is the part that was looked through. When the clip plays more by then, it says so.
 
