@@ -178,7 +178,7 @@ async function removeAll(files) {
 	const go = files.filter((file) => !stay.includes(file));
 	if (go.length) {
 		const title = go.length === 1 ? say(`Remove ${go[0].name}?`, `Keluarkan ${go[0].name}?`) : say(`Remove ${go.length} files from the project?`, `Keluarkan ${go.length} file dari proyek?`);
-		if (!(await askFirst(title, say("Undo does not bring them back.", "Urungkan tidak bisa mengembalikannya."), say("Remove", "Keluarkan")))) return;
+		if (!(await askFirst(title, say(`Undo does not bring ${go.length === 1 ? "it" : "them"} back.`, "Urungkan tidak bisa mengembalikannya."), say("Remove", "Keluarkan")))) return;
 	}
 	let gone = 0;
 	for (const file of go)
