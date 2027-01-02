@@ -58,7 +58,7 @@ const PEN_LENGTH = 7.5;
 const PEN_PART = 0.55;
 /**
  * A ring that is wider than a curve of the letter is round has holes in Chrome, at some sizes and not at others: over the dot
- * of an i what lies behind the text shows. So it is drawn once more at these shares of its width, inside itself.
+ * of an i what lies behind the text shows. So one that is not see-through is drawn once more at these shares of its width, inside itself.
  */
 const WITHIN = [0.85, 0.6, 0.3];
 /** The room between a text and the edge of its box, and the line around the box, are given for a text of this `fontSize` and grow with the size. */
@@ -222,14 +222,14 @@ export class Texts {
 	painted = 0;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
+	/** Whether it is painted with the quick pen: see `penOf`. */
+	isQuick = false;
+	/** Whether something was, since a picture that stands still was drawn. */
+	hasQuick = false;
 	/** The text somebody types in on the picture: `{ clip, words }`. `words` is what it says where the project still has others, as nothing at all, or null. */
 	typedIn = null;
 	/** That text as it was asked for last: see `written`. */
 	#seen = null;
-	/** Whether it is painted with the quick pen: see `penOf`. */
-	isQuick = false;
-	/** Whether something ever was. */
-	hasQuick = false;
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	/** Goes up with each font of a mask that came, or could not come: its letters may look different now. */
@@ -859,14 +859,13 @@ export class Texts {
 					};
 					ink.strokeStyle = style[`stroke.${pass}.color`];
 					stroke(1);
-					// A canvas names a colour that is not see-through as #rrggbb. Letters on their way in would show the rings through each other.
+					// A canvas names a colour that is not see-through as #rrggbb. Through any other, and through letters on their way in, the rings would show.
+					// Nearer to its edge than a point it would make the edge itself darker, and a thin line in a small picture wider.
 					const isSolid = ink.strokeStyle.startsWith("#");
 					if (ink.globalAlpha >= 1 && (isSolid || pass === "outer"))
 						for (const share of WITHIN) {
-							// Nearer to its edge than a point it would make the edge itself darker, and a thin line in a small picture wider.
 							if (((1 - share) * whole * p.grow * q) / 2 < 1) continue;
 							if (!isSolid) {
-								// What is there is taken away first, so that the ring stays as see-through as it is.
 								ink.globalCompositeOperation = "destination-out";
 								ink.strokeStyle = "#000";
 								stroke(share);

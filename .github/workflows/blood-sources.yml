@@ -81,8 +81,7 @@ jobs:
       - name: The same with the outline as it was before its repair
         if: matrix.part == 'text'
         run: |
-          cp "$GITHUB_WORKSPACE/blood/check/sources/text-before.js" "$GITHUB_WORKSPACE/blood/web/sources/text.js"
-          node text-run.mjs 2>&1 | grep -i "outline\|see-through\|cost" || true
+          for old in none before; do echo "== $old"; cp "$GITHUB_WORKSPACE/blood/check/sources/text-$old.js" "$GITHUB_WORKSPACE/blood/web/sources/text.js"; node text-run.mjs 2>&1 | grep -i "outline\|see-through\|cost\|font" || true; done
 
       - name: Keep the pictures
         if: always()

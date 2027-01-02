@@ -72,7 +72,7 @@ jobs:
           NAMES: ${{ matrix.names }}
 
       - name: Build the page and its server
-        if: matrix.names == ''
+        if: always() && matrix.names == ''
         run: |
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
           blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
@@ -84,7 +84,7 @@ jobs:
           cp "$PACKAGES"/@lottiefiles/dotlottie-web/dist/index.js "$PACKAGES"/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm web/vendor/dotlottie/
 
       - name: Compare the window with the file
-        if: matrix.names == ''
+        if: always() && matrix.names == ''
         run: node check/run.mjs seen
         env:
           CORE_WASM: ${{ runner.temp }}/steps.wasm
