@@ -685,6 +685,13 @@ test("a copy that leaves the list is marked before: a server that ends in betwee
 	assert.equal(then.filter((name) => /^\.coming-.*-take 1\.mp4\.part$/.test(name)).length, 1, `a mark among ${then}`);
 	for (let i = 0; i < 100 && readdirSync(folder).length; i += 1) await new Promise((done) => setTimeout(done, 20));
 	assert.deepEqual(readdirSync(folder), []);
+
+	// Its words are still there when the server ends right then: another file of that name has none of them.
+	outside.setWords("leaves", id, [{ text: "old", start: 0, end: 1 }]);
+	outside.setLoud("leaves", id, { rows: [1] });
+	assert.match(await one(agents, { do: "media.add", path: `${at.more}/take 1.mp4`, copy: true }), /: ok media=/);
+	assert.equal(outside.kept("leaves", "media").files[0].id, id);
+	assert.deepEqual([outside.words("leaves", id), outside.loud("leaves", id)], [null, null]);
 });
 
 test("a file of colours comes into the bin, and is put on no track", TIME, async (t) => {

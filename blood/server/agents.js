@@ -3469,6 +3469,18 @@ export class Agents {
 			const were = (this.outside.kept(project, "media")?.files ?? []).filter((file) => out.includes(file.id));
 			step.back.push(() => this.#inBinAgain(project, were));
 		}
+		if (pack === "media" && Array.isArray(got.kept?.files)) {
+			// A server that ended when a file had just left the list may have left its words, and how loud it was: they are not those of the next one of that name.
+			const had = new Set((this.outside.kept(project, "media")?.files ?? []).map((file) => file.id));
+			for (const { id } of got.kept.files) {
+				if (had.has(id)) continue;
+				if (this.outside.loud(project, id)) this.outside.setLoud(project, id, null);
+				const were = this.outside.words(project, id);
+				if (!were) continue;
+				if (step) step.back.push(() => this.outside.setWords(project, id, were));
+				this.outside.setWords(project, id, null);
+			}
+		}
 		const copies = out.length ? [got.copy, ...(got.drops ?? [])].filter(Boolean) : [];
 		if (got.kept !== undefined && things.has("kept")) {
 			for (const path of copies) this.files.coming.leaves(project, path);
