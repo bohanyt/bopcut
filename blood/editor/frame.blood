@@ -240,7 +240,8 @@ fn Editor.frame_msg(s: Editor, part: str, key: str) -> Option<Msg> {
     if part == "title" { return if shell.tabs_in(s.settings.kind, .Settings).any({ t => t.feature == key }) { .Some(Msg.OpenSettings(key.clone())) } else { .None } }
     if part == "tabs" {
         let tabs = shell.tabs_in(s.settings.kind, .Bin)
-        for i in 0..tabs.len() { if "$i" == key { return .Some(Msg.OpenTab(i)) } }
+        // The page knows a tab by its feature too.
+        for i in 0..tabs.len() { if "$i" == key || tabs[i].feature == key { return .Some(Msg.OpenTab(i)) } }
         return .None
     }
     match key {

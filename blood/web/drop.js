@@ -48,10 +48,9 @@ export function acceptDrops(surface) {
 			return;
 		}
 		if (onBin(event)) {
-			// The bin shows them, whichever of its parts was open. Sounds stand among the sounds too.
-			const open = document.querySelector('#tabs [aria-selected="true"]')?.dataset.key;
-			const isShown = files.every((file) => isSubtitles(file) || /\.(ttf|otf|woff2?)$/i.test(file.name) || (open === "sound" && file.type.startsWith("audio/")));
-			if (open !== "media" && !isShown) send({ kind: "press", part: "tabs", key: "media" });
+			// They are seen there, whichever tab was open. Captions and fonts are for the texts, which may be the open one.
+			const isForTexts = (file) => isSubtitles(file) || /\.(ttf|otf|woff2?)$/i.test(file.name);
+			if (!files.every(isForTexts)) send({ kind: "press", part: "tabs", key: "media" });
 			bringIn(files);
 			return;
 		}
