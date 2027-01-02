@@ -806,7 +806,7 @@ priv const NOWHERE: u64 = std.u64.MAX
 /// The file that all pieces of one voice have first among their takes.
 priv fn first_take(c: project.Clip) -> str {
     let all = takes_of(c)
-    if all.is_empty() { "" } else { all[0].media.clone() }
+    if all.is_empty() { "" } else { voice_key(all[0]) }
 }
 
 /// Keeps the ties of what lies so now that they can't be read any more, and lets go of what is of no use. Called when the

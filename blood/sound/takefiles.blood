@@ -55,15 +55,32 @@ priv struct RecordedLine { voice: str, first: str, last: str, clip: str, start: 
 /// of it at the beginning of the film, the longer one counts.
 priv fn recorded_lines(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { No } {
     let s = feature.scene_of(ask, p) ?? fail no(NO_SCENE)
+    let rows: Vec<str> = []
+    for one in lines_there(s) {
+        let v = feature.Values.new()
+        v.text("first", one.first)
+        v.text("last", one.last)
+        v.text("clip", one.clip)
+        v.whole("ticks", one.start.ticks)
+        v.whole("end", one.end.ticks)
+        rows.push(v.done())
+    }
+    let v = feature.Values.new()
+    v.json("lines", "[${std.text.join(rows, ",")}]")
+    feature.says(v)
+}
+
+priv fn lines_there(s: project.Scene) -> Vec<RecordedLine> {
     let voices: Vec<str> = []
     let clips: Vec<Vec<project.Clip>> = []
     for place in s.clips_where({ c => c.params.get_view(TAKES).is_some() }) {
         let c = s.clip_at(place) ?? continue
         let all = takes_of(c)
         if all.is_empty() { continue }
-        let k = voices.find_index({ one => one == all[0].media }) ?? voices.len()
+        let key = voice_key(all[0])
+        let k = voices.find_index({ one => one == key }) ?? voices.len()
         if k == voices.len() {
-            voices.push(all[0].media.clone())
+            voices.push(move key)
             clips.push([])
         }
         clips[k].push(c.to_owned())
@@ -90,19 +107,7 @@ priv fn recorded_lines(ask: std.json.DocNode, p: project.Project) -> feature.Rep
             } else { out.push(move line) }
         }
     }
-    let rows: Vec<str> = []
-    for one in out {
-        let v = feature.Values.new()
-        v.text("first", one.first)
-        v.text("last", one.last)
-        v.text("clip", one.clip)
-        v.whole("ticks", one.start.ticks)
-        v.whole("end", one.end.ticks)
-        rows.push(v.done())
-    }
-    let v = feature.Values.new()
-    v.json("lines", "[${std.text.join(rows, ",")}]")
-    feature.says(v)
+    out
 }
 
 priv struct Line { code: str, text: str }
