@@ -1,13 +1,14 @@
 // What the messages of the panels need from outside the project, for `Editor.learn` in editor/wants.blood: the
 // files, the date, and the words somebody speaks.
-import { HERE, libraryHere, putHere } from "./alone/removed.js";
-import { goneLine, offerBack, onBack } from "./removed.js";
-import { carried, removedIn } from "./removed-lists.js";
+import { HERE, libraryHere, listBack, putHere } from "./alone/removed.js";
 import { onFrame, onMade, onStartedAgain, projectText, send, tell } from "./bridge.js";
 import { familiesIn, fonts, PLAIN } from "./fonts/fonts.js";
 import { fontsToGet } from "./get-font.js";
 import { media, SECOND } from "./media.js";
 import { giveBack, givenBy, isShared, lookAgain, takeBack } from "./projects.js";
+import { goneLine, listsFrom, offerBack, onBack } from "./removed.js";
+import { carried, removedIn } from "./removed-lists.js";
+import { say } from "./words.js";
 
 /** The messages that want the words of every file. The server has them. */
 const WORDS = new Set(["text.press", "moments.press", "moments.typed"]);
@@ -115,6 +116,7 @@ function offerList(pack, before, library, there) {
 	const name = pack === "text" ? gone[0].name : say("Curve", "Kurva");
 	there.then(() => offerBack(goneLine(name), gone.map(({ list, name }) => `list/${pack}/${list}/${name}`)));
 }
+listsFrom({ isHere: () => !isShared(), back: listBack });
 onBack(({ what, pack }) => {
 	if (pack) keeping.delete(`library.${pack}`);
 	if (pack || what === "template") askAgain();

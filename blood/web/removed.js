@@ -29,13 +29,17 @@ let keeper = {
 /** A browser on its own keeps it itself. */
 export const keepsRemoved = (one) => void (keeper = one);
 
+/** Styles and curves of a project that no server has are kept by this browser: `lists` has the same `back(key)`, as long as `isHere()`. */
+let lists = { isHere: () => false };
+export const listsFrom = (one) => void (lists = one);
+
 /** `listener(what)` hears that something came back, as `back` answers it. */
 const listeners = new Set();
 export const onBack = (listener) => void listeners.add(listener);
 
 async function putBack(keys) {
 	for (const key of keys) {
-		const what = await keeper.back(key);
+		const what = await (key.startsWith("list/") && lists.isHere() ? lists : keeper).back(key);
 		for (const one of listeners) one(what);
 	}
 }
@@ -61,6 +65,13 @@ function shut() {
 	now = null;
 }
 
+/** A window that is open makes all beside it dead: the line stands in it, and beside it again once it is shut. */
+function stand() {
+	const room = [...document.querySelectorAll("dialog:modal")].at(-1) ?? document.body;
+	if (now && now.line.parentNode !== room) room.append(now.line);
+}
+document.addEventListener("toggle", ({ target }) => target.localName === "dialog" && stand(), true);
+
 /** What says whether something else was done since: the editor has the number of its last step. */
 let stepNow = () => 0;
 export const stepsFrom = (one) => void (stepNow = one);
@@ -74,7 +85,7 @@ export function offerBack(text, keys, { after = () => {} } = {}) {
 	shut();
 	const words = make("span", { textContent: text });
 	const undo = make("button", { type: "button", textContent: say("Undo", "Urungkan") });
-	const line = make("div", { id: "offer" }, words, undo);
+	const line = make("div", { id: "gone-line" }, words, undo);
 	line.setAttribute("role", "status");
 	const step = stepNow();
 	const take = async () => {
@@ -89,15 +100,12 @@ export function offerBack(text, keys, { after = () => {} } = {}) {
 		}
 	};
 	undo.addEventListener("click", take);
-	// A window that is open makes all beside it dead.
-	const room = [...document.querySelectorAll("dialog:modal")].at(-1);
-	(room ?? document.body).append(line);
-	room?.addEventListener("close", () => now?.line === line && document.body.append(line), { once: true });
 	const wait = () => {
 		clearTimeout(now?.timer);
 		if (now?.line === line) now.timer = setTimeout(() => (line.matches(":hover, :focus-within") ? wait() : shut()), STAYS);
 	};
 	now = { line, take, isLast: () => step === stepNow(), timer: 0 };
+	stand();
 	wait();
 }
 window.addEventListener(
@@ -134,7 +142,7 @@ const daysLeft = (until) => {
  */
 export function removedList({ changed = () => {}, fails = () => {} } = {}) {
 	looks();
-	const heading = make("h3");
+	const heading = make("h3", { className: "quiet" });
 	const clear = make("button", { type: "button" });
 	const list = make("ul");
 	const element = make("section", { className: "removed", hidden: true }, make("header", {}, heading, clear), list);

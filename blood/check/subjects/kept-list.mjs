@@ -94,12 +94,12 @@ export default async function (_, check, { steps }) {
 		equal(await tab.locator("#projects").evaluate((one) => one.open), false, "whether the list is still open");
 		equal((await page.report()).clips, 1, "clips");
 	});
-	await check("a delete asks first, and then the space is free", async () => {
+	await check("a delete asks first, can be taken back, and the space is free once that is cleared", async () => {
 		await list();
 		const before = await tab.evaluate(async () => (await navigator.storage.estimate()).usage);
 		await line("From a file").hover();
 		await line("From a file").getByRole("button", { name: "Delete: From a file" }).click();
-		equal(await tab.locator("#projects li .label", { hasText: "for good?" }).textContent(), "Delete From a file for good?", "the question");
+		equal(await tab.locator("#projects li .label", { hasText: "Delete From a file?" }).textContent(), "Delete From a file?", "the question");
 		await page.look("question");
 		await tab.locator("#projects li").getByRole("button", { name: "Keep", exact: true }).click();
 		equal((await names()).length, 2, "projects after Keep");
@@ -108,6 +108,18 @@ export default async function (_, check, { steps }) {
 		await tab.locator("#projects li").getByRole("button", { name: "Delete", exact: true }).click();
 		await page.until(() => document.querySelectorAll("#projects li.project").length === 1, "one project", 10000);
 		equal((await names()).join(), "Three colors", "what is left");
+		await tab.locator("#gone-line button").click();
+		await page.until(() => document.querySelectorAll("#projects li.project").length === 2, "the project again", 10000);
+		await line("From a file").hover();
+		await line("From a file").getByRole("button", { name: "Delete: From a file" }).click();
+		await tab.locator("#projects li").getByRole("button", { name: "Delete", exact: true }).click();
+		await page.until(() => document.querySelectorAll("#projects li.project").length === 1, "one project", 10000);
+		await page.key("Escape");
+		await page.press("Settings", "#head");
+		await page.press("Storage", "#menu");
+		await tab.locator("#storage .removed li", { hasText: "From a file" }).waitFor();
+		await tab.locator("#storage .removed header button").click();
+		await tab.locator("#storage .removed header button").click();
 		await page.until((before) => navigator.storage.estimate().then(({ usage }) => usage < before), "less in use", 10000, before);
 		await page.key("Escape");
 	});

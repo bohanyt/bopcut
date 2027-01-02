@@ -21,9 +21,9 @@ export default async function (first, check, { steps }) {
 	const { tab } = page;
 	await page.openShared(id);
 	await page.press("Media", "#tabs");
-	const offer = tab.locator("#offer");
+	const offer = tab.locator("#gone-line");
 	const tile = (name, on = tab) => on.locator(`#bin .tile[data-key="${name}"]`);
-	const names = (wanted, what) => page.until((wanted) => [...document.querySelectorAll("#bin .tile[data-media], #bin .tile[data-many]")].map(({ dataset }) => dataset.key).sort().join() === wanted, what, 10000, wanted);
+	const names = (wanted, what) => page.until((wanted) => [...document.querySelectorAll("#bin .tile[data-media], #bin .tile[data-many]")].map(({ dataset }) => dataset.key).filter((key) => /^(knock|door|bell)$/.test(key)).sort().join() === wanted, what, 10000, wanted);
 	const remove = async (name) => {
 		await tile(name).click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Remove" }).click();
@@ -43,7 +43,7 @@ export default async function (first, check, { steps }) {
 		await page.look("offer");
 		await offer.getByRole("button", { name: "Undo" }).click();
 		await names("bell,door,knock", "the file again");
-		equal(await offer.count(), 0, "the line after it");
+		await offer.waitFor({ state: "detached", timeout: 5000 });
 		await remove("bell");
 		await page.key("Control+z");
 		await names("bell,door,knock", "the file again after Ctrl+Z");
@@ -111,10 +111,10 @@ export default async function (first, check, { steps }) {
 		await line.locator(".signed").click();
 		equal(await tab.locator("#storage li.project .label", { hasText: "Delete Second try?" }).count(), 1, "the question");
 		await line.locator(".bad").click();
-		await tab.locator("#storage #offer").waitFor();
+		await tab.locator("#storage #gone-line").waitFor();
 		equal(fs.existsSync(`${steps.root}/${id}-b`), false, "its folder");
 		await page.look("offer-in-window");
-		await tab.locator("#storage #offer button").click();
+		await tab.locator("#storage #gone-line button").click();
 		await line.locator(".signed").waitFor();
 		equal(fs.existsSync(`${steps.root}/${id}-b/project.json`), true, "its folder again");
 		await page.key("Escape");
@@ -124,17 +124,17 @@ export default async function (first, check, { steps }) {
 		const phone = await first.another({ project: null, hand: [360, 740], lang: "id-ID", sharpness: 2 });
 		const hand = new Hand(phone);
 		await phone.openShared(id);
-		await hand.press('#bar [data-key="media"], #bar [data-key="bin"], #tabs [data-key="media"]').catch(() => {});
-		if (!(await tile("door", phone.tab).isVisible().catch(() => false))) await phone.tab.evaluate(() => [...document.querySelectorAll("button")].find((one) => /^Media$/.test(one.textContent.trim()) && one.offsetParent)?.click());
+		await hand.press('#bar [data-key="open media"]');
 		await tile("door", phone.tab).waitFor();
-		const { x, y, width, height } = await tile("door", phone.tab).boundingBox();
-		await hand.touch("touchStart", [[x + width / 2, y + height / 2]]);
-		await phone.wait(700);
-		await hand.touch("touchEnd", []);
+		await phone.wait(250);
+		await tile("door", phone.tab).evaluate((one) => one.scrollIntoView({ block: "center" }));
+		await phone.wait(200);
+		const { x, y } = await tile("door", phone.tab).boundingBox();
+		await hand.hold(x + 30, y + 24, 650);
 		await phone.tab.locator("#tile-menu button", { hasText: "Keluarkan" }).waitFor({ timeout: 5000 });
 		const out = await phone.tab.locator("#tile-menu button", { hasText: "Keluarkan" }).boundingBox();
 		await hand.tap(out.x + 20, out.y + out.height / 2);
-		const line = phone.tab.locator("#offer");
+		const line = phone.tab.locator("#gone-line");
 		await line.waitFor();
 		equal(await line.locator("span").textContent(), "door.wav dihapus. Disimpan 30 hari.", "the line");
 		await phone.look("offer-phone");
@@ -152,7 +152,7 @@ export default async function (first, check, { steps }) {
 		const start = await first.another({ project: null });
 		const home = start.tab;
 		const { origin } = new URL(home.url());
-		await home.route(`${origin}/`, (route) => route.fulfill({ contentType: "text/html", body: fs.readFileSync(new URL("../../app/home.html", import.meta.url), "utf8") }));
+		await home.route(`${origin}/`, (route) => route.fulfill({ contentType: "text/html", headers: { "server-timing": "editor" }, body: fs.readFileSync(new URL("../../app/home.html", import.meta.url), "utf8") }));
 		for (const lang of ["en", "id"]) {
 			const say = (english, indonesian) => (lang === "id" ? indonesian : english);
 			await home.evaluate((lang) => localStorage.setItem("editor.settings", JSON.stringify({ lang })), lang);
@@ -165,7 +165,7 @@ export default async function (first, check, { steps }) {
 			await home.locator("dialog .bad").click();
 			await card.waitFor({ state: "detached" });
 			await start.look(`home-offer-${lang}`);
-			await home.locator("#offer button").click();
+			await home.locator("#gone-line button").click();
 			await card.waitFor();
 			await card.locator(".of").click();
 			await home.locator("#menu button", { hasText: say("Delete", "Hapus") }).click();

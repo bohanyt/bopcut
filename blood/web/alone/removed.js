@@ -27,28 +27,35 @@ export function putHere(pack, library) {
 	}
 }
 
+const listKey = (pack) => ({ list, name }) => `list/${pack}/${list}/${name}`;
+
+/** Puts a style or a curve back into its list. */
+export async function listBack(key) {
+	const [, pack, list, ...rest] = key.split("/");
+	const name = rest.join("/");
+	const now = putBackIn(libraryHere(pack), list, name);
+	if (now) putHere(pack, now);
+	return { what: WHAT[list], pack, name };
+}
+
 /** Has the window and the line of ../removed.js ask this browser. */
 export function removedHere() {
 	keepsRemoved({
 		async list() {
-			const projects = (await ask("removed")).map(({ id, name, at, bytes }) => ({ key: `project/${id}`, what: "project", name: titleOf(name), at, until: at + LASTS, bytes }));
-			const lists = HERE.flatMap((pack) => removedIn(libraryHere(pack)).map(({ at, list, name }) => ({ key: `list/${pack}/${list}/${name}`, what: WHAT[list], name, at, until: at + LASTS, bytes: 0 })));
-			return [...projects, ...lists].sort((a, b) => b.at - a.at);
+			const projects = (await ask("removed")).map(({ id, name, at, bytes }) => ({ key: `project/${id}`, what: "project", name: titleOf(name), at, bytes }));
+			const lists = HERE.flatMap((pack) => removedIn(libraryHere(pack)).map((one) => ({ key: listKey(pack)(one), what: WHAT[one.list], name: one.name, at: one.at, bytes: 0 })));
+			return [...projects, ...lists].sort((a, b) => b.at - a.at).map((one) => ({ ...one, until: one.at + LASTS }));
 		},
 		async back(key) {
-			const [what, first, list, ...name] = key.split("/");
-			if (what === "project") {
-				await ask("back", [first]);
-				return { what, id: first };
-			}
-			const now = putBackIn(libraryHere(first), list, name.join("/"));
-			if (now) putHere(first, now);
-			return { what: WHAT[list], pack: first, name: name.join("/") };
+			const [what, id] = key.split("/");
+			if (what === "list") return listBack(key);
+			await ask("back", [id]);
+			return { what, id };
 		},
 		async end(keys) {
 			let bytes = 0;
 			for (const key of keys) if (key.startsWith("project/")) bytes += await ask("end", [key.slice(8)]);
-			for (const pack of HERE) putHere(pack, endedIn(libraryHere(pack), ({ list, name }) => keys.includes(`list/${pack}/${list}/${name}`)));
+			for (const pack of HERE) putHere(pack, endedIn(libraryHere(pack), (one) => keys.includes(listKey(pack)(one))));
 			return bytes;
 		},
 	});
