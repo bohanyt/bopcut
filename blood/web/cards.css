@@ -305,7 +305,7 @@
 .settings-list .panel .small { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .settings-list .panel .small button.pick { width: auto; height: 29px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .settings-list .panel .small button.pick:hover { background: var(--button); }
-.settings-list .panel .small button.pick[aria-pressed="true"] { background: var(--accent); }
+.settings-list .panel .small button.pick[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 .settings-list .panel .signs:has(> :nth-child(5)) { justify-content: space-between; }
 .settings-list .panel .signs button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; }
 .settings-list .panel .signs button:hover { background: var(--button); }

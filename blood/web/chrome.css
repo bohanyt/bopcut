@@ -213,7 +213,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 :is(#trimmer, #halves, #model-view) button:hover { background: var(--button-hover); }
 :is(#trimmer, #halves, #model-view) button.signed { padding: 0; background: none; }
 :is(#trimmer, #halves, #model-view) button.signed:hover { background: var(--button-hover); }
-:is(#trimmer, #halves, #model-view) button.go { background: var(--accent); font-weight: 600; }
+:is(#trimmer, #halves, #model-view) button.go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 :is(#trimmer, #halves, #model-view) button.go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 :is(#trimmer, #halves, #model-view) header { display: flex; align-items: center; flex: none; gap: var(--gap); height: var(--control); padding: 2px var(--gap) 2px var(--edge); }
 :is(#trimmer, #halves, #model-view) h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 500 var(--quiet-text) var(--letters); }
@@ -254,7 +254,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #trimmer-words :is(input, .none, .lines, button)[hidden] { display: none; }
 #trimmer-words button { flex: none; height: var(--control); padding: 0 var(--edge); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
 #trimmer-words button:hover { background: var(--button-hover); }
-#trimmer-words button.go { background: var(--accent); font-weight: 600; }
+#trimmer-words button.go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 #trimmer-words > button { margin: var(--gap) var(--edge) var(--edge); }
 /* The whole picture of a clip, to draw a box around the face in it (halves.js). */
 #halves .whole { position: relative; }
@@ -502,7 +502,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 :is(#small, #away) .buttons { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--gap); }
 :is(#small, #away) .buttons button { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); }
 :is(#small, #away) .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
-#small .buttons .go { background: var(--accent); font-weight: 600; }
+#small .buttons .go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 #small .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
 /* The edits of an AI that wait for the person (waiting.js), under the button that counts them, and what it changed (ai-changes.js). */
@@ -526,7 +526,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #changes > .buttons { grid-column: 1 / -1; margin: 0; padding: var(--gap) var(--edge); border-top: 1px solid var(--line); }
 :is(#waiting, #changes) .buttons button { height: 24px; padding: 0 var(--edge); border-radius: var(--radius); background: color-mix(in srgb, var(--ink) 9%, transparent); font-size: var(--quiet-text); }
 :is(#waiting, #changes) .buttons button:hover { background: color-mix(in srgb, var(--ink) 16%, transparent); }
-:is(#waiting, #changes) .buttons .go { background: var(--accent); font-weight: 600; }
+:is(#waiting, #changes) .buttons .go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 :is(#waiting, #changes) .buttons .go:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 #head :is([data-key="waiting"], [data-key="changes"]), #head [data-key="update"] { flex: none; }
 
@@ -642,7 +642,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 :is(#like, #cameras) label:hover { background: var(--menu-hover); }
 :is(#like, #cameras) label:has(:disabled) { opacity: var(--off); background: none; }
 :is(#like, #cameras) [type="checkbox"] { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-:is(#like, #cameras, #icons, #pauses, #save-it, #template, #again) button.go { background: var(--accent); font-weight: 600; }
+:is(#like, #cameras, #icons, #pauses, #save-it, #template, #again) button.go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 :is(#like, #cameras, #icons, #pauses, #save-it, #template, #again) button.go:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
 /* A template of the selected clips, and its name (templates.js). */
@@ -754,7 +754,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 #projects { width: 480px; }
 #projects .start { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); padding: var(--dialog-pad) var(--dialog-pad) var(--gap); }
 #projects .start button:not(.signed, .key) { height: 64px; text-align: start; padding: 0 var(--dialog-pad); }
-#projects .start button:first-child { background: var(--accent); }
+#projects .start button:first-child { background: var(--accent); color: var(--on-accent); }
 #projects .start button:first-child:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 #projects h3 { padding: var(--gap) var(--dialog-pad) 2px; }
 :is(#projects, #storage) ul { margin: 0; padding: 0 var(--gap); overflow-y: auto; list-style: none; }
@@ -974,7 +974,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #links footer { position: sticky; bottom: 0; background: var(--toolbar); display: flex; align-items: center; gap: var(--edge); min-height: var(--control); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
 #links footer:not(:has(.line:not(:empty), .go:not([hidden]))) { display: none; }
 #links footer .line { flex: 1; min-width: 0; color: var(--quiet); overflow-wrap: anywhere; }
-#links button.go:not(.signed, .key) { flex: none; padding: 0 var(--dialog-pad); background: var(--accent); font-weight: 600; }
+#links button.go:not(.signed, .key) { flex: none; padding: 0 var(--dialog-pad); background: var(--accent); color: var(--on-accent); font-weight: 600; }
 #links button.go:not(.signed, .key):hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 
 /* A project that is on its way lies over the empty editor (opening.js). The words come when it is not there at once. */
