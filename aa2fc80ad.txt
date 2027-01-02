@@ -1,4 +1,4 @@
-try-w11-read aa2fc80adcce354908371646f0225c2b361b75fd running 2027-01-02T08:02:46Z -
+try-w11-read aa2fc80adcce354908371646f0225c2b361b75fd green 2027-01-02T08:02:46Z 2027-01-02T08:14:50Z
 green check 19s
 green packages beside the page 0s
 green native shell editor 65s
@@ -29,4 +29,4 @@ green sources sound 21s
 green sources export 4s
 green host and server 648s
 green sources formats 12s
-not run (time): space model, subject stills, space film3d, space answer, space building, sources letgo, space joints, sources shapes, sources keeps, space still, sources process, space film, sources server, space characters, space smooth, sources hour, subject pictures, space acted, sources light, subject again, space space, space letters, sources long
+not run (time): space model, subject stills, space film3d, space answer, space building, sources letgo, space joints, sources shapes, sources keeps, space still, sources process, space film, sources server, space characters, space smooth, sources hour, subject pictures, space acted, sources light, subject again, space space, space letters, sources long, sources show (cut off), sources look (cut off)
