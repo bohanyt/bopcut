@@ -3,7 +3,7 @@
 namespace export
 
 /// `name` is that of the file it is about, for a person who has to find it.
-priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str, name: str = "", file: str = "", send: str = "", word: str = "" }
+priv struct Finding { kind: str, from: tempo.Time, to: tempo.Time, clip: str, say: str, name: str = "", file: str = "", send: str = "", word: str = "", theirs: bool = false }
 
 /// All that a check looks at.
 priv struct Look {
@@ -106,11 +106,17 @@ priv fn folded(all: Vec<Finding>) -> Vec<str> {
 /// to be sent: the seconds of the others still hold then.
 priv fn in_one(all: Vec<Finding>, kind: str) -> Option<str> {
     let same: Vec<u64> = [i for i in 0..all.len() if all[i].kind == kind]
-    if same.any({ i => all[i].send.is_empty() }) { return .None }
+    if same.len() > MOST_NAMED || same.any({ i => all[i].send.is_empty() }) { return .None }
     let ops: Vec<str> = []
     let names: Vec<str> = []
-    for n in 0..same.len() { names.push(all[same[n]].word.clone()); ops.push(all[same[same.len() - 1 - n]].send.clone()) }
-    if ops.len() > MOST_NAMED { return .None }
+    for n in 0..same.len() {
+        let f = all[same[n]]
+        names.push(if f.theirs { "${f.word} where the person cut it" } else { f.word.clone() })
+        // An agent's list would stop at what a person set.
+        let later = all[same[same.len() - 1 - n]]
+        if !later.theirs { ops.push(later.send.clone()) }
+    }
+    if ops.is_empty() { return .None }
     .Some("${same.len()} words are cut off where their clips begin or end: ${std.text.join(names, ", ")}. To have them whole send these in this order, or leave out what is meant so: ${std.text.join(ops, " ")}")
 }
 
@@ -582,12 +588,12 @@ priv fn find_cut_words(s: project.Scene, look: Look, mut out: Vec<Finding>) {
                         // No room for the whole word: it is the first clip, or one is right before it.
                         "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(later)}} to begin after it"
                     } else if start < tempo.Time.ZERO { "Move it later first, then make its start earlier with agent.trim, or start after the word" } else { "Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"start\":${sec(start)}}, or start after the word" }
-                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), word: "\"${w.text}\" at ${sec(c.start)} s", send: op_in(fix), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
+                    out.push(Finding { kind: "cut-word", from: c.start, to: c.start, clip: c.id.clone(), theirs: timeline.is_persons(c, "duration") || timeline.is_persons(c, "trimStart") || timeline.is_persons(c, "trimEnd"), word: "\"${w.text}\" at ${sec(c.start)} s", send: op_in(fix), say: "The word \"${w.text}\" is cut off at ${sec(c.start)} s, where the clip \"${c.id}\" starts. ${fix}." })
                 }
                 // Where a picture stands still in the word, the clip after it says so.
                 if from < closes && closes < to && !goes_on(s, file, c.end(), closes, true) && !is_held(t, file, c.end(), closes) && c.end() <= look.part.to {
                     let end = c.end().add(speed.time_between(closes, tempo.Time.seconds(w.end)))
-                    out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), word: "\"${w.text}\" at ${sec(c.end())} s", send: "{\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}", say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
+                    out.push(Finding { kind: "cut-word", from: c.end(), to: c.end(), clip: c.id.clone(), theirs: timeline.is_persons(c, "duration") || timeline.is_persons(c, "trimStart") || timeline.is_persons(c, "trimEnd"), word: "\"${w.text}\" at ${sec(c.end())} s", send: "{\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}", say: "The word \"${w.text}\" is cut off at ${sec(c.end())} s, where the clip \"${c.id}\" ends. Send {\"do\":\"agent.trim\",\"clip\":\"${c.id}\",\"end\":${sec(end)}}, or end before the word." })
                 }
             }
         }

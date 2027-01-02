@@ -230,6 +230,6 @@ test "the packs are what the server found, and a skill is read by its name" {
 test "a read names what a person changed on the agent's clips, in one line" {
     let c = with_take()
     assert !send(mut c, "read", "{}").contains("The person changed")
-    let _ = try c.run("By hand", [project.Edit.set_clip("s", "take", .HumanFields(.Some(["params.volume", "transform.positionY", "trimStart", "duration"])))], .Strict)
+    let _ = try c.run("By hand", [project.Edit.set_clip("s", "take", .HumanFields(.Some(["params.volume", "params.transform.positionY", "trimStart", "duration"])))], .Strict)
     assert send(mut c, "read", "{}").contains("\nThe person changed: volume, y, duration of take. Leave that as it is.")
 }

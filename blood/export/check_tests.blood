@@ -554,10 +554,14 @@ test "words that are cut off are put right with one list, the last of them first
         v.trim_start = at(2.0 * i.to_f64())
         parts.push(v)
     }
-    let p = film(640.0, 360.0, [video("a", 0.0, 3.0)], [], parts)
+    let p = film(640.0, 360.0, [video("a", 0.0, 3.0)], [], parts.clone())
     let all = told(p, line)
     assert all.contains("3 words are cut off where their clips begin or end: \"one\" at 1 s, \"two\" at 2 s, \"three\" at 3 s.")
     assert all.contains("leave out what is meant so: {\"do\":\"agent.trim\",\"clip\":\"p2\",\"end\":3.2} {\"do\":\"agent.trim\",\"clip\":\"p1\",\"end\":2.4} {\"do\":\"agent.trim\",\"clip\":\"p0\",\"end\":1.3}")
+    // What a person cut so is named, and not in the list: it would stop there.
+    for t in mut parts { if t.id == "p2" { t.agent_id = .Some("p2"); t.human_fields = .Some(["duration"]) } }
+    let theirs = told(film(640.0, 360.0, [video("a", 0.0, 3.0)], [], parts), line)
+    assert theirs.contains("\"three\" at 3 s where the person cut it.") && !theirs.contains("\"clip\":\"p2\"") && theirs.contains("\"clip\":\"p1\",\"end\":2.4}")
 }
 
 test "three alike are one line" {
