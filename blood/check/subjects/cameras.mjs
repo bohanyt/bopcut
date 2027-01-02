@@ -472,6 +472,16 @@ export default async function (first, check, { steps }) {
 		await page.key("Control+a");
 		await face(2).click({ button: "right" });
 		await tab.locator("#tile-menu button", { hasText: "Remove 4" }).click();
+		const asks = tab.locator("#again");
+		// Undo does not bring a file back, so it is asked. Three of them stay, as clips use them.
+		await asks.getByRole("button", { name: "Cancel" }).click();
+		await face(0).click();
+		await page.key("Control+a");
+		await page.key("Delete");
+		await asks.waitFor({ timeout: 5000 });
+		await page.look("removes-files");
+		equal(await tab.locator("#bin button.tile[data-many]").count(), 4, "files before the answer");
+		await asks.getByRole("button", { name: "Remove", exact: true }).click();
 		await page.until(() => /^1 file removed\. \d+ clips still use 3 files\./.test(document.querySelector("#note")?.textContent), "what it says", 10000);
 		await page.until(() => document.querySelectorAll("#bin button.tile[data-many]").length === 3, "the sound to be gone");
 		return note();

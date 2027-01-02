@@ -1,7 +1,7 @@
 // The menu of a file in the bin: a new name, another place for a file that is gone, and out of the project. That of a
 // folder: newer versions of the project's files out of it, and to close it. And that of several chosen files (chosen.js):
 // what makes sense for all of them, and nothing else.
-import { findAgain, relink, renewFrom } from "./again.js";
+import { askFirst, findAgain, relink, renewFrom } from "./again.js";
 import { goesOnTimeline, placeFiles } from "./bin.js";
 import { projectText, send } from "./bridge.js";
 import { choosesIn } from "./choosing.js";
@@ -167,24 +167,28 @@ function usersOf(files) {
 	}).length;
 }
 
-/** Takes files out of the project. Those that clips use stay, and that is said once. */
+/**
+ * Takes files out of the project. Those that clips use stay, and that is said once. It asks first: a copy in the project is
+ * deleted, as that of a recording, and undo is about the film alone.
+ */
 async function removeAll(files) {
 	if (!files.length) return;
-	if (files.length === 1) return remove(files[0]);
-	const stay = [];
-	let gone = 0;
-	for (const file of files) {
-		// The server would refuse it.
-		if (usersOf([file])) stay.push(file);
-		else
-			try {
-				await askMedia({ do: "remove", media: file.id });
-				gone++;
-			} catch (error) {
-				if (!error.refused) return note(error.message);
-				stay.push(file);
-			}
+	// The server would refuse those.
+	const stay = files.filter((file) => usersOf([file]));
+	const go = files.filter((file) => !stay.includes(file));
+	if (go.length) {
+		const title = go.length === 1 ? say(`Remove ${go[0].name}?`, `Keluarkan ${go[0].name}?`) : say(`Remove ${go.length} files from the project?`, `Keluarkan ${go.length} file dari proyek?`);
+		if (!(await askFirst(title, say("Undo does not bring them back.", "Urungkan tidak bisa mengembalikannya."), say("Remove", "Keluarkan")))) return;
 	}
+	let gone = 0;
+	for (const file of go)
+		try {
+			await askMedia({ do: "remove", media: file.id });
+			gone++;
+		} catch (error) {
+			if (!error.refused) return note(error.message);
+			stay.push(file);
+		}
 	const taken = say(`${gone} ${gone === 1 ? "file" : "files"} removed.`, `${gone} file dikeluarkan.`);
 	if (!stay.length) return note(taken);
 	const clips = usersOf(stay);

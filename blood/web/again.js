@@ -47,6 +47,15 @@ const cancelIn = (text = say("Cancel", "Batal")) => {
 	return button;
 };
 
+/** Asks before something that undo does not bring back. Answers whether the person wants it. */
+export const askFirst = (title, text, yes) =>
+	new Promise((answer) => {
+		const go = make("button", { type: "submit", className: "go", textContent: yes, value: "yes" });
+		const dialog = open(title, make("p", { textContent: text }), make("div", { className: "buttons" }, cancelIn(), go));
+		dialog.addEventListener("close", () => answer(dialog.returnValue === "yes"));
+		go.focus();
+	});
+
 /** What tells a file from the one that is gone, in plain words. */
 function differs(was, now) {
 	const told = [];
