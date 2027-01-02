@@ -183,6 +183,7 @@ export const FALLS = {
 		// Who took it out of the project meanwhile does not want it again.
 		const isListed = JSON.parse(readFileSync(`${world.data}/projects/${world.id}/kept/media.json`, "utf8")).files.some(({ path }) => path.endsWith(`/${name}`));
 		if (isListed && !existsSync(join(folder, name))) renameSync(join(world.data, "elsewhere"), join(folder, name));
+		world.waitForDisk();
 	},
 	/** The module of the page fails, as after a mistake in its code: the page begins a new one by itself. */
 	async trap(world, random, go) {
