@@ -103,4 +103,5 @@ red sources light 216s
     | 1 failed
 green sources hour 128s
 green sources process 215s
+green gpu 329s
 note not run here, though their files changed: blood-beside, blood-fonts
