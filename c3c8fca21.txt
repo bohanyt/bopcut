@@ -66,4 +66,5 @@ red host 40s
 green server on the stand-in 121s
 green host: contracts, crash, tests of the features 142s
 green subject phone 65s
+green subject preview 6s
 note not run here, though their files changed: blood-fonts
