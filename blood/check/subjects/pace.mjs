@@ -57,15 +57,21 @@ export default async function (first, check, { steps }) {
 			[id, longFiles(clips)],
 		);
 		await page.settle();
-		await page.go(60);
+		await page.go(0);
 		for (let i = 0; i < 14; i++) await page.press("Zoom out").catch(() => {});
 		// How far out it goes depends on the length of the film. Both are looked at just as near: a shot of 18 seconds is at least 340 points wide.
-		const near = () => page.clip("Shot 4").then(({ width }) => width >= 340, () => false);
+		const near = () => page.clip("Shot 1").then(({ width }) => width >= 340, () => false);
 		for (let i = 0; i < 20 && !(await near()); i++) {
 			await page.press("Zoom in");
 			await page.settle();
 		}
 		if (!(await near())) throw Error(`the film of ${clips} clips can't be looked at from near`);
+		// The playhead is out of view there, so the next step puts it in the middle, in both.
+		await page.go(60);
+		for (const step of ["Zoom in", "Zoom out"]) {
+			await page.press(step);
+			await page.settle();
+		}
 
 		const counts = (counted[clips] ??= {});
 		const count = async (what, run) => {
