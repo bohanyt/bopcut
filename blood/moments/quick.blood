@@ -5,14 +5,15 @@ namespace moments
 /// A tool: its key, and its name in both languages.
 priv struct Tool { key: str, en: str, id: str }
 
-priv const TOOLS: [Tool; 8] = [
+priv const TOOLS: [Tool; 9] = [
+    Tool { key: "multicam", en: "Make a multicam clip", id: "Jadikan klip multikamera" },
     Tool { key: "tighten", en: "Tighten pauses", id: "Rapatkan jeda" },
     Tool { key: "face", en: "Follow the face…", id: "Ikuti muka…" },
     Tool { key: "clean", en: "Clean voice", id: "Jernihkan suara" },
     Tool { key: "captions", en: "Make captions", id: "Buat caption" },
     Tool { key: "duck", en: "Lower music under speech", id: "Kecilkan musik saat bicara" },
     Tool { key: "beats", en: "Show beats", id: "Tampilkan ketukan" },
-    Tool { key: "cut", en: "Cut to the beat", id: "Potong di ketukan" },
+    Tool { key: "cut", en: "Cut to the beats", id: "Potong sesuai ketukan" },
     Tool { key: "fade", en: "Fade in and out", id: "Masuk dan keluar pelan" },
 ]
 
@@ -95,11 +96,30 @@ priv fn tools_for(ask: std.json.DocNode, p: project.Project, s: project.Scene, i
         if is_first { out = own } else { out.retain({ x => own.contains(x) }) }
         is_first = false
     }
+    if are_cameras(s, ids) { out.push("multicam") }
     if !has_row_under(s, ids) { out.retain({ x => x != "cut" }) }
     // One face at a time.
     if ids.len() > 1 { out.retain({ x => x != "face" }) }
     out
 }
+
+/// Whether these look like one thing filmed by several cameras: recordings with sound, each another file and about as long
+/// as the others. Their sounds say where they belong together, so they can lie anywhere.
+priv fn are_cameras(s: project.Scene, ids: Vec<str>) -> bool {
+    if ids.len() < 2 || ids.len() > 6 { return false }
+    let files: Vec<str> = []
+    let shortest = tempo.Time.MOST
+    let longest = tempo.Time.ZERO
+    for id in ids {
+        let c = s.clip(id) ?? return false
+        if !(c.content is .Video(_)) || !is_heard(c) || is_locked(s, id) || files.contains(file_of(c)) { return false }
+        files.push(file_of(c))
+        shortest = shortest.min(c.duration)
+        longest = longest.max(c.duration)
+    }
+    shortest.to_seconds() >= ALIKE * longest.to_seconds() && shortest >= tempo.Time.seconds(5.0)
+}
+priv const ALIKE: f64 = 0.7
 
 /// Whether two clips or more follow each other on the main track while this one song plays, free to be cut to it.
 priv fn has_row_under(s: project.Scene, ids: Vec<str>) -> bool {
@@ -200,6 +220,15 @@ priv fn quick(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
             v.text("place", "settings")
             v.text("key", if first.params.get_view("sound.beats").is_some() { "showBeats" } else { "findBeats" })
             sent_to("sound", "press", v, p)?
+        }
+        "multicam" => {
+            v.text("do", "scenes.multicam")
+            v.json("clips", list_json(ids))
+            let out = feature.Values.new()
+            out.json("needs", "[]")
+            out.json("clips", list_json(ids))
+            out.json("send", v.done())
+            feature.says(out)
         }
         "cut" => {
             v.text("song", ids[0])

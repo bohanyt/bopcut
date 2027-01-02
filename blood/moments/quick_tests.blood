@@ -49,7 +49,7 @@ test "what has to be heard first says so, and an odd tool is refused" {
     assert send(mut c, "quick", with(r#"{"tool":"clean","clip":"take","person":true}"#, WORDS)).starts_with("{\"needs\":[\"measured\"]")
     assert send(mut c, "quick", r#"{"tool":"beats","clip":"song","person":true}"#).starts_with("{\"needs\":[\"beats\"]")
     assert send(mut c, "quick", r#"{"tool":"captions","clip":"take"}"#).starts_with("The words of \"take\" are not known yet.")
-    assert send(mut c, "quick", r#"{"tool":"polish","clip":"take"}"#).starts_with("\"tool\" is one of: tighten, face, clean, ")
+    assert send(mut c, "quick", r#"{"tool":"polish","clip":"take"}"#).starts_with("\"tool\" is one of: multicam, tighten, face, clean, ")
     assert send(mut c, "quick", r#"{"tool":"face","clip":"take"}"#).starts_with("Somebody has to say where the nose is. Send place.face {\"clip\":\"take\"")
 }
 
@@ -61,4 +61,13 @@ test "a song under two clips or more cuts them to its beats with one press" {
     assert send(mut c, "quick", r#"{"tool":"cut","clip":"song","person":true}"#).contains(r#""send":{"scene":"s","person":true,"song":"song","do":"sound.cut_to_beats"}"#)
     c.project.scenes[0].tracks.main.clips[0].locked = true
     assert !send(mut c, "tools", r#"{"clip":"song"}"#).contains("\"cut\"")
+}
+
+priv fn cam(file: str, start: f64, length: f64) -> project.Clip { clip_from(file, .Video(file), start, length, 0.0) }
+
+test "recordings of about one length are offered as the cameras of one clip" {
+    let c = project.Client.alone(project_with([cam("wide", 0.0, 24.0), cam("close", 24.0, 26.0), cam("short", 50.0, 3.0)], []))
+    assert send(mut c, "tools", r#"{"clips":["wide","close"]}"#).contains("\"multicam\"")
+    assert !send(mut c, "tools", r#"{"clips":["wide","short"]}"#).contains("\"multicam\"") && !send(mut c, "tools", r#"{"clip":"wide"}"#).contains("\"multicam\"")
+    assert send(mut c, "quick", r#"{"tool":"multicam","clips":["wide","close"],"person":true}"#).contains(r#""do":"scenes.multicam""#)
 }
