@@ -432,19 +432,30 @@ priv const USUAL_BLUR: f64 = 10.0
 priv fn background_of(work: Work, s: project.Scene, time: tempo.Time, canvas: project.Size) -> Option<Background> {
     let set = work.p.settings.background
     if set.text("type") != .Some("blur") { return .Some(.Color(set.text("color") ?? "#000000")) }
-    let index = index_in(work.pic, s.id)?
     let pictures: Vec<Source> = []
-    if !s.tracks.main.hidden {
-        let main = s.tracks.main.clips.view_of()
-        for i in playing(index.tracks[s.tracks.overlay.len()], main, time) {
-            let c = main[i]
-            if c.hidden { continue }
-            match c.content {
-                .Video(media) => pictures.push(.Video { media: media.clone(), time: source_time(c, time) }),
-                .Image(media) => pictures.push(.Image(media.clone())),
-                _ => {}
+    put_behind(work, s, time, [s.id.clone()], mut pictures)
+    .Some(.Blur { pictures, intensity: set.number("blurIntensity") ?? USUAL_BLUR })
+}
+
+/// The pictures of the main track, and of a compound clip on it those of its own main track. `above` are the scenes it is in.
+priv fn put_behind(work: Work, s: project.Scene, time: tempo.Time, above: Vec<str>, mut pictures: Vec<Source>) {
+    let .Some(index) = index_in(work.pic, s.id) else { return }
+    if s.tracks.main.hidden { return }
+    let main = s.tracks.main.clips.view_of()
+    for i in playing(index.tracks[s.tracks.overlay.len()], main, time) {
+        let c = main[i]
+        if c.hidden { continue }
+        match c.content {
+            .Video(media) => pictures.push(.Video { media: media.clone(), time: source_time(c, time) }),
+            .Image(media) => pictures.push(.Image(media.clone())),
+            .Compound { scene, .. } => {
+                if above.any({ id => id == scene }) { continue }
+                let .Some(inner) = work.p.scene(scene) else { continue }
+                let on = above.clone()
+                on.push(scene.clone())
+                put_behind(work, inner, time.sub(c.start).add(c.trim_start), on, mut pictures)
             }
+            _ => {}
         }
     }
-    .Some(.Blur { pictures, intensity: set.number("blurIntensity") ?? USUAL_BLUR })
 }

@@ -88,6 +88,11 @@ test "what lies behind the layers" {
     assert behind(p) == .Some(.Color("#102030"))
     p.settings.background.set("type", .Text("blur"))
     assert behind(p) == .Some(.Blur { pictures: [.Image("a")], intensity: 10.0 })
+    // Of a compound clip on the main track what lies on its own one.
+    let inside = scene_of("in", image_of("main", 0, 100), track_of("t", image_of("over", 0, 100), false), "")
+    let q = project_of("${scene_of("s", compound_of("c", "in", ""), "", "")},$inside")?
+    q.settings.background.set("type", .Text("blur"))
+    assert behind(q) == .Some(.Blur { pictures: [.Image("a")], intensity: 10.0 })
     assert frame_at(p, "gone", tempo.Time.ZERO, Media {}) == .None
 }
 
