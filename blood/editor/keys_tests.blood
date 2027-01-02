@@ -133,6 +133,8 @@ test "T puts the transition that was used last at the cut nearest to the playhea
     let over: Vec<str> = []
     for t in p.app.scene().tracks.overlay { for c in t.clips { if c.links.transition_of.is_some() { over.push(c.id.clone()) } } }
     assert parts.len() + over.len() > 0
+    // Who never chose one gets the quietest.
+    assert p.app.settings.transition == "crossfade"
     p.app.settings.used_cut("cut:whip")
     assert p.app.settings.transition == "whip" && shell.read_settings(p.app.settings.text()).transition == "whip"
     p.app.settings.used_cut("cut:\"")

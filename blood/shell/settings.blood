@@ -82,7 +82,7 @@ pub fn Settings.keep_dock(mut s: Settings, kind: Kind, dock: Option<Dock>) {
     s.docks = move rest
 }
 
-const FIRST_CUT: str = "flash"
+const FIRST_CUT: str = "crossfade"
 
 /// Remembers the kind of a tile for a transition, "cut:flash". Any other key says nothing.
 pub fn Settings.used_cut(mut s: Settings, key: str) {
