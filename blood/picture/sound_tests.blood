@@ -147,3 +147,52 @@ test "a clip that plays backwards is read from the end of its file" {
     let all = sounds_in(p, "s", tempo.Time.ZERO, tempo.Time { ticks: 60000 }, Media {})
     assert all.len() == 1 && all[0].source_at(0.0) == 360000.0 && all[0].source_at(60000.0) == 240000.0 && all[0].settings.number("place.back").is_none()
 }
+
+/// How loud the clips of the main track come out just at their ends, and 1 ms and 3 ms inside them.
+priv fn ends_of(main: str, overlay: str) -> str fails { project.Damage } {
+    ends_in(project_of(scene_of("s", main, overlay, ""))?)
+}
+
+priv fn ends_in(p: project.Project) -> str {
+    let out = ""
+    for s in sounds_in(p, "s", tempo.Time.ZERO, tempo.Time { ticks: 1000000 }, Media {}) {
+        let (from, to) = (s.start.ticks.to_f64(), s.start.ticks.to_f64() + s.duration.ticks.to_f64())
+        out.push("${s.clip}:")
+        for at in [from, from + 120.0, from + 360.0, to - 360.0, to - 120.0, to] { out.push(" ${std.f64.round(s.heard_at(at) * 100.0).to_i64()}") }
+        out.push(". ")
+    }
+    out
+}
+
+/// A clip of 1 s from `trim` ticks into its file, which goes on for `rest` ticks after it.
+priv fn cut_of(id: str, start: i64, trim: i64, rest: i64, more: str) -> str {
+    clip_of(id, "video", start, 120000, ",\"mediaId\":\"a\",\"params\":{$more}").replace("\"trimStart\":0", "\"trimStart\":$trim").replace("\"trimEnd\":0", "\"trimEnd\":$rest")
+}
+
+test "a sound that is cut in the middle comes and goes within 3 ms, one that was only split goes on" {
+    let first = cut_of("a", 0, 0, 480000, "")
+    // All of its file: it begins and ends as it was recorded.
+    assert ends_of(cut_of("a", 0, 0, 0, ""), "")? == "a: 100 100 100 100 100 100. "
+    assert ends_of(cut_of("a", 0, 600, 600, ""), "")? == "a: 0 33 100 100 33 0. "
+    assert ends_of("$first,${cut_of("b", 120000, 120000, 0, "")}", "")? == "a: 100 100 100 100 100 100. b: 100 100 100 100 100 100. "
+    // A word was taken out between them.
+    assert ends_of("$first,${cut_of("b", 120000, 240000, 0, "")}", "")? == "a: 100 100 100 100 33 0. b: 0 33 100 100 100 100. "
+    // The rest lies on another track, or is not heard.
+    assert ends_of(first, track_of("t", cut_of("b", 120000, 120000, 0, ""), false))? == "b: 100 100 100 100 100 100. a: 100 100 100 100 100 100. "
+    assert ends_of("$first,${cut_of("b", 120000, 120000, 0, "\"muted\":true")}", "")? == "a: 100 100 100 100 33 0. "
+    // Much quieter from there on: that is no longer the same sound.
+    assert ends_of("$first,${cut_of("b", 120000, 120000, 0, "\"volume\":-20")}", "")? == "a: 100 100 100 100 33 0. b: 0 3 10 10 10 10. "
+}
+
+test "a compound clip that was split goes on with the sound in it, also where its volume has keys" {
+    let inside = scene_of("in", cut_of("a", 0, 0, 0, ""), "", "")
+    for (second, wanted) in [(60000i64, "a: 100 100 100 100 100 100. a: 100 100 100 100 100 100. "), (30000, "a: 100 100 100 100 33 0. a: 0 33 100 100 33 0. ")] {
+        assert ends_in(project_of("${scene_of("s", "${keyed_of("one", 0, 0)},${keyed_of("two", 60000, second)}", "", "")},$inside")?) == wanted
+    }
+}
+
+/// Half a second of a compound clip whose volume has a key.
+priv fn keyed_of(id: str, start: i64, trim: i64) -> str {
+    let key = "{\"id\":\"k$id\",\"time\":0,\"value\":0,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}"
+    clip_of(id, "compound", start, 60000, ",\"sceneId\":\"in\",\"params\":{},\"animations\":{\"volume\":{\"keys\":[$key]}}").replace("\"trimStart\":0", "\"trimStart\":$trim")
+}

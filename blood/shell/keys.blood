@@ -73,7 +73,7 @@ pub fn own_keys() -> Vec<Bind> {
         bind("select-after", ["]"]), bind("select-before", ["["])
         bind("select-after-here", ["shift+]"]), bind("select-before-here", ["shift+["])
         // In an open 3D scene only.
-        bind("space-move", ["1"]), bind("space-turn", ["2"]), bind("space-scale", ["3"]), bind("space-frame", ["f"]), bind("space-free", ["shift+f"])
+        bind("space-move", ["1"]), bind("space-turn", ["2"]), bind("space-scale", ["3"]), bind("space-key", ["4"]), bind("space-frame", ["f"]), bind("space-free", ["shift+f"])
     ]
 }
 
@@ -294,7 +294,7 @@ pub fn tool_name(tool: str) -> str {
         "lanes" => "Show or hide keyframes", "script" => "Script", "snap" => "Snapping", "close-gaps" => "Close gaps"
         "select" => "Select", "roll" => "Roll the cut", "slip" => "Slip the content", "slide" => "Slide the clip"
         "select-track" => "Select track", "select-after" => "Select from playhead", "select-before" => "Select up to playhead"
-        "space-move" => "3D scene: move", "space-turn" => "3D scene: turn", "space-scale" => "3D scene: scale"
+        "space-move" => "3D scene: move", "space-turn" => "3D scene: turn", "space-scale" => "3D scene: scale", "space-key" => "3D scene: camera keyframe"
         "space-frame" => "3D scene: look at the selected clips", "space-free" => "3D scene: free view"
         _ => tool.clone()
     }

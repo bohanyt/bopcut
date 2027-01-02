@@ -64,6 +64,29 @@ try {
 	t.check(solid.every(({ holes }) => holes === 0), "a wide outline has no holes at any size", `${solid.map(({ holes }) => holes).join(", ")} points`);
 	// The outlines of two letters lie on each other where they meet: twice a half is three quarters.
 	t.check(half.every(({ most }) => most >= 126 && most <= 193), "one that is half see-through gets no darker by that", `at most ${half.map(({ most }) => most).join(", ")} of 255`);
+	// As the editor before this one has them, measured from its pictures (check/same).
+	const own = (content, settings = {}, more = {}) => tab.evaluate((x) => window.check.paint(x), { frame: { width: 1080, height: 1920 }, settings: { content, fontSize: 8, ...settings }, words: [], typed: 1, letters: null, scale: 1, look: 1, ...more });
+	const middleOf = ({ box, height, size }) => (((box[1] + box[3]) / 2 - height / 2) * size[1]) / height;
+	const widthOf = ({ box, width, size }) => ((box[2] - box[0]) * size[0]) / width;
+	const [two, space, three] = [await own("ab cd", {}, { typed: 0.41 }), await own("ab cd", {}, { typed: 0.79 }), await own("ab cd", {}, { typed: 0.81 })].map(widthOf);
+	t.check(two === space && three > two + 20, "a space is typed as a letter is", `${Math.round(two)}, ${Math.round(space)} and ${Math.round(three)} wide`);
+	const marked = (scale) => own("HH HH", { "caption.highlightScale": scale, "caption.maxWidth": 2000 }, { words: [{ text: "HH", isKey: false, isSpoken: false, shown: 1, isCut: false }, { text: "HH", isKey: true, isSpoken: false, shown: 0, isCut: false }] });
+	const [even, beside] = [await marked(1), await marked(2)].map(middleOf);
+	t.check(Math.abs(even - beside) < 1.5, "a word beside a larger one stays on the middle of its line", `${even.toFixed(1)} and ${beside.toFixed(1)}`);
+	const cast = (blur) => own("HH", { "shadow.opacity": 1, "shadow.blur": blur });
+	const grown = (widthOf(await cast(30)) - widthOf(await cast(0))) / 2;
+	t.check(grown > 40 && grown < 75, "a shadow is as soft as its number says, in pixels from its edge to a third of it", `seen ${grown.toFixed(0)} pixels out at 30`);
+	const roomy = (room) => own("HHHHHH HHHHHH", { fontSize: 20, "caption.maxWidth": 2400, "caption.room": room }, { words: ["HHHHHH", "HHHHHH"].map((text) => ({ text, isKey: false, isSpoken: false, shown: 1, isCut: false })) });
+	const [seen, kept] = [await roomy(1), await roomy(3)].map(widthOf);
+	t.check(seen <= 1080 && seen > 700 && kept > 1500, "a caption that is too wide gets smaller, and keeps its size where its clip makes it smaller", `${Math.round(seen)} and ${Math.round(kept)} wide`);
+	const [kerned, loose] = [await own("A A A A"), await own("A A A A", { fontKerning: "none" })].map(widthOf);
+	t.check(kerned < loose - 10, "a letter is pulled towards the space beside it", `${Math.round(kerned)} and ${Math.round(loose)} wide`);
+	const spokenHH = (letters) => own("HHHH", { "caption.activeScale": 1.5 }, { words: [{ text: "HHHH", isKey: false, isSpoken: true, shown: 1, isCut: false }], letters });
+	const [whole, apiece] = [await spokenHH(null), await spokenHH({ kind: "letters", motion: "rise", share: 1, leaves: false, step: 0 })].map(widthOf);
+	t.check(Math.abs(whole - apiece) < 2, "letters that come one by one stand as far apart as the word they are of has grown", `${Math.round(whole)} and ${Math.round(apiece)} wide`);
+	const behind = (shape, share) => own("HHHH", { "background.enabled": true, "background.shape": shape }, { letters: { kind: "letters", motion: "rise", share, leaves: false, step: 0 } });
+	const [wordSoon, wordDone, lineSoon] = [await behind("word", 0.4), await behind("word", 1), await behind("line", 0.4)].map(widthOf);
+	t.check(Math.abs(wordSoon - wordDone) < 2 && lineSoon < wordDone - 50, "the box of a word is as wide as all of it from its first letter on, that of a line grows", `${Math.round(wordSoon)} of ${Math.round(wordDone)}, the line's ${Math.round(lineSoon)}`);
 	const line = { frame: { width: 1920, height: 1080 }, settings: { content: "The price of fish doubles", fontSize: 3.5, fontWeight: "bold" }, words: [], typed: 1, letters: null, scale: 1, look: 1 };
 	const runs = await tab.evaluate(([x, ways]) => window.check.runs(x, ways), [line, [-250, 0, 137.5, 1000, 4321, 98765.4]]);
 	t.check(runs.every(({ width, empty }) => width >= 1920 && width < 2100 && empty < 160), "a line that runs fills the frame from side to side, however far it has run", runs.map(({ width, empty }) => `${Math.round(width)} wide, ${Math.round(empty)} empty`).join("; "));

@@ -1,0 +1,137 @@
+name: Blood long export
+
+# A film of ten minutes with 300 cuts written by the page and read again by ffmpeg (blood/check/sources/ten-run.mjs), small
+# with an effect from end to end, and four minutes of it in 1920 by 1080; and an export in a page nobody sees. It takes up to an hour, so it
+# is not among the parts of "Blood sources".
+on:
+  workflow_dispatch:
+  push:
+    branches: [blood-joined, blood-w10-shots]
+    paths: ['blood/web/sources/export.js', 'blood/web/sources/show.js', 'blood/web/sources/video.js', 'blood/web/sources/lean.js', 'blood/web/sources/sound.js', 'blood/web/sources/clock*.js', 'blood/web/sources/breaks.js', 'blood/web/sources/lead.js', 'blood/check/sources/ten-run.mjs', 'blood/check/sources/unseen-run.mjs', 'blood/check/sources/sync-run.mjs', 'blood/check/sources/card-run.mjs', 'blood/web/gpu/stage.js', 'blood/web/gpu/drawer.js', '.github/workflows/blood-long.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-long-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: blood/check/sources
+
+jobs:
+  # Chrome on Linux packs no AAC: what people on Windows and a Mac get is written there, and ffmpeg reads it here.
+  written:
+    name: a film with clicks on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, macos-15]
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Write it
+        shell: bash
+        run: |
+          npm install --silent --ignore-scripts --prefix driver playwright-core@1.57.0 mediabunny@1.41.0
+          here=$(pwd -W 2>/dev/null || pwd)
+          export SCRATCH="$here/sync" PLAYWRIGHT="$here/driver/node_modules/playwright-core/index.mjs" PACKAGES="$here/driver/node_modules"
+          node sync-run.mjs make
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: blood-long-sync-${{ matrix.system }}
+          path: blood/check/sources/sync/out
+          retention-days: 3
+
+  heard:
+    name: its sound is where its picture is
+    needs: written
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: blood-long-sync-*
+          path: ${{ runner.temp }}/written
+      - name: Listen
+        run: |
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" ffmpeg
+          set -o pipefail
+          SCRATCH="$RUNNER_TEMP/sync" node sync-run.mjs hear "$RUNNER_TEMP"/written/*/sync.mp4 | tee "$RUNNER_TEMP/heard.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: blood-long-heard
+          path: ${{ runner.temp }}/heard.txt
+          retention-days: 3
+
+  long:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ten minutes with an effect from end to end, part: ten }
+          - { name: four minutes in 1080p, part: ten, large: 1, minutes: 4 }
+          - { name: a page nobody sees, part: unseen }
+          - { name: the card alone, part: card }
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+
+      - name: Name the folders
+        run: |
+          echo "SCRATCH=$RUNNER_TEMP/sources" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT=$RUNNER_TEMP/driver/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PACKAGES=$RUNNER_TEMP/driver/node_modules" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/sources"
+
+      - name: Install the browser driver, the file reader, fonts and a software Vulkan
+        run: |
+          npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation mesa-vulkan-drivers libvulkan1 ffmpeg
+          fc-cache -f > /dev/null || true
+
+      - name: Make the media
+        run: sh make-media.sh
+
+      - name: Build the module
+        run: |
+          sh ../install-compiler.sh "$RUNNER_TEMP/blood"
+          export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
+          cd ../..
+          blood build reel.core.root --cdylib --target wasm32-unknown-unknown -o "$SCRATCH/core.wasm"
+        env:
+          BLOOD_DB: ${{ runner.temp }}/blood-db
+
+      - name: Check
+        run: |
+          set -o pipefail
+          ${{ matrix.part == 'unseen' && 'xvfb-run -a ' || '' }}node ${{ matrix.part }}-run.mjs 2>&1 | tee "$SCRATCH/${{ matrix.part }}.txt"
+        env:
+          LARGE: ${{ matrix.large }}
+          MINUTES: ${{ matrix.minutes || 10 }}
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: blood-long-${{ matrix.part }}${{ matrix.large && '-large' || '' }}
+          path: |
+            ${{ runner.temp }}/sources/*.txt
+            ${{ runner.temp }}/sources/sources
+          retention-days: 5
+          if-no-files-found: ignore

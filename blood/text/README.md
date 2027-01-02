@@ -19,7 +19,7 @@ Texts, their look, captions from the words of a recording, subtitle files and te
 | `text.ticker` | `text`, `start`, `duration`, `id`, `track`, `speed` (1), `y`, a look | One line of words that runs from right to left near the bottom, as below the news, at about 11 letters a second, with words from the first frame on: they come again and again across the whole frame, without a gap, and the text has them once (`ticker.at` is how far they have run). As long as the main track when nobody says how long |
 | `text.style` | `clip` or `track`, `style`, a look | A look for one text, a track, or all captions. A style with a name replaces the old look; size and place stay unless they are named |
 | `text.styles` | | The names there are, the one chosen for what comes, the one for `captions`, what was taken away (`gone`), and the `fonts` that are here |
-| `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name, for every project. `default` chooses it for new texts and captions |
+| `text.save` | `clip`, `name`, `default` | Keeps the look of a text under a name, for every project. `default` chooses it for new texts and captions. One that was made larger by its corners is kept in the size it is seen in, and saved in the tab it is worn at once |
 | `text.forget` | `name` | Takes a style away: a saved one, or one of the six there always are |
 | `text.bring_back` | `name` | Brings one back that was taken away, without a name the last one |
 | `text.caption` | `words`, or a list for each file; `clip`, `media` or `timeline`; `count` (3), `said`, `style`, `track`, `fillers`, `replace`, `names`, a look | Captions a recording. `said` is `[[from, to], …]`: only the words in these times, for one of several people in a file |
@@ -61,6 +61,10 @@ A clip that plays backwards has no words: it is neither heard nor captioned.
 **Inside compound clips** (`voice.blood`) is heard and captioned what plays there and is not muted or hidden. The captions are in the scene the clip is in and belong to the compound clip. When two recordings speak in it, `"words"` has a list for each file: `{"clip":"box","words":{"rec":[["so",0.5,0.8]],"guest":[["yes",20.5,21]]}}`. `"media"` means only clips of the scene itself: `"alsoIn"` in the answer names compound clips that play the file too.
 
 **Words without full stops**, as some recognisers write and some people paste: twelve or more with less than one end of a sentence in forty. Then a pause of 0.3 s ends a caption, and the words between two pauses are shared out evenly, 3, 2 and 2 rather than 3, 3 and 1.
+
+**Made again by a person.** "Make captions again" keeps what the person wrote: a caption with a word that was put right, added or taken out has `text.written`, and its words stand in the new ones in place of what was heard in all of its time, also when nothing was heard there. Captions on another track than the usual one go back there, each with the look of the first one there; where something else is in the way, a caption goes to the usual track. An agent's `"replace":true` is refused where a person wrote, as before.
+
+**Apart from the others.** A look counts for all captions of a track. The button "Give this speaker an own look" (several recordings speak), or the same for several selected captions, puts them on a track of their own right above.
 
 **Names.** `text.names` keeps a list in `Project.data`, and the Text tab has a field for it: a comma between two names, or a semicolon where a name has a comma itself. In a message each entry is one name. Every new caption writes them like that, whatever was heard as "bali" or "dewi lestari"; signs around a word stay. Words without any capital also get the names that stand inside the sentences of the other texts of the project. Before the engine listens, `text.hear` hands it both as `names`: on 100 Indonesian sentences 148 of 170 names were right with a list of 30 and 105 without, and 85 instead of 83 of 100 words.
 

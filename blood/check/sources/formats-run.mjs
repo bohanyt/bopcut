@@ -174,6 +174,12 @@ try {
 		const only = await ask("write", { as: "wav", name: "only.wav", ceiling: -6 });
 		[lufs, peak] = heard("only.wav");
 		t.check(!only.failure && peak <= -5.9 && Math.abs(lufs - before[0]) < 3, "a ceiling alone changes only what goes over it", `${lufs} LUFS, ${peak} dB; ${JSON.stringify(only.made?.level)}`);
+		// Two of them at +12 dB add up to six times what a file holds.
+		await ask("change", project({ audio: ["t3", "t4"].map((name) => track(name, clip(`clicks-${name}`, "clicks.wav", 3, 4, { volume: 12 }))) }));
+		const over = await ask("write", { as: "wav", name: "over.wav" });
+		const samples = fs.readFileSync(out("over.wav")).subarray(44);
+		const cutOff = Array.from({ length: samples.length / 2 }, (_, i) => Math.abs(samples.readInt16LE(i * 2))).filter((x) => x >= 32760).length;
+		t.check(!over.failure && cutOff === 0 && heard("over.wav")[1] > -0.6, "sounds that add up to too much are held under the top, not cut off there", `${over.failure ?? ""} ${cutOff} samples at the top, ${heard("over.wav")[1]} dB`);
 		await ask("change", project({ audio: [] }));
 		const silent = await ask("write", { as: "wav", name: "silent.wav", loudness: -14 });
 		t.check(!silent.failure && silent.made.level === null && fs.readFileSync(out("silent.wav")).subarray(44).every((x) => x === 0), "silence stays silent", `${silent.failure ?? ""} ${JSON.stringify(silent.made?.level)}`);

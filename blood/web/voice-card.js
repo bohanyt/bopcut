@@ -46,6 +46,8 @@ export function toldLine(told) {
 }
 /** What the button does that begins a take anew. */
 export const overTip = () => say("Misread? The take begins again where it began, and what was said so far is dropped.", "Salah baca? Rekamannya mulai lagi dari titik awal, dan yang tadi diucapkan dibuang.");
+/** The same while the whole script is read. */
+export const lineTip = () => say("Misread? Say this line once more. Backspace does the same.", "Salah baca? Ucapkan baris ini sekali lagi. Backspace juga bisa.");
 export const isTrouble = (told) => ["silent", "loud", "denied", "none", "busy", "unplugged", "slept", "full", "away", "failed", "tighten", "gone", "take-loud", "take-gaps", "take-silent"].includes(told);
 
 /** `recorder` is the recorder, and `script` `{ isOpen(), turn(), focus() }` its neighbour, the card of the script. */
@@ -76,13 +78,14 @@ export function voiceCard(recorder, script) {
 	const setupBar = bar();
 	const told = make("p", { className: "quiet", role: "status" });
 	const turnScript = button(() => script.turn());
+	const whole = button(() => script.whole());
 	const files = button(does("files"));
 	const muted = tick("muted");
 	const quieter = tick("quieter");
 	const countName = make("span");
 	const count = choice("countIn");
 	const start = button(does("start"), "go-record");
-	const before = make("section", { id: "voice-before", role: "dialog", tabIndex: -1, hidden: true }, make("label", { className: "over" }, deviceName, device), setupBar, told, turnScript, files, muted.row, make("label", { className: "tick" }, countName, count), quieter.row, start);
+	const before = make("section", { id: "voice-before", role: "dialog", tabIndex: -1, hidden: true }, make("label", { className: "over" }, deviceName, device), setupBar, told, turnScript, whole, files, muted.row, make("label", { className: "tick" }, countName, count), quieter.row, start);
 
 	// While and after.
 	const title = make("b");
@@ -137,6 +140,8 @@ export function voiceCard(recorder, script) {
 		told.textContent = toldLine(what);
 		told.classList.toggle("trouble", isTrouble(what));
 		turnScript.textContent = script.isOpen() ? say("Hide the script", "Sembunyikan naskah") : say("Show the script", "Tampilkan naskah");
+		whole.hidden = !script.canWhole();
+		whole.textContent = say("Record the whole script", "Rekam seluruh naskah");
 		files.textContent = say("Save all takes as files", "Simpan semua take sebagai file");
 		muted.words.textContent = say("Mute the video while recording", "Bisukan video saat merekam");
 		muted.box.checked = isMuted;
@@ -178,11 +183,11 @@ export function voiceCard(recorder, script) {
 		}
 		[...takes.children].forEach((one, i) => (one.ariaPressed = String(i + 1 === now)));
 	}
-	function drawDuring({ phase, told: what, mic: open = "", count: left, seconds = 0, saves = 0, take = 0, takes: many = 0, tighten: tightens, retry }) {
+	function drawDuring({ phase, told: what, mic: open = "", count: left, seconds = 0, saves = 0, take = 0, takes: many = 0, tighten: tightens, retry, whole: isWhole }) {
 		during.ariaLabel = say("Record a voice", "Rekam suara");
 		during.dataset.phase = phase;
 		title.textContent = {
-			count: say(`Recording in ${left}`, `Mulai merekam dalam ${left}`), starting: say("Starting…", "Memulai…"), recording: say("Recording", "Sedang merekam"),
+			count: say(`Recording in ${left}`, `Mulai merekam dalam ${left}`), starting: say("Starting…", "Memulai…"), recording: isWhole ? say("Recording the script", "Merekam naskah") : say("Recording", "Sedang merekam"),
 			saving: say("Keeping it…", "Menyimpan…"), review: say("Voice takes", "Take suara"), recovery: say("Not kept yet", "Belum tersimpan"),
 		}[phase] ?? "";
 		time.textContent = phase === "recording" ? `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}` : "";
@@ -201,20 +206,21 @@ export function voiceCard(recorder, script) {
 		tighten.box.checked = !!tightens;
 		tighten.words.textContent = say(`Tighten its pauses when I keep it (${shorter} s shorter)`, `Rapatkan jedanya waktu disimpan (${shorter} dtk lebih pendek)`);
 		const under = (what === "filed" ? UNDER.filed : (UNDER[phase] ?? [])).filter(([key]) => (key === "retry" ? retry : key !== "anew" || !retry));
-		const wanted = under.map(([, english]) => english).join() + document.documentElement.lang;
+		const wanted = under.map(([, english]) => english).join() + isWhole + document.documentElement.lang;
 		if (buttons.dataset.has === wanted) return;
 		buttons.dataset.has = wanted;
 		buttons.replaceChildren(
 			...under.map(([key, english, indonesian, isFirst]) => {
 				const one = button(does(key), isFirst ? "first" : "");
 				one.dataset.key = key;
-				one.textContent = say(english, indonesian);
+				const isLine = isWhole && key === "over";
+				one.textContent = isLine ? say("This line again", "Ulangi baris ini") : say(english, indonesian);
 				if (key === "stop" && isFirst) one.prepend(make("i"));
 				if (key === "keep") one.dataset.tip = say("Keeps this take and stops here", "Simpan take ini dan berhenti di sini");
 				if (key === "over") {
 					one.prepend(sign("again"));
 					one.append(make("kbd", { textContent: "Backspace" }));
-					one.dataset.tip = overTip();
+					one.dataset.tip = isLine ? lineTip() : overTip();
 					// The button that ends the take keeps the focus.
 					one.addEventListener("pointerdown", (event) => event.preventDefault());
 				}

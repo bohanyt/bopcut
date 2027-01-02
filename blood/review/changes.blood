@@ -109,6 +109,8 @@ priv fn put_clip_back(ask: std.json.DocNode, body: [u8], p: project.Project) -> 
     let scene = s.id.clone()
     let before = scene_before(old, scene)
     if before.clip(id).is_none() && s.clip(id).is_none() { fail stop("There is no clip \"${id}\" in this scene, now or in that version. review.changes lists those that are different.") }
+    // In a compound clip that was made since, it is the only one there is: a clip that was not there would be deleted.
+    if before.clip(id).is_none() && old.scenes.any({ x => x.clip(id).is_some() }) { fail stop("\"${id}\" was in another scene in that version. Undo that step, or move the clip.") }
     let how = how_of(ask, p)?
     if how.by == .Agent && !how.over {
         if s.clip(id) is .Some(c) { if timeline.is_kept(c) { fail stop("A person changed \"${id}\" too. Leave it, or send \"over\":true when they asked for it.") } }

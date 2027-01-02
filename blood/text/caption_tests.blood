@@ -41,6 +41,23 @@ test "captions keep their lower edge, however many lines they have" {
     assert !downs(own.project).contains("4")
 }
 
+test "between a game above and a face below captions lie on the seam, off the eyes" {
+    let c = tall()
+    let face = project.Clip { id: "face", content: .Video("rec"), start: tempo.Time.ZERO, duration: tempo.Time.seconds(10.0) }
+    face.params.set("half.box", .Text("0.02 0.7 0.24 0.3 bottom 60"))
+    let over = project.Track { id: "faces", kind: .Video, clips: [move face] }
+    assert act(mut c, [.In { scene: "s", edit: .InsertTrack { track: Box.new(move over), to: project.TrackSpot { layer: .Overlay } } }])
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":4}"#, SAMPLE).starts_with("ok {\"captions\":3")
+    assert downs(c.project) == "64 128 192"
+    // They stay on it when their words change, and when they are made again.
+    let _ = send(mut c, "count", r#"{"count":1}"#)
+    assert downs(c.project) == "192 192 192 192 192 192 192 192 192"
+    let _ = send(mut c, "count", r#"{"count":4}"#)
+    assert downs(c.project) == "64 128 192"
+    assert send_with(mut c, "caption", r#"{"clip":"take","count":1,"replace":true}"#, SAMPLE).starts_with("ok")
+    assert downs(c.project) == "192 192 192 192 192 192 192 192 192"
+}
+
 test "the lower edge stays when the words or the look change, and a place of its own stays too" {
     let c = tall()
     let _ = send_with(mut c, "caption", r#"{"clip":"take","count":4}"#, SAMPLE)
@@ -92,6 +109,31 @@ test "the same words are not captioned twice, but new captions can take the plac
     let d = captioned()
     assert persons(mut d, "cap-1", "caption")
     assert send_with(mut d, "caption", r#"{"clip":"take","replace":true}"#, TALK).starts_with("A person set caption on the clip \"cap-1\".")
+}
+
+test "captions that a person makes anew keep the words the person put right, as often as they are made" {
+    let c = captioned()
+    assert send(mut c, "fix", r#"{"clip":"cap-1","text":"Hai semuanya, apa","person":true}"#).starts_with("ok")
+    for k in [3u64, 2, 6] {
+        assert send_with(mut c, "caption", "{\"clip\":\"take\",\"count\":$k,\"replace\":true,\"person\":true}", TALK).starts_with("ok")
+        assert texts(c.project).contains("Hai semuanya,") && !texts(c.project).contains("Halo") && texts(c.project).contains("Oke.")
+    }
+}
+
+test "a word that a person took out stays out when captions are made anew, at the ends of a caption too" {
+    for (left, shown) in [("semua, apa", "0.8-1.9 semua, apa kabar | 1.9-2.7 hari ini? | 4-4.8 Oke."), ("Halo semua,", "0.5-1.9 Halo semua, kabar | 1.9-2.7 hari ini? | 4-4.8 Oke.")] {
+        let c = captioned()
+        assert send(mut c, "fix", "{\"clip\":\"cap-1\",\"text\":${std.json.encode(left)},\"person\":true}").starts_with("ok")
+        assert send_with(mut c, "caption", r#"{"clip":"take","replace":true,"person":true}"#, TALK).starts_with("ok")
+        assert texts(c.project) == shown
+    }
+}
+
+test "what a person wrote is a caption also where nothing is heard when captions are made anew" {
+    let c = captioned()
+    assert send(mut c, "fix", r#"{"clip":"cap-3","text":"Baiklah kalau begitu","person":true}"#).starts_with("ok")
+    assert send_with(mut c, "caption", r#"{"clip":"take","replace":true,"person":true}"#, r#"[["Halo",0.5,0.8],["semua,",0.8,1.1],["apa",1.2,1.5]]"#).starts_with("ok")
+    assert texts(c.project) == "0.5-1.5 Halo semua, apa | 4-4.8 Baiklah kalau begitu"
 }
 
 test "two people in one recording: each gets captions of a color, from when they speak" {

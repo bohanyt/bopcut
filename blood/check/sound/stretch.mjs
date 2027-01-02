@@ -93,7 +93,13 @@ check("who needs it", !Stretch.needed(flat([[0, 1, 0], [1, 1, 1]]), { keepsPitch
 const steep = [[0, 1, 0], [1, 1, 1], [1.01, 0, 1.5], [1.99, 0, 50.5], [2, 1, 51], [3, 1, 52]];
 const hum = (i) => (i < 0 ? 0 : 0.3 * Math.sin((2 * Math.PI * 200 * i) / RATE));
 check("the stretches that are heard", JSON.stringify(heard(flat(steep))) === JSON.stringify([{ from: 0, to: 1.01, low: 0, high: 1.5 }, { from: 1.99, to: 3, low: 50.5, high: 52 }]) && JSON.stringify(heard(flat([[0, 0, 0], [1, 0, 20]]))) === "[]");
-check("a window has a span for each, and one that is silent has none", JSON.stringify(spans(flat(steep), 0.5, 2 * RATE, RATE).map(({ first, count, low }) => [first, count, low])) === JSON.stringify([[0, 0.51 * RATE, 0], [1.49 * RATE, 0.51 * RATE, 50.5]]) && spans(flat(steep), 1.25, 0.5 * RATE, RATE).length === 0);
+check("a window has a span for each, and one that is silent has none", JSON.stringify(spans(flat(steep), 0.5, 2 * RATE, RATE).map(({ first, count, low }) => [first, count, low])) === JSON.stringify([[0, 0.51 * RATE, 0.5], [1.49 * RATE, 0.51 * RATE, 50.5]]) && spans(flat(steep), 1.25, 0.5 * RATE, RATE).length === 0);
+// A whole file that is heard from its start has two points, hours apart. Reading all of it for each second took the memory of the page.
+for (const [name, points] of [["a file of two hours", [0, 1, 0, 7200, 1, 7200]], ["one with a silence in it", [0, 1, 0, 10, 1, 10, 10, 0, 10, 20, 0, 20, 20, 1, 20, 7200, 1, 7200]]]) {
+	const [{ low, high, first, count }] = spans(Float64Array.from(points), 100, RATE, RATE);
+	check(`of ${name} a second is read for a second`, Math.abs(low - 100) < 1e-6 && Math.abs(high - 101) < 1e-6 && first === 0 && count === RATE, `${low} to ${high} s`);
+}
+check("a window beside all that is heard has none", spans(Float64Array.from([0, 0, 0, 10, 0, 10, 10, 1, 10, 20, 1, 20]), 0, RATE, RATE).length === 0);
 check("a silence as short as a joint parts nothing", heard(flat([[0, 1, 0], [1, 0, 1], [1.02, 0, 1.02], [2, 1, 2]])).length === 1);
 for (const keepsPitch of [true, false]) {
 	let between = 0;

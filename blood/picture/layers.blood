@@ -6,6 +6,8 @@ namespace picture
 pub struct Picture {
     /// The most pictures one layer with motion blur is drawn of. Fewer are faster and show bands.
     pub most_moments: u64 = 64
+    /// The text of the scene that somebody types in on the picture now, or "": it is shown whole, see `whole_text`.
+    pub typed_in: str = ""
     priv scenes: Vec<SceneIndex> = []
 }
 
@@ -78,6 +80,11 @@ priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: temp
             return
         }
         let lift: Option<Place> = if lifts { lifted(stage, shown, zooms, c, height_on(s, place), time.ticks.to_f64()) } else { .None }
+        if above.is_empty() && !work.pic.typed_in.is_empty() && c.id == work.pic.typed_in {
+            let whole = whole_text(c)
+            if layer_of(work, stage, whole, time, above, lift) is .Some(layer) { add_layer(mut out.items, whole, layer, time, frame_ticks(work.p.settings)) }
+            return
+        }
         if layer_of(work, stage, c, time, above, lift) is .Some(layer) { add_layer(mut out.items, c, layer, time, frame_ticks(work.p.settings)) }
     }
     out
@@ -233,7 +240,8 @@ pub fn shape_look(c: project.Clip) -> Option<project.Params> {
     .Some(settled(.Graphic, kind, own, c.animations, "params.", c.duration.ticks.to_f64() / 2.0))
 }
 
-/// What the editor before this one stored with every line.
+/// What the editor before this one stored with every closed shape, and with every line.
+priv const SHAPE_SETTINGS: [str; 7] = ["fill", "stroke", "strokeWidth", "strokeAlign", "blendMode", "opacity", "transform.rotate"]
 priv const LINE_SETTINGS: [str; 5] = ["strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress"]
 
 /// The settings of its kind. What the rest of the layer says already is not among them.
@@ -242,6 +250,11 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
     for e in c.params.entries_view() { if !is_said(e.key) { own.set(e.key, e.value.clone()) } }
     match c.content {
         .Text(caption) => {
+            if caption is .Some(_) {
+                // What lies outside of the frame is known by the size it is seen in.
+                let seen = std.f64.max(largest_of(c, "transform.scaleX"), largest_of(c, "transform.scaleY"))
+                if seen > 0.0 && seen < 1.0 { own.set("caption.room", .Number(1.0 / seen)) }
+            }
             if own.flag("text3d.enabled") != .Some(true) { return settled(.Text, "", own, c.animations, "", local) }
             if caption is .Some(_) {
                 // Captions stay flat: their words are timed and colored one by one.
@@ -259,6 +272,8 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
                 let bare = own.index_of("strokeWidth").is_none() && !c.animations.any({ a => a.path == "params.strokeWidth" })
                 if bare || !LINE_SETTINGS.any({ key => own.index_of(key).is_none() }) { out.set("ofBox", .Flag(true)) }
             }
+            // Its closed shapes are drawn in a box that is stretched, with their lines and corners.
+            if (kind == "rectangle" || kind == "ellipse" || kind == "polygon" || kind == "star") && is_stored_whole(c.params) { out.set("ofBox", .Flag(true)) }
             // The camera of a 3D scene turns where it stands, which its look cannot say.
             if kind == "camera3d" && c.params.get_view("held.like") is .Some(_) {
                 let hand = hand_at(c.params, local / TICKS)
@@ -288,6 +303,23 @@ priv fn kind_settings(work: Work, c: project.Clip, local: f64) -> project.Params
             out
         }
     }
+}
+
+/// Whether a closed shape is one of the editor before this one: that stored all of these with it, how it blends before its
+/// colors. One made here begins with its fill, and may get the rest one after another.
+priv fn is_stored_whole(params: project.Params) -> bool {
+    if SHAPE_SETTINGS.any({ key => params.index_of(key).is_none() }) { return false }
+    (params.index_of("blendMode") ?? 0) < (params.index_of("fill") ?? 0)
+}
+
+/// The largest a setting gets, by itself or in its keyframes, whatever its sign.
+priv fn largest_of(c: project.Clip, key: str) -> f64 {
+    let most = 0.0f64
+    for a in c.animations {
+        if a.path != key { continue }
+        if a.channels is .One(channel) { for k in channel.keys { most = std.f64.max(most, abs(k.value.number() ?? 0.0)) } }
+    }
+    if most > 0.0 { most } else { abs(c.params.number(key) ?? 1.0) }
 }
 
 /// Whether a setting is in the look of a layer, or is of its sound.
@@ -414,19 +446,41 @@ priv const USUAL_BLUR: f64 = 10.0
 priv fn background_of(work: Work, s: project.Scene, time: tempo.Time, canvas: project.Size) -> Option<Background> {
     let set = work.p.settings.background
     if set.text("type") != .Some("blur") { return .Some(.Color(set.text("color") ?? "#000000")) }
-    let index = index_in(work.pic, s.id)?
     let pictures: Vec<Source> = []
-    if !s.tracks.main.hidden {
-        let main = s.tracks.main.clips.view_of()
-        for i in playing(index.tracks[s.tracks.overlay.len()], main, time) {
-            let c = main[i]
-            if c.hidden { continue }
-            match c.content {
-                .Video(media) => pictures.push(.Video { media: media.clone(), time: source_time(c, time) }),
-                .Image(media) => pictures.push(.Image(media.clone())),
-                _ => {}
-            }
+    put_behind(work, s, .None, time, [s.id.clone()], mut pictures)
+    .Some(.Blur { pictures, intensity: set.number("blurIntensity") ?? USUAL_BLUR })
+}
+
+/// The pictures of the main track, and of a compound clip on it those of its own main track, or of the angle that it shows
+/// in place of that. `above` are the scenes it is in.
+priv fn put_behind(work: Work, s: project.Scene, angle: Option<str>, time: tempo.Time, above: Vec<str>, mut pictures: Vec<Source>) {
+    let .Some(index) = index_in(work.pic, s.id) else { return }
+    let track = s.tracks.main
+    let at = s.tracks.overlay.len()
+    let is_angle = false
+    if s.angles is .Some(angles) && angles.tracks.contains(track.id) && shown_angle(s, angle) is .Some(shown) {
+        is_angle = true
+        if s.tracks.overlay.find_index({ t => t.id == shown }) is .Some(i) {
+            track = s.tracks.overlay[i]
+            at = i
         }
     }
-    .Some(.Blur { pictures, intensity: set.number("blurIntensity") ?? USUAL_BLUR })
+    if track.hidden && !is_angle { return }
+    let main = track.clips.view_of()
+    for i in playing(index.tracks[at], main, time) {
+        let c = main[i]
+        if c.hidden { continue }
+        match c.content {
+            .Video(media) => pictures.push(.Video { media: media.clone(), time: source_time(c, time) }),
+            .Image(media) => pictures.push(.Image(media.clone())),
+            .Compound { scene, angle } => {
+                if above.any({ id => id == scene }) { continue }
+                let .Some(inner) = work.p.scene(scene) else { continue }
+                let on = above.clone()
+                on.push(scene.clone())
+                put_behind(work, inner, angle.clone(), time.sub(c.start).add(c.trim_start), on, mut pictures)
+            }
+            _ => {}
+        }
+    }
 }

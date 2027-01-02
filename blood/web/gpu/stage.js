@@ -327,10 +327,21 @@ export class Stage {
 		return entry;
 	}
 
+	/** What the last picture was read through, for the next one of that size: an export without a card reads each of its pictures. */
+	#through = null;
+	#isClosed = false;
+
 	/** The pixels of a picture, as it is on the card: multiplied by their opacity. */
 	async pixels(entry) {
 		const row = Math.ceil((entry.width * 4) / 256) * 256;
-		const buffer = this.device.createBuffer({ size: row * entry.height, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+		const size = row * entry.height;
+		// Two that are read at once have one each.
+		let buffer = this.#through;
+		this.#through = null;
+		if (buffer?.size !== size) {
+			buffer?.destroy();
+			buffer = this.device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+		}
 		const encoder = this.device.createCommandEncoder();
 		encoder.copyTextureToBuffer({ texture: entry.texture }, { buffer, bytesPerRow: row }, [entry.width, entry.height]);
 		this.device.queue.submit([encoder.finish()]);
@@ -339,7 +350,8 @@ export class Stage {
 		const data = new Uint8ClampedArray(entry.width * entry.height * 4);
 		for (let y = 0; y < entry.height; y++) data.set(bytes.subarray(y * row, y * row + entry.width * 4), y * entry.width * 4);
 		buffer.unmap();
-		buffer.destroy();
+		if (this.#through || this.#isClosed) buffer.destroy();
+		else this.#through = buffer;
 		return { width: entry.width, height: entry.height, data };
 	}
 
@@ -351,6 +363,8 @@ export class Stage {
 	}
 
 	close() {
+		this.#isClosed = true;
+		this.#through?.destroy();
 		for (const e of this.all) e.texture.destroy();
 		this.all.clear();
 		this.free.clear();

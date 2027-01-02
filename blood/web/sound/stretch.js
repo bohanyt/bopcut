@@ -6,6 +6,8 @@
 // others follow. So any window can be made without all that came before it, it is the same whatever its size, and a
 // clip cut in two goes on without a step.
 
+import { between, rowOf } from "./between.js";
+
 /** Seconds: from one grain to the next, how far one may be moved, what is compared on each side, between two fixed ones. */
 const HOP = 0.02;
 const REACH = 0.0125;
@@ -55,16 +57,35 @@ export function heard(points) {
 	return out;
 }
 
-/** The same for a window of `frames` samples from `seconds` on: `first` and `count` are samples of the window. */
+/**
+ * The same for a window of `frames` samples from `seconds` on: `first` and `count` are samples of the window, and `low` and
+ * `high` are only what the window plays. Points can be those of a whole file, hours of it.
+ */
 export function spans(points, seconds, frames, rate) {
-	const all = heard(points);
-	// Nothing is left out: the window is read as a whole.
-	if (all.length === 1) return [{ ...all[0], first: 0, count: frames }];
+	const all = heard(points).map((span) => ({ ...span, ...played(points, Math.max(seconds, span.from), Math.min(seconds + frames / rate, span.to)) }));
+	// Nothing is left out: the window is read as a whole. One that the sound only touches plays nothing of it.
+	if (all.length === 1) return all[0].low <= all[0].high ? [{ ...all[0], first: 0, count: frames }] : [];
 	return all.flatMap((span) => {
 		const first = Math.max(0, Math.ceil((span.from - seconds) * rate - 1e-9));
 		const count = Math.min(frames, Math.ceil((span.to - seconds) * rate - 1e-9)) - first;
 		return count > 0 ? [{ ...span, first, count }] : [];
 	});
+}
+
+/** Between which seconds of the file the points are from one second of the timeline to another. */
+function played(points, from, to) {
+	let [low, high] = [Infinity, -Infinity];
+	if (from > to) return { low, high };
+	for (let p = 3; p < points.length; p += 3) {
+		const [a, b] = [points[p - 3], points[p]];
+		if (b < from || a > to) continue;
+		for (const time of [Math.max(a, from), Math.min(b, to)]) {
+			const media = b > a ? points[p - 1] + ((points[p + 2] - points[p - 1]) * (time - a)) / (b - a) : points[p + 2];
+			[low, high] = [Math.min(low, media), Math.max(high, media)];
+		}
+		if (!(b > a)) [low, high] = [Math.min(low, points[p - 1]), Math.max(high, points[p - 1])];
+	}
+	return { low, high };
 }
 
 export class Stretch {
@@ -294,8 +315,16 @@ class Source {
 	/** A sample of a sound that is read at a speed: tones that would then lie beyond what the mix can hold are left out. */
 	read(data, place, speed) {
 		const every = Math.min(MOST, Math.abs(speed));
-		if (every <= 1) return this.at(data, place);
 		const from = place - this.first;
+		if (every <= 1) {
+			const whole = Math.floor(from);
+			const { half, shares } = between(1);
+			const [first, row] = [whole - half + 1, rowOf(from - whole, half)];
+			if (from - whole < 1e-6 || first < 0 || first + 2 * half > data.length) return this.at(data, place);
+			let sum = 0;
+			for (let k = 0; k < 2 * half; k++) sum += data[first + k] * shares[row + k];
+			return sum;
+		}
 		const wide = WAVES * every;
 		const last = Math.min(data.length - 1, Math.floor(from + wide));
 		let [sum, all] = [0, 0];

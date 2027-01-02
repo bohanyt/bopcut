@@ -1,7 +1,8 @@
 /// The timeline under fingers. The playhead stays in the middle, and the film is pulled along under it. That is the
 /// calmer of the two: the time that is seen is always at one place, the finger never lies on it, and the view never has
 /// to run after a playhead that leaves it. The page tells what a finger does (web/touch.js): one that goes along pulls
-/// the film, one that lies still takes a clip up, two change the zoom. A short press is a press of the pointer.
+/// the film, one that lies still takes a clip up or, beside every clip, pulls a box (`lasso.blood`), two change the zoom. A
+/// short press is a press of the pointer.
 namespace editor
 
 /// Where fingers find what they do by themselves: the times, the tracks, and the handles of the selected clip.
@@ -68,21 +69,23 @@ fn Editor.finger(mut s: Editor, does: str, x: f32, y: f32) {
                 // While it is held nobody is asked, and the row of buttons goes by the answers.
                 if s.phone { s.ask_panels() }
                 s.hold(id, .Body, x, down)
-            }
+            } else if s.hand == .Select { s.begin_lasso(along, down, s.gathers) }
         }
-        "move" => { if s.lanes.held.is_some() { s.marks_to(x, down) } else if s.held_note.is_some() { s.note_to(along) } else if s.drag.is_some() { s.drag_to(x, down, false) } }
+        "move" => { if s.lasso.is_some() { s.pull_lasso(along, down) } else if s.lanes.held.is_some() { s.marks_to(x, down) } else if s.held_note.is_some() { s.note_to(along) } else if s.drag.is_some() { s.drag_to(x, down, false) } }
         // It lay still, and its menu comes now: a press of its own it is not, which would pull the film away under the finger.
         "rest" => {
             s.end_slide(true)
+            s.lasso = .None
             if s.lanes.held.is_some() { s.leave_marks() } else if s.held_note.is_some() { s.drop_note() } else { s.drop_drag() }
         }
         "drop" => {
             s.end_slide(true)
-            if s.lanes.held.is_some() { s.drop_marks() } else if s.held_note.is_some() { s.drop_note() } else { s.drop_drag() }
+            if s.lasso.is_some() { s.end_lasso(along, down) } else if s.lanes.held.is_some() { s.drop_marks() } else if s.held_note.is_some() { s.drop_note() } else { s.drop_drag() }
         }
         "leave" => {
-            if s.drag.is_some() || s.lanes.held.is_some() { s.playhead = s.slid_from }
+            if s.drag.is_some() || s.lanes.held.is_some() || s.lasso.is_some() { s.playhead = s.slid_from }
             s.aim = .None
+            s.leave_lasso()
             s.leave_marks()
             s.leave_note()
             s.cancel_drag()
@@ -148,7 +151,7 @@ priv fn Editor.note_at(s: Editor, x: f32) -> Option<(str, bool)> {
 }
 
 /// Two fingers: one step of the zoom in or out, around the time in the middle.
-fn Editor.pinch(mut s: Editor, closer: bool) { if closer { if s.can_zoom_in() { s.zoom += 1 } } else if s.zoom > 0 { s.zoom -= 1 } }
+fn Editor.pinch(mut s: Editor, closer: bool) { if closer { if s.can_zoom_in() { s.zoom += 1 } } else if s.can_zoom_out() { s.zoom -= 1 } }
 
 /// Tells the page where the times and the tracks are.
 fn draw_reach(s: Editor, h: f32, mut v: ui.View<Msg>) {

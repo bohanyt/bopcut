@@ -64,6 +64,8 @@ export function scriptHandler(agents, { prefix = "/script" } = {}) {
 				if (request.headers["if-none-match"] === etag) response.writeHead(304, { etag, "cache-control": "no-cache" }).end();
 				else say(response, 200, { ok: true, text, before: before !== null }, { etag });
 			} else if (request.method !== "PUT") refuse(response, 405, "call", "Send GET, PUT.", { allow: "GET, PUT" });
+			// As with the brief.
+			else if (!request.headers.origin) refuse(response, 403, "call", 'Only the person writes here, in the editor. An AI sends {"do":"script.set"}.');
 			else if (await agents.rooms.isNewer(project)) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
 			else {
 				const { text: given, back, codes } = await messageOf(request, response);

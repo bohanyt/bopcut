@@ -11,6 +11,8 @@ priv fn view_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     let s = feature.scene_of(ask, p) ?? return feature.refuses(NO_SCENE)
     let whole = s.duration()
     if whole <= tempo.Time.ZERO { return feature.refuses("There is nothing to see: the timeline has no clips. Send place first.") }
+    if feature.has(ask, "at") || feature.has(ask, "clips") || feature.has(ask, "clip") { return film_at(ask, p, s, whole)? }
+    if feature.has(ask, "area") || feature.has(ask, "grid") { return feature.refuses("\"area\" and \"grid\" are for the film at some seconds: send \"at\" too, as \"at\":[1,5.5].") }
     let from = (time_of(ask, "from")? ?? tempo.Time.ZERO).max(tempo.Time.ZERO)
     let to = (time_of(ask, "to")? ?? whole).min(whole)
     if from >= to { return feature.refuses("\"from\" and \"to\" are seconds of the timeline, which goes from 0 to ${sec(whole)}. Send a \"from\" that is before \"to\".") }
@@ -34,6 +36,51 @@ priv fn view_of(ask: std.json.DocNode, p: project.Project) -> feature.Reply fail
     v.number("to", to.to_seconds())
     v.json("lanes", "[${std.text.join(lanes, ",")}]")
     .Says { values: v.done(), text: std.text.join(seen_in(s, from, to), "\n") }
+}
+
+/// So many moments of the film are on one picture.
+priv const MOST_MOMENTS: u64 = 12
+priv const HOW_AT: str = "\"at\" is 1 to 12 seconds of the timeline, as \"at\":[1,5.5]. \"clips\" in its place shows the middle of each clip."
+
+/// The film itself at the seconds `"at"`, or in the middle of each of `"clips"`: the server has it drawn (server/films.js)
+/// with what `"shots"` says, and the lines tell which clips are seen in each.
+priv fn film_at(ask: std.json.DocNode, p: project.Project, s: project.Scene, whole: tempo.Time) -> feature.Reply fails { feature.Wrong } {
+    let at: Vec<tempo.Time> = []
+    for id in feature.texts(ask, "clips")? ?? feature.texts(ask, "clip")? ?? [] {
+        let c = s.clip(id) ?? return feature.refuses("There is no clip \"${id}\". read names them.")
+        let half = c.duration.to_seconds() / 2.0
+        at.push(c.start.add(tempo.Time.seconds(half)))
+    }
+    if ask.get("at") is .Some(asked) {
+        if asked.is_array() {
+            let items = asked.elems()
+            while items.next(asked) is .Some(item) { at.push(tempo.Time.seconds(item.as_f64() ?? return feature.refuses(HOW_AT))) }
+        } else if time_of(ask, "at")? is .Some(one) { at.push(one) }
+    }
+    if at.is_empty() || at.len() > MOST_MOMENTS { return feature.refuses(HOW_AT) }
+    let size = if s.canvas is .Some(own) { own } else { p.settings.canvas }
+    let seconds: Vec<str> = []
+    let lines: Vec<str> = []
+    for i in 0..at.len() {
+        if at[i] < tempo.Time.ZERO || at[i] > whole { return feature.refuses("There is nothing at ${sec(at[i])} s: the timeline goes from 0 to ${sec(whole)}.") }
+        // The end itself shows nothing any more.
+        let moment = at[i].min(whole.sub(tempo.Time.seconds(0.02))).max(tempo.Time.ZERO)
+        let there: Vec<str> = []
+        for place in s.clips_at(moment) {
+            let c = s.clip_at(place) ?? continue
+            if c.hidden || is_sound(c) || c.links.transition_of.is_some() { continue }
+            there.push(if is_text(c) { "${c.id} \"${first_words(c)}\"" } else { c.id.clone() })
+        }
+        seconds.push(num(moment.to_seconds()))
+        lines.push("${i + 1}: ${sec(moment)} s, ${if there.is_empty() { "no clip" } else { few_of(there) }}")
+    }
+    let v = feature.Values.new()
+    v.text("scene", s.id)
+    v.json("shots", "{\"width\":${num(size.width)},\"height\":${num(size.height)},\"at\":[${std.text.join(seconds, ",")}]}")
+    // Which part is shown, and lines to read places from: the server does both.
+    if feature.has(ask, "area") { v.flag("part", true) }
+    if feature.flag(ask, "grid")? ?? false { v.flag("grid", true) }
+    .Says { values: v.done(), text: std.text.join(lines, "\n") }
 }
 
 priv fn block(p: project.Project, c: project.Clip) -> str {
@@ -72,6 +119,7 @@ priv fn seen_in(s: project.Scene, from: tempo.Time, to: tempo.Time) -> Vec<str> 
     let main: Vec<(tempo.Time, tempo.Time)> = []
     for c in s.tracks.main.clips { if c.links.transition_of.is_none() { main.push((c.start, c.end())) } }
     let cuts: Vec<str> = []
+    main.sort_by({ a, b => a.0.cmp(b.0) })
     for a in main { if a.0 > from && a.0 < to && main.any({ b => b.1 == a.0 }) { cuts.push(sec(a.0)) } }
     lines.push(if cuts.is_empty() { "No cuts on the main track." } else { "Cuts on the main track: ${few_of(cuts)}." })
     let holes = free_of(main, from, to)
