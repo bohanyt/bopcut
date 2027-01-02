@@ -3,11 +3,13 @@
 // much it sends. The film of `lib/long-film.mjs` is there twice, once with two hundred clips and once with eight hundred.
 import { longFiles, longFilm } from "../lib/long-film.mjs";
 
-export const seconds = 150;
+export const seconds = 200;
 const [SHORT, LONG] = [200, 800];
 /** So much more may a long film cost: numbers with more digits, and the longer names of its clips. */
 const MORE = 1.05;
 const SOME = { made: 6, drawn: 3, read: 600, sent: 60 };
+/** Whether two things fall into one frame is chance, and then a list is read once more. Everything is done so often, and the least counts: what grows with the film is there each time. */
+const TIMES = 3;
 
 /** Counts in the page, from before its first line. */
 function counting() {
@@ -38,7 +40,7 @@ export default async function (first, check, { steps }) {
 	const counted = {};
 	let errors = null;
 
-	/** Does everything once in a film of so many clips, and keeps what each thing cost. */
+	/** Does everything once in a film of so many clips, and keeps the least that each thing cost so far. */
 	async function work(clips) {
 		const page = await first.another({ project: null, prepare: counting });
 		const { tab } = page;
@@ -59,13 +61,15 @@ export default async function (first, check, { steps }) {
 		for (let i = 0; i < 6; i++) await page.press("Zoom in");
 		await page.settle();
 
-		const counts = (counted[clips] = {});
+		const counts = (counted[clips] ??= {});
 		const count = async (what, run) => {
 			await tab.evaluate(() => Object.keys(work).forEach((name) => (work[name] = 0)));
 			await run();
 			await page.settled();
 			await page.settle();
-			counts[what] = await tab.evaluate(() => ({ ...work }));
+			const now = await tab.evaluate(() => ({ ...work }));
+			for (const name of Object.keys(now)) now[name] = Math.min(now[name], counts[what]?.[name] ?? Infinity);
+			counts[what] = now;
 		};
 		const middle = async (name) => {
 			const { x, y, width } = await page.clip(name);
@@ -107,7 +111,7 @@ export default async function (first, check, { steps }) {
 	}
 
 	await check("everything is done once in a short film and in a long one", async () => {
-		await Promise.all([work(SHORT), work(LONG)]);
+		for (let i = 0; i < TIMES; i++) await Promise.all([work(SHORT), work(LONG)]);
 	});
 	for (const [what, short] of Object.entries(counted[SHORT] ?? {}))
 		await check(`${what}: no more work in the long film`, () => {
