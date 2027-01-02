@@ -58,12 +58,12 @@ function tells(got, { isDone, odd = [], told = "" }) {
  */
 export function newVoice(script) {
 	const title = make("h3");
-	const about = make("div", { className: "about", role: "status" });
+	const about = make("div", { className: "tells", role: "status" });
 	const list = make("ul");
 	const hear = make("button", { type: "button" });
 	const back = make("button", { type: "button" });
 	const done = make("button", { type: "button", className: "go" });
-	const element = make("section", { className: "new-voice", hidden: true }, title, about, list, make("div", { className: "buttons" }, hear, back, done));
+	const element = make("section", { className: "new-voice", hidden: true }, make("div", { className: "all" }, title, about, list), make("div", { className: "buttons" }, hear, back, done));
 
 	/**
 	 * What is shown: `{ of, scene, ask, got, odd, told, isDone, text }`. `ask` is the message, and `text` the project right after
@@ -85,6 +85,7 @@ export function newVoice(script) {
 		now = next;
 		element.hidden = false;
 		draw();
+		element.firstChild.scrollTop = 0;
 		script.changed();
 		done.focus({ preventScroll: true });
 	};
@@ -108,7 +109,7 @@ export function newVoice(script) {
 	/** Takes the step back. False when something was changed since: then it is no longer the last one. */
 	async function undo() {
 		if (filmText() !== now.text) return false;
-		send({ kind: "press", part: "bar", key: "undo" });
+		send({ kind: "press", part: document.body.classList.contains("phone") ? "player" : "bar", key: "undo" });
 		for (let i = 0; i < 100 && filmText() === now.text; i++) await new Promise((done) => setTimeout(done, 20));
 		return filmText() !== now.text;
 	}

@@ -229,6 +229,26 @@ test "a new voice of any random film: the same lengths change nothing, and the f
     if wrong.len() * 100 > FILMS { assert told_of(wrong) == "" }
 }
 
+test "the whole script at once is the same film as one line after the other" {
+    let wrong: Vec<str> = []
+    for film in FIRST..FIRST + FILMS {
+        let (c, lines, other) = numbered_film(film)
+        coded(mut c)
+        let d = project.Client.alone(c.project.clone())
+        let told = read_in_one(mut c, "other", other, "")
+        let stays = told.contains("\"stays\"")
+        for i in 0..lines.len() {
+            let one = line_again(mut d, "l${i + 1}", "o$i", num(other[i]))
+            assert one.starts_with("ok ")
+            if one.contains("\"stays\"") { stays = true }
+        }
+        let a = "${whole_film(c.project)} ${spans(c.project, "voice")}"
+        let b = "${whole_film(d.project)} ${spans(d.project, "voice")}"
+        if a != b && !stays { wrong.push("film $film\n$a\n$b\n") }
+    }
+    assert told_of(wrong) == "0 "
+}
+
 /// So many lines in the long film.
 priv const MANY: u64 = 200
 

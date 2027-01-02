@@ -284,10 +284,10 @@ export function scriptCard(place, surface) {
 		const isTold = voice.isOpen();
 		const types = (!!now || isEmpty) && !isTold;
 		title.firstChild.textContent = say("Script", "Naskah");
-		position.textContent = types || !lines.length ? "" : `${lines[at]?.code ? `${lines[at].code} · ` : ""}${say(`${at + 1} of ${lines.length}`, `${at + 1} dari ${lines.length}`)}`;
+		position.textContent = types || isTold || !lines.length ? "" : `${lines[at]?.code ? `${lines[at].code} · ` : ""}${say(`${at + 1} of ${lines.length}`, `${at + 1} dari ${lines.length}`)}`;
 		card.ariaLabel = say("Script", "Naskah");
 		tools.hidden = types || isTold || !lines.length;
-		edit.hidden = types || isTold || !lines.length;
+		edit.hidden = types || isTold || !lines.length || (isWholeScript() && recordingNow() === "recording");
 		edit.textContent = say("Edit", "Ubah");
 		back.hidden = types || isTold || !script.before;
 		back.textContent = say("Other script", "Naskah lain");

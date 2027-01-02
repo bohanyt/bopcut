@@ -207,6 +207,10 @@ export default async function (first, check, { steps }) {
 		await press("Selesai");
 		await panel(phone).waitFor({ timeout: 9000 });
 		await phone.look("phone-new-voice");
+		for (const one of await panel(phone).locator("button").all()) {
+			const { x, width } = await one.boundingBox();
+			if (x < 0 || x + width > 390) throw Error(`"${await one.textContent()}" is not on the screen`);
+		}
 		follows(await clips(phone));
 		await press("Batalkan semua");
 		await isAgain(phone, old);
