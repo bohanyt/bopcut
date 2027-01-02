@@ -88,7 +88,13 @@ export class Sources {
 		this.#changed();
 	}
 
+	get #painters() {
+		return [this.texts, this.graphics, this.emoji];
+	}
+
 	begin() {
+		// All of a picture that stands still is painted with the other pen. Before that one was drawn it may have moved on.
+		for (const painter of this.#painters) if (!painter.isQuick) painter.hasQuick = false;
 		this.#blocks.clear();
 		this.firsts.length = 0;
 		this.stood = 0;
@@ -113,14 +119,10 @@ export class Sources {
 	 * looks otherwise now.
 	 */
 	moves(name) {
-		const painters = [this.texts, this.graphics, this.emoji];
-		const isOther = this.videos.hasLight || this.videos.hasBytes || painters.some((painter) => painter.hasQuick);
+		const isOther = this.videos.hasLight || this.videos.hasBytes || this.#painters.some((painter) => painter.hasQuick);
 		this.videos.pace = name;
+		for (const painter of this.#painters) painter.isQuick = this.#isQuick && name !== "still";
 		if (this.threeD) this.threeD.isQuick = this.#isQuick && name !== "still";
-		for (const painter of painters) {
-			painter.isQuick = this.#isQuick && name !== "still";
-			if (!painter.isQuick) painter.hasQuick = false;
-		}
 		return isOther;
 	}
 
