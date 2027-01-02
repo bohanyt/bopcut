@@ -450,6 +450,8 @@ priv fn swap_back(mut b: Bench, ask: std.json.DocNode, id: str, all: Vec<Take>, 
     let key = voice_key(all[i])
     let captions = captions_of(s, [id.clone()])
     captions.retain({ x => !is_locked(s, x.clip.id) && kept_caption(x.clip, key, c.start).is_some() })
+    // The voice has those that were there last, when they went with the take and were not moved to another one.
+    if owns_of(c).any({ one => one.media == all[i].media && !one.captions.is_empty() }) { captions = [] }
     let gone: u64 = 0
     if captions.is_empty() { gone = drop_captions(mut b, [id.clone()])? } else {
         let others: Vec<str> = [x.clip.id.clone() for x in captions_of(s, [id.clone()]) if !is_locked(s, x.clip.id) && !captions.any({ own => own.clip.id == x.clip.id })]
