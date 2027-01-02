@@ -1,4 +1,4 @@
-try-w9-type 46d3ff9891c1bfa200cb256ca6138dd044201a05 running 2027-01-02T06:53:52Z -
+try-w9-type 46d3ff9891c1bfa200cb256ca6138dd044201a05 red 2027-01-02T06:53:52Z 2027-01-02T07:05:56Z
 green check 8s
 green packages beside the page 0s
 green native shell editor 58s
@@ -60,4 +60,4 @@ red sources sound 26s
     | Node.js v22.24.0
 green sources video 48s
 green sources export 3s
-not run (time): space still, space film, space letters, space film3d, space model, sources formats, subject clips, sources long, space characters, sources shapes, space joints, sources show, subject captions, space smooth, sources process, space space, sources keeps, space acted, sources look, sources hour, space building, sources light, space answer, sources server, subject fonts, subject words, sources letgo, subject keys, subject files, subject pictures, subject phone-windows
+not run (time): space still, space film, space letters, space film3d, space model, sources formats, subject clips, sources long, space characters, sources shapes, space joints, sources show, subject captions, space smooth, sources process, space space, sources keeps, space acted, sources look, sources hour, space building, sources light, space answer, sources server, subject fonts, subject words, sources letgo, subject keys, subject files, subject pictures, subject phone-windows, sources cutout (cut off)
