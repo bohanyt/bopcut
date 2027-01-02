@@ -28,7 +28,7 @@ const STANDS: [Stand; 41] = [
     Stand { key: "with none", sign: "detach", part: 4 }
     Stand { key: "angles", sign: "camera", part: 4 }
     Stand { key: "rename", sign: "edit", part: 0, group: "Edit" }
-    Stand { key: "paste", sign: "cut", part: 0, group: "Edit" }
+    Stand { key: "paste", sign: "paste", part: 0, group: "Edit" }
     Stand { key: "paste-settings", sign: "brush", part: 0, group: "Edit" }
     Stand { key: "speed", sign: "speed", part: 1, group: "Edit" }
     Stand { key: "reverse", sign: "reverse", part: 1, group: "Edit" }
@@ -154,7 +154,7 @@ fn Editor.item_part(s: Editor, one: Item, sign: str) -> Part { Part { kind: "ite
 /// The signs of the lines in the menus of buttons. `after` has a line above it.
 struct Sign { key: str, sign: str, after: bool = false }
 
-const SIGNS: [Sign; 27] = [
+const SIGNS: [Sign; 32] = [
     Sign { key: "graph", sign: "chart" }
     Sign { key: "delete", sign: "delete", after: true }
     Sign { key: "delete-left", sign: "keep-right" }
@@ -164,17 +164,22 @@ const SIGNS: [Sign; 27] = [
     Sign { key: "freeze", sign: "freeze", after: true }
     Sign { key: "frame", sign: "camera" }
     Sign { key: "copy", sign: "duplicate" }
+    Sign { key: "ground", sign: "mask" }
+    Sign { key: "small", sign: "grid" }
+    Sign { key: "cover", sign: "image" }
     Sign { key: "projects", sign: "leave" }
     Sign { key: "new", sign: "add", after: true }
     Sign { key: "file", sign: "folder-open" }
     Sign { key: "save", sign: "save-file" }
     Sign { key: "versions", sign: "versions" }
-    Sign { key: "pack", sign: "save-file" }
+    Sign { key: "pack", sign: "archive" }
+    Sign { key: "pack-text", sign: "save-file" }
+    Sign { key: "handover", sign: "export" }
     Sign { key: "lang", sign: "language" }
     Sign { key: "shortcuts", sign: "command" }
     Sign { key: "rules", sign: "ai", after: true }
     Sign { key: "storage", sign: "disk" }
-    Sign { key: "paste", sign: "cut" }
+    Sign { key: "paste", sign: "paste" }
     Sign { key: "after", sign: "", after: true }
     Sign { key: "video", sign: "film", after: true }
     Sign { key: "text", sign: "text" }
