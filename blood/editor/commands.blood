@@ -34,6 +34,8 @@ pub enum Command {
     Reverse
     /// Another file in the clip, which the page asks for.
     Swap
+    /// Its file in the bin.
+    Reveal
     /// The file of the clip is missing: the page asks where it is.
     Relink
     FollowFace, Halves, Rename, Delete
@@ -249,6 +251,7 @@ fn Editor.clip_items(s: Editor, id: str) -> Vec<Item> {
     }
     if s.can_share_space() { out.push(Item { key: "into-space", label: "Put in a 3D scene", on: !c.locked, does: .IntoSpace }) }
     if can_swap(c) { out.push(Item { key: "swap", label: "Replace…", does: .Swap }) }
+    if s.file_of(c).is_some() { out.push(Item { key: "reveal", label: "Show in Media", does: .Reveal }) }
     // The captions fill their track, so its own menu is hard to hit.
     if captioned(c) {
         out.push(Item { key: "count", label: "Words per caption", on: !c.locked, does: .Counts })
@@ -316,12 +319,22 @@ priv fn Editor.speed_items(s: Editor, id: str) -> Vec<Item> {
     out
 }
 
+/// The words of a caption that were not cut off with its ends.
+priv fn words_shown(c: project.Clip) -> u64 {
+    let .Text(.Some(caption)) = c.content else { return 0 }
+    let from = c.trim_start.to_seconds()
+    let to = c.trim_start.add(c.duration).to_seconds()
+    let count: u64 = 0
+    for w in caption.words { if w.end > from && w.start < to { count += 1 } }
+    count
+}
+
 /// How many words the captions of a track have at most, as choices. Any other number is typed beside the preview.
 const WORDS_EACH: u64 = 6
 
 priv fn Editor.count_items(s: Editor, id: str) -> Vec<Item> {
     let now: u64 = 0
-    if s.scene().track(s.track_id(id)) is .Some(t) { for c in t.clips { if c.content is .Text(.Some(caption)) { now = std.num.max(now, caption.words.len()) } } }
+    if s.scene().track(s.track_id(id)) is .Some(t) { for c in t.clips { now = std.num.max(now, words_shown(c)) } }
     [Item { key: "count $n", label: if n == 1 { s.t("1 word") } else { s.fill("{1} words", "$n") }, side: if n == now { "now" } else { "" }, does: .Count { words: n } } for n in 1..=WORDS_EACH]
 }
 
@@ -491,6 +504,14 @@ fn Editor.choose(mut s: Editor, c: Command) {
         .Reverse => s.turn_around(clip)
         .Swap => s.ask_swap(clip)
         .Relink => s.ask_relink(clip)
+        .Reveal => {
+            let c = s.scene().clip(clip) ?? return
+            let file = s.file_of(c) ?? return
+            let id = "${file.id}"
+            s.tab = "media"
+            s.open_drawer(.Bin)
+            s.ask_page("reveal $id")
+        }
         .FollowFace => s.follow_face(clip)
         .Halves => s.ask_halves(clip)
         .Release => { let edits = s.kept(); let _ = s.run(RELEASE, move edits) }

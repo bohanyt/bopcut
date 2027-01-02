@@ -203,7 +203,8 @@ export default async function (page, check, { steps }) {
 		const box = await page.clip((await the((one) => one.type === "compound", "the 3D scene")).name);
 		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
 		await page.until(() => editor.report().path === 2, "the scene to open");
-		await select((await clips()).find(({ name }) => name.startsWith("figure")));
+		// This style leaves the ending of a file out.
+		await select({ name: "figure" });
 		await page.wait(300);
 		equal(await tool(), "move", "the handles after a 3 outside");
 	});

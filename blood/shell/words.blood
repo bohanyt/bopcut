@@ -136,6 +136,7 @@ pub fn table() -> Vec<Word> {
         word("Automatic", "Otomatis"), word("Full quality", "Kualitas penuh"), word("Half", "Setengah"), word("Quarter", "Seperempat"), word("Save frame", "Simpan frame"), word("Make a cover", "Buat sampul"), word("Copy picture", "Salin gambar"), word("Transparent background", "Latar transparan"), word("Small copies", "Salinan kecil"), word("Rules for the AI", "Aturan untuk AI"), word("Storage", "Penyimpanan"), word("Earlier versions", "Versi sebelumnya")
         word("3D scene: move", "Adegan 3D: geser"), word("3D scene: turn", "Adegan 3D: putar"), word("3D scene: scale", "Adegan 3D: skala")
         word("3D scene: look at the selected clips", "Adegan 3D: lihat klip terpilih"), word("3D scene: free view", "Adegan 3D: tampilan bebas")
+        word("Time of the playhead", "Waktu playhead"), word("Type a time, such as 1:20", "Ketik waktu, misalnya 1:20"), word("Show in Media", "Lihat di Media")
         word("Slow down here", "Perlambat di sini"), word("Words per caption", "Kata per caption"), word("1 word", "1 kata"), word("{1} words", "{1} kata"), word("Put in a 3D scene", "Gabungkan ke adegan 3D")
         word("Paste settings", "Tempel pengaturan"), word("Copy a clip first", "Salin satu klip dulu")
         word("Select the clips that get the settings", "Pilih klip yang mau diberi pengaturan"), word("The copied clip has nothing for this one", "Klip yang disalin tidak punya apa-apa untuk klip ini")

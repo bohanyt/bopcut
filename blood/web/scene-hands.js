@@ -313,7 +313,7 @@ export function sceneHands(surface, player, place) {
 	}
 
 	/** With nothing selected Escape leaves the free view, and only the next one leaves the scene. */
-	const endsView = ({ target }) => view && !layer.hidden && !inside.picked.length && !typesIn(target) && !document.querySelector("dialog[open], :popover-open, #menu:not([hidden])") && !target.closest?.("#script");
+	const endsView = ({ target }) => view && !layer.hidden && inside?.picked.length === 0 && !typesIn(target) && !document.querySelector("dialog[open], :popover-open, #menu:not([hidden])") && !target.closest?.("#script");
 	const stop = () => {
 		cancelAnimationFrame(next);
 		next = 0;

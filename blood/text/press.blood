@@ -53,6 +53,12 @@ priv fn press(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         "addSolid" => return stood_up(new_text(ask, p, "add", "", talk)?),
         "caption" => return caption_all(ask, p, s, talk)?,
         "fillers" => return again(p, "fillers", v)?,
+        "elsewhere" => {
+            let fix = word_written(ask)? ?? return .Unknown
+            v.text("heard", std.text.join(fix.heard, " "))
+            v.text("written", fix.written)
+            return again(p, "fix", v)?
+        }
         "review" => {
             // The page shows the words, plays them and has them put right (web/speech/).
             v.json("needs", "[\"review\"]")

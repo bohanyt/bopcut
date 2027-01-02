@@ -55,6 +55,26 @@ export default async function (page, check) {
 		equal((await page.report()).clips, 10, "clips after undo");
 	});
 
+	await check("a word put right in a caption is offered for the other texts that have it, in both languages", async () => {
+		for (const [lang, name] of [["en", "“nobody” in 1 more place: change too"], ["id", "“nobody” di 1 tempat lain: ubah juga"]]) {
+			await page.openProject(TALK);
+			await settle("plain", lang);
+			const lines = tab.locator("#settings textarea");
+			await select("Hello");
+			await lines.fill("Nobody?");
+			await select("Nobody saw that.");
+			await lines.fill("Somebody saw that.");
+			await page.click(600, FILM);
+			await select("Somebody saw that.");
+			await page.look(`elsewhere-${lang}`);
+			await page.press(name, "#settings");
+			equal(`${(await one("x1")).params.content} / ${(await one("k1")).params.content}`, "Somebody? / Somebody saw that.", "both texts");
+			await page.key("Control+z");
+			equal(`${(await one("x1")).params.content} / ${(await one("k1")).params.content}`, "Nobody? / Somebody saw that.", "both texts after one undo");
+		}
+		await settle("plain");
+	});
+
 	await check("a style is given to the selected text, and shows as the one it has", async () => {
 		await page.openProject(TALK);
 		await select("Hello");
@@ -206,9 +226,8 @@ export default async function (page, check) {
 
 	await check("the card for captions speaks the language of the page", async () => {
 		await settle("capcut", "id");
-		await page.press("Teks", "#tabs");
-		// With cards the captions are a part of that tab.
-		await page.press("Caption", "#bin-places");
+		// That program has a tab for them.
+		await page.press("Caption", "#tabs");
 		const make = tab.locator('#bin button[data-key="caption"]');
 		equal(await make.count(), 1, "the button for captions");
 		await make.click();

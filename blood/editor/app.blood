@@ -40,6 +40,10 @@ pub enum Msg {
     BarEnd
     Rename(str)
     NameProject(str)
+    /// The time in the field of the playhead, as it is typed.
+    TypeTime(str)
+    /// The name of the track there in the window is asked for.
+    NameTrackAt(f32)
     GoWith(str)
     /// A button of the bar for a clip that is wider than the frame.
     TakeOffer(str)
@@ -244,6 +248,11 @@ pub struct Editor {
     noted: Option<str> = .None
     /// The answer that is typed under it, before it is sent.
     answering: str = ""
+    /// A time that is typed for the playhead.
+    timing: str = ""
+    /// One word of a text was written another way: the text, the word as it was and as it is, for `text.panel` to offer it
+    /// for the others too.
+    fixed: Option<(str, str, str)> = .None
     held_note: Option<HeldNote> = .None
     /// The keyframes on the timeline, see `lanes.blood`.
     pub lanes: Lanes = Lanes.none()
@@ -461,7 +470,7 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Press { .. } => {}
         .Typed { .. } => {}
         // The kept text shows again, without the spaces at its ends.
-        .Done { key } => if key == ANSWER { s.send_answer() } else { s.renaming = .None }
+        .Done { key } => if key == ANSWER { s.send_answer() } else if key == NOW { s.go_to_typed() } else { s.renaming = .None }
         .Media { list } => {
             for m in list { s.files.insert(m.id.clone(), m.clone()) }
             s.stale = true
@@ -616,6 +625,14 @@ impl ui.App<Msg> for Editor {
             .BarEnd => s.bar = .None
             .Rename(name) => s.rename(name)
             .NameProject(name) => s.name_project(name)
+            .TypeTime(text) => s.timing = text.clone()
+            .NameTrackAt(y) => {
+                let down = y - s.tracks_y() + s.down
+                if down >= 0.0 && down < s.rows_h() {
+                    let id = s.rows[s.row_at(down)].id.clone()
+                    s.ask_track_name(id)
+                }
+            }
             .GoWith(to) => s.go_with(to)
             .TakeOffer(key) => s.take_offer(key)
             .Enter(id) => s.enter(id)

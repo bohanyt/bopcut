@@ -36,6 +36,9 @@ priv fn Editor.addressed(s: Editor, place: str, feature: str) -> (str, str) {
     if feature == "transitions" { return ("looks", ",\"tab\":\"transitions\"") }
     let both = shell.tabs_in(s.settings.kind, .Bin).any({ one => one.feature == "transitions" })
     if feature == "looks" && place == "bin" && both { return ("looks", ",\"tab\":\"effects\"") }
+    if feature == "text" && place == "settings" && s.fixed is .Some((id, was, now)) && s.picked.len() == 1 && s.picked.contains(id) {
+        return ("text", ",\"heard\":${std.json.encode(was)},\"written\":${std.json.encode(now)}")
+    }
     (feature.clone(), "")
 }
 
@@ -267,10 +270,16 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
         s.open_step("Settings")
         s.sliding = true
     }
+    let writes = d.feature == "text" && d.does == "typed" && d.key == "words"
+    let before = if writes && s.one_text() is .Some((_, text)) { text.clone() } else { "" }
     let about = s.about(s.playhead)
     let was = s.work.project.current_scene.clone()
     let cuts = s.transitions()
     s.message(d.place, d.feature, d.does, "\"place\":${std.json.encode(d.place)},\"key\":${std.json.encode(d.key)},$about", d.text)
+    if writes && !d.held {
+        s.fixed = s.one_word_since(before)
+        s.panels_for = ""
+    }
     if d.does == "press" && d.key.starts_with("cut:") { s.play_new(cuts) }
     if d.feature != "scenes" { return }
     s.follow_cut(was)
@@ -279,6 +288,25 @@ fn Editor.panel_did(mut s: Editor, d: Did) {
         let to = d.key[5..].clone()
         s.go_to_cut(to)
     }
+}
+
+/// The selected text and its words, when it is one alone.
+priv fn Editor.one_text(s: Editor) -> Option<(str, str)> {
+    if s.picked.len() != 1 { return .None }
+    let ids = s.picked.items()
+    let c = s.scene().clip(ids[0])?
+    if !(c.content is .Text(_)) { return .None }
+    .Some((ids[0].clone(), c.params.text("content") ?? ""))
+}
+
+/// Whether one word of the selected text is written another way than before, and no other.
+priv fn Editor.one_word_since(s: Editor, before: str) -> Option<(str, str, str)> {
+    let (id, text) = s.one_text()?
+    let old = std.text.split_whitespace(before)
+    let new = std.text.split_whitespace(text)
+    if old.len() != new.len() { return .None }
+    let other = [i for i in 0..old.len() if old[i] != new[i]]
+    if other.len() == 1 { .Some((id, old[other[0]].clone(), new[other[0]].clone())) } else { .None }
 }
 
 /// A tile of a panel was let go at this point of the window.
