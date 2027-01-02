@@ -212,7 +212,13 @@ export default async function (page, check, { steps }) {
 		const box = await page.clip((await the((one) => one.type === "compound", "the 3D scene")).name);
 		await tab.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
 		await page.until(() => editor.report().path === 2, "the scene to open");
-		await select((await clips()).find(({ name }) => name.startsWith("figure")));
+		// The scene opens at its top, and the track of the model is the last one.
+		const camera = await page.clip("Camera");
+		await tab.mouse.move(camera.x + camera.width / 2, camera.y + camera.height / 2);
+		await tab.mouse.wheel(0, 1000);
+		const figure = (await clips()).find(({ name }) => name.startsWith("figure"));
+		await page.until((name) => [...document.querySelectorAll("#access button")].some(({ ariaLabel }) => ariaLabel.startsWith(`${name}, `)), "the track of the model", 20000, figure.name);
+		await select(figure);
 		await page.wait(300);
 		equal(await tool(), "move", "the handles after a 3 outside");
 	});

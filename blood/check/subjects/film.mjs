@@ -294,11 +294,15 @@ export default async function (first, check, { steps }) {
 		const boxes = () => tab.locator("#handles polygon.box").count();
 		equal(await boxes(), 0, "boxes while it is typed");
 		const typed = await wide("written-typed");
+		// Escape leaves the field, and the words that are seen stay. One undo takes them back.
 		await page.key("Escape");
 		await page.wait(400);
-		const after = await wide("written-back");
+		const left = await wide("written-left");
 		equal(await boxes(), 1, "boxes afterwards");
-		if (typed >= before || after !== before) throw Error(`letters: ${before}, then ${typed}, then ${after}`);
+		await page.key("Control+z");
+		await page.wait(400);
+		const after = await wide("written-back");
+		if (typed >= before || left !== typed || after !== before) throw Error(`letters: ${before}, then ${typed}, ${left} after Escape, ${after} after undo`);
 	});
 
 	await check("clips are taken, moved, sized and turned in the picture", async () => {
@@ -1130,6 +1134,11 @@ export default async function (first, check, { steps }) {
 	await check("the export says what is worth a look, and goes there", async () => {
 		await page.press("Export", "#head");
 		const rows = () => tab.evaluate(() => [...document.querySelectorAll("#export .looks button")].map((one) => one.textContent).join("; "));
+		// By itself the film ends with its last picture, and there is nothing to say of the end.
+		await tab.locator("#export .switch", { hasText: "End with the picture" }).waitFor({ timeout: 10000 });
+		if ((await rows()).includes("at the end")) throw Error(await rows());
+		await page.press("End with the picture", "#export");
+		await page.until(() => document.querySelector("#export .looks")?.textContent.includes("at the end"), "what is said of the end", 10000);
 		await page.until(() => document.querySelector("#export .looks button"), "what is worth a look", 10000);
 		const said = await rows();
 		if (!said.includes("0:02.0Nothing shows at the end")) throw Error(said);
