@@ -18,7 +18,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 	const log = [];
 	const sleepers = [];
 	const hiss = noise(1, 5);
-	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, clips: new Map(), latency: 0, ...more };
+	const b = { log, now: 5e11, mic: null, bin: [], place: { project: "p", scene: "s", at: 4 }, fails: {}, keep, refuses: {}, clips: new Map(), latency: 0, list: [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], ...more };
 	const failing = (what) => {
 		if (!b.fails[what]) return;
 		b.fails[what]--;
@@ -103,7 +103,7 @@ function bench({ keep = new Keeper({ store: null, locks: null }), ...more } = {}
 		}
 	};
 	b.page = page;
-	b.recorder = new Recorder(page, { keep, open, list: async () => [{ id: "desk", name: "Desk" }, { id: "usb", name: "USB" }], now: () => b.now, steady: () => b.now - (b.steady ?? 0), wait });
+	b.recorder = new Recorder(page, { keep, open, list: async () => b.list, watch: (changed) => (b.changed = changed), now: () => b.now, steady: () => b.now - (b.steady ?? 0), wait });
 	b.press = async (what, value) => {
 		const going = b.recorder.do({ do: what, value });
 		await settle();
@@ -187,6 +187,35 @@ async function take(b, seconds = 2, level = 0.1) {
 	await b.speak(1);
 	await b.press("now");
 	same("the next one is a take of its own", ["again" in b.sent, "instead" in b.sent], [false, false]);
+}
+{
+	const b = bench({ told: "denied" });
+	await b.push("open");
+	b.told = "";
+	b.changed();
+	await settle();
+	same("a microphone that may be used after all opens by itself", [b.is, b.recorder.state.ready], ["setup listening", true]);
+	b.list = [...b.list, { id: "head", name: "Headset" }];
+	b.changed();
+	await settle();
+	same("one that is plugged in is in the list, and the one that is open stays", [b.recorder.state.devices.length, b.log], [3, ["mic on"]]);
+	b.has = "desk";
+	await b.press("device", "away");
+	b.changed();
+	await settle();
+	same("one that was chosen and is still away changes nothing", b.log, ["mic on", "mic off", "mic on"]);
+	b.list = [...b.list, { id: "away", name: "Away" }];
+	delete b.has;
+	b.changed();
+	await settle();
+	same("and is taken when it is back", [b.recorder.state.device, b.is, b.log.slice(3)], ["away", "setup listening", ["mic off", "mic on"]]);
+	await b.press("countIn", "0");
+	await b.push("start");
+	await b.speak(1);
+	const before = b.log.length;
+	b.changed();
+	await settle();
+	same("nothing of that touches a take", [b.recorder.state.phase, b.log.length], ["recording", before]);
 }
 {
 	const b = bench({ told: "denied" });

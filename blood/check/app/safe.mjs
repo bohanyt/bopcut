@@ -694,7 +694,7 @@ const PARTS = {
 					const { process } = await (await fetch(`${editor.at}/alive`, { signal: AbortSignal.timeout(1500) })).json();
 					return process !== was && (await state()).id === waits.id && process;
 				}, "the new version", 60000);
-				// The page may be loaded once more for the new version: the person presses "Try again" where it offers the take.
+				// The page may be loaded once more for the new version: the person presses "Keep it" where it offers the take.
 				await until(async () => {
 					if ((await page.evaluate(() => window.editor?.seat?.()?.online)) && (await recorderOf(page)) === "recovery") await page.evaluate(() => import("/web/recording.js").then(({ tryAgain }) => tryAgain()));
 					return voices(await editor.project(id)).length === 1;

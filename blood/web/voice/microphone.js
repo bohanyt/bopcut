@@ -19,6 +19,14 @@ export async function microphones(devices = navigator.mediaDevices) {
 	return all.filter((one) => one.kind === "audioinput" && one.deviceId).map((one, i) => ({ id: one.deviceId, name: one.label || `${i + 1}` }));
 }
 
+/** Calls `changed()` when a microphone comes or goes, and when the browser may use one that it might not before. */
+export async function watchMicrophones(changed, { mediaDevices, permissions } = globalThis.navigator ?? {}) {
+	mediaDevices?.addEventListener?.("devicechange", changed);
+	// Not every browser tells this of a microphone.
+	const may = await permissions?.query?.({ name: "microphone" }).catch(() => null);
+	may?.addEventListener?.("change", changed);
+}
+
 /**
  * What a microphone is called. The browser names the one of the system "Default - Headset (USB)", in the language of the
  * browser: the one meant is that whose name this ends with, the longest when there are several.
@@ -51,9 +59,9 @@ async function streamOf(devices, device, quieter) {
 
 /**
  * Opens a microphone. `heard({ frame, ms, samples })` gets ten pieces a second, `ended()` is called when it was
- * unplugged. Answers `{ rate, latency, device, name, tail, flush, close }`; when it can't, it throws an error with `told`.
+ * unplugged. `line` is a port that gets every piece too, past this page. Answers `{ rate, latency, device, name, tail, flush, close }`; when it can't, it throws an error with `told`.
  */
-export async function openMicrophone({ device = "", quieter = false, heard, ended, devices = navigator.mediaDevices }) {
+export async function openMicrophone({ device = "", quieter = false, heard, line, ended, devices = navigator.mediaDevices }) {
 	let stream = null;
 	let context = null;
 	const shut = async () => {
@@ -77,6 +85,7 @@ export async function openMicrophone({ device = "", quieter = false, heard, ende
 	const ring = sharedRing(context.sampleRate);
 	const node = new AudioWorkletNode(context, "bopcut-voice", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit", processorOptions: { ring } });
 	const heardSoFar = ring && new Ring(ring);
+	if (line) node.port.postMessage({ line }, [line]);
 	// Without this the browser may take the source away while it still sounds.
 	const source = context.createMediaStreamSource(stream);
 	source.connect(node);
