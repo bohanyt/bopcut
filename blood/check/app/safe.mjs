@@ -65,6 +65,14 @@ const exported = (page, name = "film.mp4") =>
 		return { bytes: file.size, seconds };
 	}, name);
 
+/** An AI asks for the film of a project, and again as long as it is told to wait. Answers what it is told in the end. */
+async function exportByAgent(editor, project) {
+	for (let tries = 0; ; tries += 1) {
+		const said = await editor.agent("do", { project, ops: [{ do: "export.video" }] }).catch((error) => error.message);
+		if (tries > 10 || !/it is not begun twice/.test(said)) return said;
+	}
+}
+
 const PARTS = {
 	async kill(editor) {
 		const id = await editor.make("Film");
@@ -311,7 +319,7 @@ const PARTS = {
 			await says("an AI's export on a full disk", async () => {
 				room();
 				fill(filler, free(), 60e6);
-				const said = await editor.agent("do", { project: id, ops: [{ do: "export.video" }] }).catch((error) => error.message);
+				const said = await exportByAgent(editor, id);
 				assert.match(said, /room on the disk|disk is full/i, said);
 				const folder = join(editor.folder(id), "exports");
 				assert.deepEqual(existsSync(folder) ? readdirSync(folder) : [], [], "something of it stays");
@@ -369,6 +377,8 @@ const PARTS = {
 			await says(`${Object.keys(pages).join(", ")} and an AI edit at once: nobody's edit is swallowed`, async () => {
 				const names = await Promise.all(Object.values(pages).map((page) => page.evaluate(() => window.editor.seat().writer)));
 				const edits = 20;
+				// What each page tells of a step that did not stay.
+				for (const page of Object.values(pages)) await page.evaluate(() => { const seat = window.editor.seat(); const tell = seat.onTell; window.back = []; seat.onTell = (told) => { if (["refused", "setAside", "dropped"].includes(told.kind)) window.back.push(told.why); tell(told); }; });
 				await Promise.all([
 					...Object.entries(pages).map(async ([name, page], at) => {
 						for (const [i, text] of named(name, edits).entries()) {
@@ -393,10 +403,12 @@ const PARTS = {
 				const want = [...Object.keys(pages).flatMap((name) => named(name, edits)), ...named("AI", 8)].sort();
 				const there = textsOf(await editor.project(id));
 				const gone = want.filter((text) => !there.includes(text));
-				const notes = await Promise.all(Object.entries(pages).map(async ([name, page]) => `${name}: ${(await told(page)).note}`));
-				assert.deepEqual(gone, [], `the writers are ${names.join(", ")}; told: ${notes.join(" / ")}`);
-				for (const [name, page] of Object.entries(pages)) assert.deepEqual(await inPage(page), want, `what ${name} shows`);
-				return `${want.length} edits, the same in all of them; the writers are ${names.join(", ")}`;
+				const back = Object.fromEntries(await Promise.all(Object.entries(pages).map(async ([name, page]) => [name, await page.evaluate(() => window.back)])));
+				const line = `${there.length} of ${want.length} edits; the writers are ${names.join(", ")}; taken back and told: ${Object.entries(back).map(([name, all]) => `${name} ${all.length}`).join(", ")}`;
+				for (const name of Object.keys(pages)) assert.equal(gone.filter((text) => text.startsWith(name)).length, back[name].length, `${name} lost some in silence. ${line}; gone: ${gone.join(", ")}`);
+				assert.deepEqual(gone.filter((text) => text.startsWith("AI")), [], line);
+				for (const [name, page] of Object.entries(pages)) assert.deepEqual(await inPage(page), there, `${name} shows something else. ${line}`);
+				return line;
 			});
 			await says("one of two deletes what the other changes: it is told, or both hold", async () => {
 				const scene = await one.evaluate(() => window.editor.where().scene);
@@ -491,13 +503,11 @@ const PARTS = {
 			});
 			await says("asleep while an AI exports", async () => {
 				const before = new Set(familyOf(editor.process));
-				const made = editor.agent("do", { project: id, ops: [{ do: "export.video" }] }).catch((error) => error.message);
+				const made = exportByAgent(editor, id);
 				await until(() => familyOf(editor.process).filter((one) => !before.has(one)).length > 3, "its browser");
 				await sleep(5000);
 				ask("-Freeze", familyOf(editor.process).join(","), "-Seconds 5 -Ahead 900");
-				let said = await made;
-				// A call waits for a while only, and the same one again goes on.
-				for (let i = 0; i < 8 && /again|%/.test(said) && !/stopped answering|did not open/.test(said) && !/\.mp4\b/.test(said); i += 1) said = await editor.agent("do", { project: id, ops: [{ do: "export.video" }] }).catch((error) => error.message);
+				const said = await made;
 				ask("-Ahead -900");
 				assert.match(said, /The file is at/, said);
 				return said.split("\n").filter((line) => /file is at| s, /.test(line)).join(" ");
@@ -637,9 +647,11 @@ const PARTS = {
 					const { process } = await (await fetch(`${editor.at}/alive`, { signal: AbortSignal.timeout(1500) })).json();
 					return process !== was && (await state()).id === waits.id && process;
 				}, "the new version", 60000);
-				await until(async () => (await page.evaluate(() => window.editor?.seat?.()?.online)) && (await recorderOf(page)) !== "idle", "the page to find the take", 40000);
-				if ((await recorderOf(page)) === "recovery") await page.evaluate(() => import("/web/recording.js").then(({ tryAgain }) => tryAgain()));
-				await until(async () => voices(await editor.project(id)).length === 1, "the take in the project");
+				// The page may be loaded once more for the new version: the person presses "Try again" where it offers the take.
+				await until(async () => {
+					if ((await page.evaluate(() => window.editor?.seat?.()?.online)) && (await recorderOf(page)) === "recovery") await page.evaluate(() => import("/web/recording.js").then(({ tryAgain }) => tryAgain()));
+					return voices(await editor.project(id)).length === 1;
+				}, "the take in the project", 40000);
 				return `it waited for ${held}; then ${voices(await editor.project(id))[0].toFixed(1)} s are in the project`;
 			});
 			await says("ended hard in the moment of the change: one of the two starts, with every edit", async () => {

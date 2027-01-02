@@ -855,6 +855,7 @@ test("a file that can't be read is made again from what it was made of, with eve
 		[[spoil("project.json", "zeros"), spoil("steps.log", "zeros")], texts[1], /It is back as it was saved last\./],
 		[[spoil("project.json", "zeros"), spoil("steps.log", "gone")], texts[1], /It is back as it was saved last\./],
 		[[spoil("steps.log", "zeros")], texts[1], /^The last changes could not be read\. What is left of them is kept as steps\.damaged-\d+\.log\.$/],
+		[[spoil("steps.log", "gone")], texts[1], /^The last changes are gone\. The project is as it was saved last\.$/],
 		[[spoil("owner.json", "zeros")], texts[2], null],
 	];
 	for (const [i, [harms, want, line]] of cases.entries()) {

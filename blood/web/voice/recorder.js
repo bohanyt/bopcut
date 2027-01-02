@@ -33,7 +33,7 @@ export class Recorder {
 	#now;
 	#steady;
 	#wait;
-	/** When the last piece came and when it was heard, in milliseconds of a clock that nobody sets. */
+	/** When the last piece came and when it was heard, in milliseconds of a clock that nobody sets, and how many came since nothing did for a while. */
 	#last = null;
 	#mic = null;
 	#listener = null;
@@ -310,12 +310,14 @@ export class Recorder {
 		return Math.abs(by) > SET ? by : 0;
 	}
 
-	/** Whether the computer slept right before this piece. */
+	/** Whether the computer slept right before this piece. One that was begun before that comes first. */
 	#slept(piece) {
 		const last = this.#last;
+		const came = this.#steady();
 		const length = (piece.samples.length / this.#mic.rate) * 1000;
-		this.#last = { came: this.#steady(), heard: piece.ms };
-		return !!last && this.#last.came - last.came > SLEPT && piece.ms - last.heard - length > SLEPT;
+		const since = last && came - last.came > SLEPT ? 0 : (last?.since ?? Infinity) + 1;
+		this.#last = { came, heard: piece.ms, since };
+		return !!last && since < 10 && piece.ms - last.heard - length > SLEPT;
 	}
 
 	#heard(turn, given) {

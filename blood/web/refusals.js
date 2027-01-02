@@ -224,6 +224,7 @@ const LINES = {
 	"A newer version of the editor changed this project: that one can take its loose files away.": "Proyek ini diubah versi editor yang lebih baru: file sisanya dibersihkan di versi itu.",
 	"Only the version of the editor that wrote this project makes its picture.": "Gambar proyek ini dibuat versi editor yang menulisnya.",
 	"This version is not here any more.": "Versi ini sudah tidak ada.",
+	"The last changes are gone. The project is as it was saved last.": "Perubahan terakhir hilang. Proyek kembali seperti terakhir disimpan.",
 	"The last change was cut off while it was written.": "Perubahan terakhir terpotong waktu disimpan.",
 	"The last changes could not be read. What is left of them is kept as {1}.": "Perubahan terakhir tidak bisa dibaca. Sisanya disimpan sebagai {1}.",
 	"The project's file was changed by another program.": "File proyeknya diubah program lain.",

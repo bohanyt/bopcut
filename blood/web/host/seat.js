@@ -178,13 +178,13 @@ export class Seat {
 				why = await this.#listen();
 				if (this.#needLoad) why = "load";
 				this.#failures = why === "closed" || why === "failed" ? this.#failures + 1 : 0;
-				if (this.#failures === 1 && !this.stopped) this.#offline(this.#notLet ?? LOST);
+				// The server may be there again and the project still not, for another reason.
+				if (!this.stopped && (this.#failures === 1 || (this.#notLet && this.#failures && this.#notLet !== this.#said))) this.#offline(this.#notLet ?? LOST);
 				this.#notLet = null;
 			} catch (error) {
 				if (error.kind === "build") return this.#stop("build", error.message);
 				if (["damage", "gone", "notOurs", "call"].includes(error.kind)) return this.#stop(error.kind, error.message);
 				this.#failures += 1;
-				// The server may be there again and the project still not, for another reason.
 				const why = error.kind === "offline" ? LOST : `${error.message} Your changes stay in this window.`;
 				if (this.#failures === 1 || (error.kind !== "offline" && why !== this.#said)) this.#offline(why);
 			}

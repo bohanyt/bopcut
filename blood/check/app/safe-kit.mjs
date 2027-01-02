@@ -20,11 +20,14 @@ export async function until(check, what, limit = 30000) {
 	}
 }
 
+/** So long may one thing take, in milliseconds: one that waits for ever does not hold up the others. */
+const LONGEST = 150_000;
 /** What has to hold. One that does not is told, and the others are looked at all the same. */
 export const failed = [];
 export async function says(what, check) {
 	try {
-		const more = await check();
+		let late;
+		const more = await Promise.race([check(), new Promise((_, fail) => (late = setTimeout(fail, LONGEST, Error("it takes too long"))))]).finally(() => clearTimeout(late));
 		console.log(`ok    ${what}${typeof more === "string" ? `: ${more}` : ""}`);
 		return true;
 	} catch (error) {
@@ -154,7 +157,7 @@ function watch(context, page) {
 export const idOfBrowser = (folder) => {
 	const own = folder.replaceAll("/", "\\");
 	const rows = execFileSync("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | ForEach-Object { \"$($_.ProcessId) $($_.CommandLine)\" }"], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 24 });
-	return rows.split(/\r?\n/).filter((row) => row.includes(own)).map((row) => Number(row.split(" ", 1)[0]));
+	return familyOf(...rows.split(/\r?\n/).filter((row) => row.includes(own)).map((row) => Number(row.split(" ", 1)[0])));
 };
 
 export async function openProject(context, editor, id) {

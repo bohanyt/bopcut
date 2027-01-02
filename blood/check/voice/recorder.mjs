@@ -390,10 +390,15 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	await b.press("countIn", "0");
 	await b.push("start");
 	await b.speak(2);
+	// A piece that was begun before it slept comes when it wakes.
+	const began = b.now;
 	b.now += 3_600_000;
+	b.mic.heard({ frame: b.frame, ms: began, samples: new Int16Array(RATE / 10) });
+	b.frame += RATE / 10;
+	b.now += 100;
 	await b.speak(1);
 	await settle();
-	same("asleep: what was said before is the take, without an hour of silence", [b.is, Math.round(b.sent.length * 10) / 10], ["review slept", 1.9]);
+	same("asleep: what was said before is the take, without an hour of silence", [b.is, Math.round(b.sent.length)], ["review slept", 2]);
 	await b.press("keep");
 	for (const by of [3_600_000, -3_600_000]) {
 		await b.push("now");

@@ -283,6 +283,11 @@ export class Store {
 			this.last = 0;
 			this.answered = [];
 			this.#length = null;
+			// There is one since the first save. It is made at once, so that this is told only once.
+			if (!logged && (await disk.read(this.#path(BEFORE.log)))) {
+				notes.push({ kind: "cut", why: "The last changes are gone. The project is as it was saved last." });
+				if (made === this.format) await this.append([]).catch(() => {});
+			}
 		}
 		this.#unfinished = null;
 		return {
