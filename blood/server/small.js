@@ -88,12 +88,16 @@ const PROGRAMS = {
 /** The picture of a file, as ffprobe tells of it. */
 const pictureOf = async (path, { signal, ffprobe = PROGRAMS.ffprobe } = {}) => JSON.parse(await told(ffprobe, ["-print_format", "json", "-show_streams", "-select_streams", "V:0", path], signal)).streams?.[0];
 
-/** Which encoder of a graphics card works here, or null: each makes a few frames of nothing. */
-export async function cardHere({ signal, ffmpeg = PROGRAMS.ffmpeg } = {}) {
+/** Which encoder of a graphics card works here, or null: each makes a few frames of nothing. `tell` hears why one does not. */
+export async function cardHere({ signal, ffmpeg = PROGRAMS.ffmpeg, tell = () => {} } = {}) {
 	for (const [name, { write }] of Object.entries(CARDS)) {
 		const args = ["-v", "error", "-nostdin", "-f", "lavfi", "-i", "color=s=1280x720:r=30:d=0.2,format=nv12", "-c:v", name, "-bf", "0", ...write, "-f", "null", "-"];
-		const works = await new Promise((done) => execFile(ffmpeg, args, { windowsHide: true, timeout: 20000, signal }, (error) => done(!error)));
-		if (works) return name;
+		const why = await new Promise((done) =>
+			// An old driver is told of in two lines: what is missing, and which one has it.
+			execFile(ffmpeg, args, { windowsHide: true, timeout: 20000, signal }, (error, _, said) => done(error && (said.trim().split(/\r?\n/).slice(0, 2).join(" ").replace(/\[[^\]]*\] /g, "").slice(0, 300) || error.code || error.message))),
+		);
+		if (!why) return name;
+		tell(`${name}: ${why}`);
 	}
 	return null;
 }

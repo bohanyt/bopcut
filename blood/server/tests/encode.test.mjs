@@ -2,6 +2,7 @@
 // the pictures come back in order and in the right colours, and whatever goes wrong is said and leaves no program behind.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { connect } from "node:net";
@@ -34,7 +35,7 @@ async function site(t, env = {}, options = {}) {
 	const says = `${root}/says.txt`;
 	const settings = { ...env, CARD_SAYS: says };
 	const ffmpeg = windows ? "" : standIn(root, settings);
-	const way = windows ? { card: async () => "h264_nvenc", run: (_, words, how) => spawn(process.execPath, [STAND_IN, ...words], { ...how, env: { ...process.env, ...settings } }) } : { card: () => cardHere({ ffmpeg }), ffmpeg: () => ffmpeg };
+	const way = windows ? { card: async () => "h264_nvenc", run: (_, words, how) => spawn(process.execPath, [STAND_IN, ...words], { ...how, env: { ...process.env, ...settings } }) } : { card: (how) => cardHere({ ...how, ffmpeg }), ffmpeg: () => ffmpeg };
 	const encodes = new Encodes({ ...way, ...options });
 	const upgrade = encodesHandler(encodes, { may: (request) => !notLocal(request) && !foreign(request) });
 	const server = createServer((_, response) => response.writeHead(404).end());
@@ -190,9 +191,38 @@ test("a page that goes while its encoder hangs is noticed, and one that sends wi
 	await until(() => !encodes.count && !runs().length, "no program to be left");
 });
 
+test("an encoder that hangs is ended by the server, also when the page does not notice", FFMPEG, async (t) => {
+	const { at, encodes, runs } = await site(t, { CARD_FAILS: "hangs", CARD_AFTER: "3" }, { quiet: 1500 });
+	const one = page(at);
+	await one.hello;
+	// A page that draws for long is no reason.
+	await sends(one, 2);
+	await new Promise((done) => setTimeout(done, 2500));
+	assert.equal(one.socket.readyState, 1);
+	void sends(one, 200);
+	await soon(one.over, "the end");
+	assert.match(one.said.at(-1).why, /answers no more/);
+	await until(() => !encodes.count && !runs().length, "no program to be left");
+});
+
+test("the end of the server does not wait for an FFmpeg that its driver holds", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const stream = () => Object.assign(new EventEmitter(), { setEncoding: () => stream() });
+	const held = Object.assign(new EventEmitter(), { pid: 1, stdin: stream(), stdout: stream(), stderr: stream(), kill: () => true });
+	const encodes = new Encodes({ card: async () => "h264_nvenc", run: () => held });
+	encodes.begin("h264_nvenc", { width: W, height: H, fps: 30, bitrate: 1000000 }, { coded() {}, took() {}, over() {} });
+	let isOver = false;
+	const closing = encodes.close().then(() => (isOver = true));
+	await new Promise((done) => setImmediate(done));
+	assert.equal(isOver, false);
+	t.mock.timers.tick(5000);
+	await closing;
+});
+
 test("no card, no FFmpeg, and pictures no card takes are refused at once", ELSEWHERE, async (t) => {
 	const none = await site(t, { CARD_FAILS: "none" });
-	assert.match((await page(none.at).hello).why, /No encoder/);
+	// What FFmpeg says of each: an old driver is known by it.
+	assert.match((await page(none.at).hello).why, /No encoder.*h264_nvenc: Cannot load nvcuda\.dll; h264_qsv: /);
 	const asked = none.asked().length;
 	assert.match((await page(none.at).hello).why, /No encoder/);
 	assert.equal(none.asked().length, asked, "it is not looked for again");

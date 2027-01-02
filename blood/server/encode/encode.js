@@ -27,6 +27,8 @@ const [LEAST, MOST] = [160, 4096];
 const KEY_EVERY = 2;
 /** An encoder that failed, or none at all, is asked for again after so many milliseconds. */
 const AGAIN = 10 * 60 * 1000;
+/** An FFmpeg that takes nothing and gives nothing for so many milliseconds while it has pictures hangs, as with a driver that does. */
+const QUIET = 30000;
 /** So each picture says what its numbers are, whatever the encoder says: as the page's own encoder writes them. */
 const COLOURS = "video_full_range_flag=0:colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1";
 /** What `aud=insert` puts before each picture, after three zeros or two. */
@@ -77,12 +79,14 @@ export function cutter(each) {
 
 export class Encodes {
 	#card = null;
+	/** Why no card works here, in the words of FFmpeg. */
+	#why = "";
 	#failed = Number.NEGATIVE_INFINITY;
 	#under = new Set();
 
-	/** `card` finds the encoder that works here, `ffmpeg` names the program, `most` goes on at the same time, `run` starts a program as `spawn` does. */
-	constructor({ card, ffmpeg = () => process.env.BLOOD_FFMPEG || "ffmpeg", most = 2, run = spawn, again = AGAIN }) {
-		Object.assign(this, { card, ffmpeg, most, run, again });
+	/** `card({ tell })` finds the encoder that works here, `ffmpeg` names the program, `most` goes on at the same time, `run` starts a program as `spawn` does. */
+	constructor({ card, ffmpeg = () => process.env.BLOOD_FFMPEG || "ffmpeg", most = 2, run = spawn, again = AGAIN, quiet = QUIET }) {
+		Object.assign(this, { card, ffmpeg, most, run, again, quiet });
 	}
 
 	/** How many FFmpegs run. */
@@ -92,13 +96,21 @@ export class Encodes {
 
 	async #found() {
 		if (performance.now() - this.#failed < this.again) return null;
-		this.#card ??= Promise.resolve(this.card()).catch(() => null);
+		this.#card ??= this.#look();
 		const card = await this.#card;
 		if (!CARDS[card]) this.#forget();
 		return CARDS[card] ? card : null;
 	}
 
-	#forget() {
+	async #look() {
+		const why = [];
+		const card = await Promise.resolve(this.card({ tell: (one) => why.push(one) })).catch(() => null);
+		this.#why = why.join("; ");
+		return card;
+	}
+
+	#forget(why = this.#why) {
+		this.#why = why;
 		this.#card = null;
 		this.#failed = performance.now();
 	}
@@ -110,7 +122,7 @@ export class Encodes {
 		if (Math.min(width, height) < LEAST || Math.max(width, height) > MOST) return { why: `An encoder of a card takes no picture of ${width} by ${height}.` };
 		if (this.count >= this.most) return { why: "Others are encoding already." };
 		const card = await this.#found();
-		return card ? { card } : { why: "No encoder of a graphics card works here." };
+		return card ? { card } : { why: `No encoder of a graphics card works here${this.#why && ` (${this.#why})`}.` };
 	}
 
 	/**
@@ -122,6 +134,7 @@ export class Encodes {
 		const child = this.run(this.ffmpeg(), wordsFor(card, how), { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
 		this.#under.add(child);
 		let put = 0;
+		let taken = 0;
 		let back = 0;
 		let isEnded = false;
 		let isStopped = false;
@@ -145,11 +158,30 @@ export class Encodes {
 			cut(null);
 			const pictures = put / size;
 			if (isEnded && code === 0 && back === pictures) return over(null);
+			const why = failed ? `FFmpeg ${child.pid === undefined ? "did not start" : "failed"} (${failed.code ?? failed.message}).` : `${card} ended after ${back} of ${Math.floor(pictures)} pictures (${code}): ${said.trim().split("\n")[0].slice(0, 200)}`;
 			// One that gave nothing at all would do the same the next time.
-			if (!back) this.#forget();
-			over(failed ? `FFmpeg did not start (${failed.code ?? failed.message}).` : `${card} ended after ${back} of ${Math.floor(pictures)} pictures (${code}): ${said.trim().split("\n")[0].slice(0, 200)}`);
+			if (!back) this.#forget(why);
+			over(why);
 		};
 		child.once("close", ends);
+		// A page in the background hears its own clock once a minute: it would wait long for an encoder that hangs.
+		let looked = performance.now();
+		let still = 0;
+		let seen = -1;
+		const watch = setInterval(() => {
+			if (!this.#under.has(child)) return clearInterval(watch);
+			const now = performance.now();
+			// What the computer sleeps through does not count.
+			still = (isEnded || put >= (taken + 1) * size) && taken + back === seen ? still + Math.min(now - looked, 2000) : 0;
+			[looked, seen] = [now, taken + back];
+			if (still <= this.quiet) return;
+			clearInterval(watch);
+			child.kill("SIGKILL");
+			// One that the driver holds may not end at once. Nobody waits for it.
+			failed = Error("it answers no more");
+			ends(null);
+		}, Math.min(1000, this.quiet));
+		watch.unref?.();
 		return {
 			put(part) {
 				if (isEnded || child.stdin.destroyed) return;
@@ -159,7 +191,7 @@ export class Encodes {
 					const to = Math.min(part.length, from + size - (put % size));
 					put += to - from;
 					const count = put / size;
-					child.stdin.write(part.subarray(from, to), Number.isInteger(count) ? (error) => error || took(count) : undefined);
+					child.stdin.write(part.subarray(from, to), Number.isInteger(count) ? (error) => error || took((taken = count)) : undefined);
 					from = to;
 				}
 			},
@@ -174,9 +206,9 @@ export class Encodes {
 		};
 	}
 
-	/** Ends every FFmpeg. */
+	/** Ends every FFmpeg. One that the driver holds is not waited for: the editor has to end. */
 	async close() {
-		await Promise.all([...this.#under].map((child) => new Promise((done) => (child.once("close", done), child.kill("SIGKILL")))));
+		await Promise.all([...this.#under].map((child) => new Promise((done) => (child.once("close", done), setTimeout(done, 5000).unref?.(), child.kill("SIGKILL")))));
 	}
 }
 
@@ -215,7 +247,10 @@ export function encodesHandler(encodes, { prefix = "/encode", may, say = () => {
 		const begin = async () => {
 			const { why, card } = await encodes.ask(how);
 			if (isOver) return;
-			if (why) return refuse(why);
+			if (why) {
+				say(`An export goes on without the graphics card's encoder: ${why}`);
+				return refuse(why);
+			}
 			let count = 0;
 			work = encodes.begin(card, how, {
 				coded(bytes, isKey) {

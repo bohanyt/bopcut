@@ -32,6 +32,12 @@ async function hasOwn({ width, height, fps, bitrate }) {
 	return VideoEncoder.isConfigSupported(asked).then(({ supported }) => supported === true, () => false);
 }
 
+/** Nobody else encodes: says why, and answers null. */
+function alone(why) {
+	console.info(`The browser encodes by itself: ${why}`);
+	return null;
+}
+
 /** The profile and the level as the first picture says them, as a browser names them: "avc1.640033". */
 function nameOf(bytes) {
 	for (let at = bytes.indexOf(1); at >= 0; at = bytes.indexOf(1, at + 1)) if (at > 1 && !bytes[at - 1] && !bytes[at - 2] && (bytes[at + 1] & 31) === 7) return `avc1.${[...bytes.subarray(at + 2, at + 5)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
@@ -44,8 +50,9 @@ function nameOf(bytes) {
  * one and is what a `VideoDecoder` takes. It may answer a promise, which is waited for.
  */
 export async function openEncoder({ address = "/encode", device, width, height, fps, bitrate, coded, signal = null, most = MOST, quiet = QUIET }) {
-	if (!device || signal?.aborted || width % 2 || height % 2 || (await hasOwn({ width, height, fps, bitrate }))) return null;
-	if (!(await readsRight(device))) return null;
+	if (!device || signal?.aborted || width % 2 || height % 2) return null;
+	if (await hasOwn({ width, height, fps, bitrate })) return alone("it has an encoder of the card of its own.");
+	if (!(await readsRight(device))) return alone("the pictures can't be read from this card.");
 	const url = new URL(address, location.href);
 	url.protocol = url.protocol.replace("http", "ws");
 	url.search = new URLSearchParams({ width, height, fps, bitrate: Math.round(bitrate) });
@@ -58,7 +65,7 @@ export async function openEncoder({ address = "/encode", device, width, height, 
 		socket.onclose = over;
 		socket.onmessage = ({ data }) => {
 			const { by = "", why } = JSON.parse(data);
-			if (why) console.info(`The browser encodes by itself: ${why}`);
+			if (why) alone(why);
 			clearTimeout(late);
 			done(by);
 		};
@@ -71,8 +78,7 @@ export async function openEncoder({ address = "/encode", device, width, height, 
 		return new Encoder({ socket, by, device, width, height, coded, signal, most, quiet });
 	} catch (error) {
 		socket.close();
-		console.info(`The browser encodes by itself: ${error.message}`);
-		return null;
+		return alone(error.message);
 	}
 }
 
@@ -167,8 +173,9 @@ class Encoder {
 
 	/** Takes a canvas or a VideoFrame as it is now. It is over when there is room for the next one. */
 	async add(image) {
-		await this.#until(() => this.#added - this.#took < this.#most && this.#back - this.#handled < WAITING);
+		if (this.#failure) throw this.#failure;
 		this.#added++;
+		// It is read before anything is waited for: a canvas need not keep its picture longer than that.
 		const read = this.#reader.read(image);
 		read.catch(() => {});
 		this.#sending = this.#sending
@@ -181,6 +188,7 @@ class Encoder {
 				letGo();
 			})
 			.catch((error) => this.#fail(new EncoderError(`The picture could not be read from the card: ${error.message}`)));
+		await this.#until(() => this.#added - this.#took < this.#most && this.#back - this.#handled < WAITING);
 	}
 
 	/** It is over when every picture has come back and was handled. */

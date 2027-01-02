@@ -26,7 +26,7 @@ try {
 
 `device` is the `GPUDevice` that drew the canvas. `coded({ bytes, isKey, index, config })` gets every picture in order, as H.264 in Annex B; the first one brings `config`, which a `VideoDecoder` or a writer of files takes. No picture leans on a later one, so the times are `index / fps`, and every two seconds one can be shown alone. A promise it answers is waited for. `encoder.by` is the name of the encoder.
 
-`openEncoder` answers `null` when there is no server, no FFmpeg, no card or no room, when the card reads canvases wrong, and when the browser has an encoder of a card of its own. Later a failure of the encoder is an `EncoderError`: the pictures are all right, so **begin again with the browser's encoder**. Any other error is the one that `coded` or `signal` gave.
+`openEncoder` answers `null` when there is no server, no FFmpeg, no card or no room, when the card reads canvases wrong, and when the browser has an encoder of a card of its own; the console says which. Later a failure of the encoder is an `EncoderError`: the pictures are all right, so **begin again with the browser's encoder**. Any other error is the one that `coded` or `signal` gave.
 
 `web/sources/export.js` is the example.
 
@@ -39,9 +39,9 @@ server.on("upgrade", (request, socket) => upgrade(request, socket) || …);
 await encodes.close();
 ```
 
-`card()` answers `"h264_nvenc"`, `"h264_qsv"`, `"h264_amf"` or `null` (`cardHere` in `server/small.js` tries each). It is asked once; an encoder that failed before its first picture is not asked for ten minutes. **`may` has to refuse other sites and other computers.** Two films at once, sides from 160 to 4096 pixels.
+`card({ tell })` answers `"h264_nvenc"`, `"h264_qsv"`, `"h264_amf"` or `null` (`cardHere` in `server/small.js` tries each, and `tell` hears why one does not work: an FFmpeg that is newer than the driver of the card is refused by it, for one). Why none works goes to `say`. It is asked once; an encoder that failed before its first picture is not asked for ten minutes. **`may` has to refuse other sites and other computers.** Two films at once, sides from 160 to 4096 pixels.
 
-Nothing is written to the disk. An FFmpeg lives as long as the connection of its page.
+Nothing is written to the disk. An FFmpeg lives as long as the connection of its page, and one that answers nothing for 30 seconds is ended.
 
 ## Between them
 
@@ -71,4 +71,4 @@ A picture of 1440x2560 is 5.5 MB. Measured on 4 threads of a 2.6 GHz server proc
 
 So about a third of what it saves is spent on the way, which lets 600 MB a second through: 110 such pictures. The server keeps three pictures in memory at most. A page can't write a file that another program reads meanwhile without the person choosing it, and one light encoding in the browser would cost most of what the full one does.
 
-`node blood/check/encode/measure.mjs` measures both ways on a computer with a card. `node blood/check/encode/run.mjs` checks the film and every failure, `blood/check/encode/card.mjs` stands in for the card.
+Not measured yet on a real card. `node blood/check/encode/measure.mjs` measures both ways on a computer with one. `node blood/check/encode/run.mjs` checks the film and every failure, `blood/check/encode/card.mjs` stands in for the card.
