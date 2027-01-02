@@ -128,7 +128,7 @@ priv fn pointer_in(ask: std.json.DocNode) -> Option<Pointer> fails { animation.S
 }
 
 priv fn drag(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["dx", "dy", "from", "to", "line", "alone", "snap", "safe", "others", "captions"])?
+    need_names(ask, ["dx", "dy", "from", "to", "line", "alone", "snap", "safe", "others", "captions", "among"])?
     let w = held_by(ask, p)?
     let dx = far_in(ask, "dx")? ?? 0.0
     let dy = far_in(ask, "dy")? ?? 0.0
@@ -165,7 +165,7 @@ priv fn handle_in(ask: std.json.DocNode) -> (f64, f64) fails { animation.Stop } 
 /// A corner sizes both ways, a side one way. The middle of what shows stays where it is. Several clips are sized
 /// together, around the middle of them all.
 priv fn resize(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["handle", "from", "to", "times", "alone", "snap", "safe", "others", "captions"])?
+    need_names(ask, ["handle", "from", "to", "times", "alone", "snap", "safe", "others", "captions", "among"])?
     let (across, down) = handle_in(ask)?
     let w = held_by(ask, p)?
     let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..w.ids.len()]
@@ -253,7 +253,7 @@ priv fn snapped(l: Lines, lines: Vec<f64>, at: f64, way: f64, still: f64, grows:
 
 /// Turns one clip around its middle, or several around that of them all.
 priv fn turn(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails { animation.Stop } {
-    need_names(ask, ["by", "from", "to", "alone", "snap", "captions"])?
+    need_names(ask, ["by", "from", "to", "alone", "snap", "captions", "among"])?
     let w = held_by(ask, p)?
     let places: Vec<picture.Place> = [place_now(w, nth_clip(w, i)) for i in 0..w.ids.len()]
     let is_one = w.ids.len() == 1

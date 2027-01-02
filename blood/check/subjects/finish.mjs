@@ -147,6 +147,28 @@ export default async function (page, check, { steps }) {
 		equal(JSON.stringify(JSON.parse(await saved()).scenes), JSON.stringify(JSON.parse(before).scenes), "the project after two undos");
 	});
 
+	await check("one press puts a transition on, also in the tab it has of its own in the style of CapCut", async () => {
+		await page.openProject(SAMPLE);
+		const kinds = () => tab.evaluate(() => [...editor.projectText().matchAll(/"id":\s*"[^"]+~(crossfade|wipe)"/g)].map(([, kind]) => kind).join());
+		try {
+			for (const [style, place] of [["plain", "Effects"], ["capcut", "Transitions"]]) {
+				await page.setStyle(style, "en");
+				await page.go(3);
+				await page.press(place, "#tabs");
+				for (const kind of ["crossfade", "wipe"]) {
+					await tab.locator(`#bin .tile[data-key="cut:${kind}"] .face`).click();
+					await page.wait();
+					equal(await kinds(), kind, `transitions in ${style} (${await note()})`);
+				}
+				await page.key("Control+z");
+				await page.key("Control+z");
+				equal(await kinds(), "", `transitions in ${style} after two undos`);
+			}
+		} finally {
+			await page.setStyle("plain", "en");
+		}
+	});
+
 	await check("the selected text is kept as a template, and stands in the list with a name", async () => {
 		if (!steps) throw Error("CORE_WASM is not set");
 		const id = `finish-${Date.now().toString(36)}`;

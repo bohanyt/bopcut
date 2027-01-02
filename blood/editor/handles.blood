@@ -52,7 +52,9 @@ fn Editor.hold_picture(mut s: Editor, does: str, fields: str, held: bool) {
         s.sliding = true
     }
     let name = if deep { "model.drag" } else { "place.${how}" }
-    let first = "\"do\":\"${name}\",${s.about_held(ids, name)},${fields[1..fields.len() - 1]}${if deep || s.picked.len() > 1 { "" } else { ",\"captions\":true" }},\"person\":true,\"mode\":\"forced\""
+    // With several selected, those of them go along that are captions of the same track, also where they are not seen now.
+    let with_it = if deep { "" } else if s.picked.len() > 1 { ",\"captions\":true,\"among\":${std.json.encode(s.picked_ids())}" } else { ",\"captions\":true" }
+    let first = "\"do\":\"${name}\",${s.about_held(ids, name)},${fields[1..fields.len() - 1]}${with_it},\"person\":true,\"mode\":\"forced\""
     s.make(first, "") catch { no => { s.note = no.why.clone(); return } }
     if s.made.is_empty() { return }
     let answer = first_line(s.made[s.made.len() - 1].answer)

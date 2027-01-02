@@ -100,6 +100,18 @@ export default async function (first, check) {
 		await settles(async () => (await main()).length === 1, "undo again");
 	});
 
+	await check("the card goes with its clip when that is deleted", async () => {
+		await openIt();
+		await settles(async () => (await rows()) === CUTS.length, "no cuts");
+		await tab.evaluate(() => document.getElementById("surface").focus());
+		await page.key("Delete");
+		await settles(async () => (await page.report()).clips === 0, "the clip stays");
+		await settles(async () => !(await card.isVisible()), "the card stays");
+		await page.key("Control+z");
+		await settles(async () => (await main()).length === 1, "undo");
+		await page.settle();
+	});
+
 	await check("longer shots only, and the editor goes on beside the card", async () => {
 		await openIt();
 		await settles(async () => (await rows()) === CUTS.length, "no cuts");

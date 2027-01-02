@@ -214,6 +214,8 @@ pub struct Editor {
     draws: bool = true
     /// The held clip was taken at the sign of its effects.
     on_sign: bool = false
+    /// The edge of a clip that was selected already is held: a keyframe on it may be meant.
+    on_mark: bool = false
     /// What the page told of the world outside the project, see `wants.blood`.
     known: Map<str, str> = Map.new()
     /// The files of the project that are not where they were, by their ids, see `missing.blood`.
@@ -634,7 +636,8 @@ impl ui.App<Msg> for Editor {
             .Grab { id, grip, x, y, more } => {
                 s.note = ""
                 s.unpick_marks()
-                if more || s.gathers { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y) }
+                let shows = s.picked.contains(id)
+                if more || s.gathers { s.pick(id, true) } else { s.pick_for_action(id); s.grab(id, grip, x, y); s.on_mark = shows && grip != .Body }
             }
             .GrabSign { id, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab(id, .Body, x, y); s.on_sign = s.drag.is_some() }
             .GrabFine { id, fine, x, y } => { s.note = ""; s.unpick_marks(); s.pick_for_action(id); s.grab_fine(id, fine, x, y) }
@@ -645,10 +648,13 @@ impl ui.App<Msg> for Editor {
                 // Nothing moved: the press was meant for the sign.
                 let sign = if s.on_sign && s.drag is .Some(d) { d.id.clone() } else { "" }
                 s.on_sign = false
+                let mark: Option<(str, i64, i64)> = if s.on_mark && s.drag is .Some(d) { s.mark_on_edge(d) } else { .None }
+                s.on_mark = false
                 s.drop_drag()
                 if !sign.is_empty() { s.show_effects(sign) }
+                if mark is .Some((id, from, to)) { s.pick_mark(id, "", from, to) }
             }
-            .CancelDrag => { s.on_sign = false; s.cancel_drag() }
+            .CancelDrag => { s.on_sign = false; s.on_mark = false; s.cancel_drag() }
             .Lasso { x, y, more } => {
                 s.note = ""
                 let adds = more || s.gathers

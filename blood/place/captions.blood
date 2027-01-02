@@ -1,6 +1,6 @@
 /// The captions of a track stand as one: a hand that moves, sizes or turns one of them in the preview or in the tab takes
-/// the others along. One that a person changes by itself ("text.alone", `text/panel.blood`) goes alone, as do several
-/// that are selected, and none is taken that is locked, hidden or has keyframes for its place.
+/// the others along, or of several that are selected only those ("among"). One that a person changes by itself
+/// ("text.alone", `text/panel.blood`) goes alone, and none is taken that is locked, hidden or has keyframes for its place.
 namespace place
 
 priv const X: str = "transform.positionX"
@@ -29,6 +29,9 @@ priv fn with_captions(ask: std.json.DocNode, p: project.Project, reply: feature.
     // Of several that are selected only one may have had to change: it goes alone all the same.
     let chosen = animation.picked(ask, s) catch { _wrong => return reply.clone() }
     if chosen.len() > 1 { return reply.clone() }
+    let named = feature.texts(ask, "among") catch { _wrong => return reply.clone() }
+    let among: Set<str> = Set.new()
+    for id in named ?? [] { let _ = among.insert(id.clone()) }
     let about = ""
     for e in edits {
         let .In { scene, edit: .SetClip { id, change } } = e else { return reply.clone() }
@@ -56,7 +59,7 @@ priv fn with_captions(ask: std.json.DocNode, p: project.Project, reply: feature.
     let (was_x, was_y) = (stand_of(c.params, X), stand_of(c.params, Y))
     let more: Vec<project.Edit> = []
     for one in track.clips {
-        if one.id == about || one.locked || one.hidden || !goes_as_one(one) { continue }
+        if one.id == about || one.locked || one.hidden || !goes_as_one(one) || (named.is_some() && !among.contains(one.id)) { continue }
         for key in STANDS {
             let old = stand_of(one.params, key)
             // A caption of two lines stands higher than one of a single line, so that their lower edges meet. They still

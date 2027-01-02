@@ -882,6 +882,8 @@ fn Editor.show_new(mut s: Editor, first: bool, clips: Vec<str>) {
     let at = if s.scene().clip(clips[0]) is .Some(c) { c.start.ticks } else { return }
     let x = s.x_of(at)
     if x < 0.0 || x >= tracks_w(s) { s.scroll_to(at - s.ticks(tracks_w(s) / 4.0)) }
+    s.look()
+    s.show_row(clips[0])
 }
 
 /// Puts in the files of one drop, once none of them is still being opened, in the order they were dropped: where they were

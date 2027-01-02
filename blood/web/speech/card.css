@@ -9,7 +9,6 @@
 	color: var(--ink);
 	background: var(--panel);
 	font: 400 var(--quiet-text)/1.45 var(--letters);
-	color-scheme: dark;
 }
 .speech > header { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px var(--edge); }
 .speech h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 var(--text) var(--letters); }

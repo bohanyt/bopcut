@@ -1128,7 +1128,7 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	// So is a shape, an emoji or a character added with one, as a text is, and an effect or a transition is put on: what it
 	// does shows on the tile already, so there is nothing to look at first. A sound is heard first, and one that was found
 	// and can't be heard before it is fetched is not fetched by a press that wanted to hear it.
-	const once = opens || !!shape || !!letters || !!address || (isTried && feature === "looks");
+	const once = opens || !!shape || !!letters || !!address || (isTried && (isCut || feature === "looks"));
 	element.addEventListener("click", (event) => {
 		if (once) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.

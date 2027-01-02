@@ -2,7 +2,7 @@
 // beside the editor, says how far it is, and can be stopped or made small. Then the cuts stand in a list and on the clip:
 // each can be looked at and taken out, how faint a cut may be and how short a shot can be changed, and one press divides it.
 import { makeRoom, styleFrom } from "./aside.js";
-import { onFrame, projectHost, report, send, tell, wake, where } from "./bridge.js";
+import { onFrame, projectHost, projectText, report, send, tell, wake, where } from "./bridge.js";
 import { addressOf, media, SECOND } from "./media.js";
 import { post, sharedSeat } from "./projects.js";
 import { say } from "./words.js";
@@ -120,7 +120,7 @@ export async function openShots(got) {
 		go.hidden = false;
 		room.progress(null);
 		count();
-		if (room.element.hidden) send({ kind: "note", text: `${title()}: ${line.textContent}` });
+		if (now === mine && room.element.hidden) send({ kind: "note", text: `${title()}: ${line.textContent}` });
 	} catch (error) {
 		if (now !== mine) return;
 		room.progress(null);
@@ -160,7 +160,8 @@ function count() {
 		chosen.textContent = key === "sensitivity" ? String(wish[key]) : say(`${wish[key].toFixed(1)} s`, `${wish[key].toFixed(1).replace(".", ",")} dtk`);
 	}
 	const answer = (sharedSeat() ?? projectHost()).message(MESSAGE, { ...given(), try: true });
-	if (!answer.ok) return offerAgain(answer.why);
+	// The clip was deleted meanwhile: there is nothing to divide any more.
+	if (!answer.ok) return projectText().includes(`"${now.fields.clip}"`) ? offerAgain(answer.why) : shut();
 	now.again = false;
 	now.left = answer.got.left ?? 0;
 	now.cuts = answer.got.ticks.map((at, i) => ({ at, file: answer.got.file[i] }));
@@ -199,7 +200,7 @@ async function divide() {
 	// Where the cuts are at this moment.
 	count();
 	const mine = now;
-	if (mine.again) return;
+	if (!mine || mine.again) return;
 	const skip = mine.cuts.filter(({ file }) => mine.off.has(file)).map(({ at }) => at / SECOND);
 	card.go.disabled = true;
 	try {

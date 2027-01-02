@@ -142,6 +142,20 @@ export default async function (page, check, { steps }) {
 		}
 	});
 
+	await check("a place with a sign and many digits is seen whole in its box", async () => {
+		const box = tab.locator("#settings .halves .box input").first();
+		const before = await box.inputValue();
+		await box.fill("-1215.5");
+		await box.press("Enter");
+		await page.wait(300);
+		const [value, room, needs] = await box.evaluate((one) => [one.value, one.clientWidth, one.scrollWidth]);
+		if (value.length < 5 || needs > room) throw Error(`${value} needs ${needs} points and has ${room}`);
+		await page.key("Control+z");
+		await page.wait(300);
+		equal(await box.inputValue(), before, "after undo");
+		return value;
+	});
+
 	await check("a button that stays pressed keeps its size, and a tablet has it larger", async () => {
 		const sizes = async (page) => {
 			const clip = await page.clip("Opening");

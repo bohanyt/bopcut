@@ -353,5 +353,7 @@ fn Editor.message(mut s: Editor, place: str, feature: str, does: str, first: str
     let there = [id.clone() for id in wanted if s.scene().clip(id).is_some()]
     if there.is_empty() { return }
     s.noted = .None
+    // What came out of the bin is seen on its track, above all a new text in a film of many.
+    if place == "bin" { s.show_row(there[0]) }
     s.picked = set_of(move there)
 }

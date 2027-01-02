@@ -20,6 +20,11 @@ const FAST = 24;
  * `:focus-visible` tells it only at the moment the keys come: it can hold from the next key on.
  */
 let byPress = false;
+let pressedIn = null;
+function pressed(is) {
+	byPress = is;
+	pressedIn.toggleAttribute("data-pressed", is);
+}
 
 /** Under fingers: a row below the files with how many are chosen, and what to do with them. */
 function rowBelow({ add, goes, menu, offers }) {
@@ -71,8 +76,9 @@ export function choosesIn(panel, acts) {
 	panel.after(bar.row);
 	// A press beside the files leaves the keys with them.
 	panel.tabIndex = -1;
-	panel.addEventListener("pointerdown", () => (byPress = true), true);
-	panel.addEventListener("focusin", ({ target }) => (byPress = !target.matches(":focus-visible")));
+	pressedIn = panel;
+	panel.addEventListener("pointerdown", () => pressed(true), true);
+	panel.addEventListener("focusin", ({ target }) => pressed(!target.matches(":focus-visible")));
 	// Another tab of the bin has no files, and other files come and go.
 	new MutationObserver(bar.show).observe(panel, { childList: true });
 	let opened = -1;
@@ -237,7 +243,7 @@ function takesKey(event, bin, { remove }) {
 		if (shiftKey) stretch(keyOf(to), false);
 		else choose([keyOf(to)]);
 		to.focus();
-		byPress = false;
+		pressed(false);
 		return true;
 	}
 	if (shiftKey) return false;

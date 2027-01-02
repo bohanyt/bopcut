@@ -4,5 +4,4 @@
 .speech.speak label { display: grid; gap: 4px; }
 .speech.speak :is(textarea, select, input:not([type="range"])) { box-sizing: border-box; width: 100%; min-height: var(--control); padding: 6px 8px; border: 0; border-radius: var(--radius); background: var(--field); color: var(--field-ink); font: 400 var(--text)/1.4 var(--letters); }
 .speech.speak textarea { resize: vertical; }
-.speech.speak input[type="range"] { width: 100%; accent-color: var(--accent); }
 .speech.speak .row { display: flex; gap: 6px; }

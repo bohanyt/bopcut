@@ -206,6 +206,19 @@ export default async function (page, check) {
 		equal((await page.report()).clips, 10, "clips after undo");
 	});
 
+	await check("a file that was pressed has one frame, also once a key moves the playhead", async () => {
+		const first = tab.locator("#bin .tile").first();
+		const { playhead } = await page.report();
+		await first.locator(".face").click();
+		await page.key("ArrowRight");
+		if ((await page.report()).playhead === playhead) throw Error("the playhead did not move");
+		equal(await first.evaluate((one) => `${one === document.activeElement} ${one.ariaPressed} ${getComputedStyle(one).outlineStyle}`), "true true none", "the keys, the frame of what is chosen, and the one of the browser");
+		await page.key("Shift+ArrowRight");
+		equal(await first.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== "none"), true, "a frame on the one an arrow went to");
+		await page.key("Escape");
+		await page.go(playhead / 120000);
+	});
+
 	await check("a number is typed, pulled, stepped and given up", async () => {
 		await show("settings", SETTINGS);
 		await input("X").click();
