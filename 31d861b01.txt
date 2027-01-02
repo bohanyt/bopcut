@@ -69,3 +69,4 @@ green subject keys 20s
 green subject notes 6s
 green subject like 11s
 green subject panels 23s
+green subject new-voice 52s
