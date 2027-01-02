@@ -209,6 +209,15 @@ async function take(b, seconds = 2, level = 0.1) {
 	b.changed();
 	await settle();
 	same("and is taken when it is back", [b.recorder.state.device, b.is, b.log.slice(3)], ["away", "setup listening", ["mic off", "mic on"]]);
+	b.has = "desk";
+	await b.press("device", "usb");
+	const opened = b.log.length;
+	for (let i = 0; i < 3; i++) {
+		b.changed();
+		await settle();
+	}
+	same("one that is in the list and does not open is not opened again and again", b.log.length, opened);
+	delete b.has;
 	await b.press("countIn", "0");
 	await b.push("start");
 	await b.speak(1);
@@ -476,7 +485,10 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 {
 	// The page is closed in the middle of a word, and was too busy for what came last.
 	const disk = { takes: new Map(), pieces: new Map() };
-	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n <= to[1] }) };
+	globalThis.IDBKeyRange = { bound: (from, to) => ({ has: ([take, n]) => take === from[0] && n >= from[1] && n <= to[1] }) };
+	let most = 0;
+	/** What holds up a deletion, as a disk that is slow. */
+	let waits = null;
 	const asked = (result) => {
 		const one = { result };
 		queueMicrotask(() => one.onsuccess?.());
@@ -489,11 +501,15 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 					const all = {
 						objectStore: (name) => ({
 							put: (value) => void disk[name].set(name === "takes" ? value.id : `${value.take} ${value.n}`, value),
-							getAll: (range) => asked([...disk[name].values()].filter((value) => !range || range.has([value.take, value.n]))),
+							getAll(range, count = Infinity) {
+								const some = [...disk[name].values()].filter((value) => !range || range.has([value.take, value.n])).slice(0, count);
+								most = Math.max(most, some.length);
+								return asked(some);
+							},
 							delete: (key) => [...disk[name]].forEach(([name_, value]) => (typeof key === "string" ? name_ === key : key.has([value.take, value.n])) && disk[name].delete(name_)),
 						}),
 					};
-					queueMicrotask(() => all.oncomplete?.());
+					(waits ?? Promise.resolve()).then(() => all.oncomplete?.());
 					return all;
 				},
 			}),
@@ -515,6 +531,75 @@ for (const [why, end, told] of [["unplugged", (b) => b.mic.ended(), "review unpl
 	await second.press("retry");
 	same("with its end", Math.round(second.sent.length * 10) / 10, 3.3);
 	same("and then nothing of it stays", [written.size, disk.takes.size, disk.pieces.size], [0, 0, 0]);
+
+	// The thread that stores beside the page had those 1.4 seconds too, cut in other places: each moment is there once.
+	const both = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await both.press("open");
+	await both.press("countIn", "0");
+	await both.push("start");
+	await both.speak(2);
+	const [[id]] = disk.takes;
+	both.late = first.late;
+	for (let n = 0; n < 13; n++) disk.pieces.set(`beside ${n}`, { take: id, n: both.frame + n * 800, frame: both.frame + n * 800, ms: both.now + n * 100, samples: first.late.slice(n * 800, n * 800 + 800) });
+	both.recorder.goes();
+	const after = bench({ keep: new Keeper({ store, locks: null, quick }) });
+	await after.recorder.look();
+	await after.press("retry");
+	same("what two threads stored of the same moment is there once", Math.round(after.sent.length * 10) / 10, 3.3);
+
+	// The page went before the store had the last lines of a whole script.
+	disk.takes.set("all", { id: "all", project: "whole", started: 1, whole: true, play: 5, marks: [{ code: "A01", ms: 5 }] });
+	quick.setItem("bopcut-voice:end:all", JSON.stringify({ take: { id: "all", project: "whole", started: 1, whole: true, play: 5, marks: [{ code: "A01", ms: 5 }, { code: "A02", ms: 900 }] }, pieces: [] }));
+	const [all] = await new Keeper({ store, locks: null, quick }).left("whole");
+	same("the last line that came up is known too", all.marks.length, 2);
+	await new Keeper({ store, locks: null, quick }).drop("all");
+
+	// So long that memory lets go of its later parts, which are in the store.
+	const hour = new Keeper({ store, locks: null, quick });
+	for (const frame of [0, 160e6, 170e6]) await hour.add("hour", { frame, ms: frame / 48, samples: new Int16Array(4800) });
+	same("a take of an hour keeps its end", (await hour.read("hour", { rate: 48000 })).map(({ frame }) => frame), [0, 160e6, 170e6]);
+
+	// A take waits for its project, and the microphone is opened for another one: its frames begin anew.
+	disk.pieces.clear();
+	Object.assign(globalThis, { indexedDB: store, onmessage: null, postMessage() {} });
+	await import("../../web/voice/keep-worker.js");
+	const tells = (data) => globalThis.onmessage({ data });
+	const line = () => ({ isShut: false, close() { this.isShut = true; } });
+	const [old, now] = [line(), line()];
+	const says = (to, samples) => to.onmessage({ data: { frame: 0, ms: Date.now(), samples: new Int16Array(samples), isWhole: true } });
+	tells({ line: old });
+	tells({ begin: "waits", rate: RATE, started: Date.now() - 50 });
+	says(old, 800);
+	await settle();
+	tells({ line: now });
+	says(now, 1);
+	await settle();
+	same("another microphone writes nothing into the take before", [disk.pieces.get("waits 0")?.samples.length, disk.pieces.size, old.isShut], [800, 1, true]);
+	tells({ begin: "next", rate: RATE, started: Date.now() - 50 });
+	await settle();
+	same("and is the next one's from its beginning on", disk.pieces.get("next 0")?.samples.length, 1);
+	for (const name of ["indexedDB", "onmessage", "postMessage"]) delete globalThis[name];
+	disk.pieces.clear();
+
+	// Half an hour and more: it is read in parts, each of which has its own time.
+	for (let n = 0; n < 1501; n++) disk.pieces.set(`long ${n}`, { take: "long", n, frame: n * 800, ms: n * 100, samples: new Int16Array(800) });
+	const long = new Keeper({ store, locks: null, quick });
+	most = 0;
+	const pieces = await long.read("long");
+	same("a long take is whole, and read in parts", [pieces.length, pieces.at(-1).frame, most], [1501, 1_200_000, 600]);
+
+	// A deletion that is done only after nobody waits for it any more.
+	quick.setItem("bopcut-voice:end:late", JSON.stringify({ take: { id: "late", project: "p" }, pieces: [] }));
+	let ends;
+	waits = new Promise((done) => (ends = done));
+	const real = globalThis.setTimeout;
+	globalThis.setTimeout = (does, ms, ...more) => real(does, Math.min(ms, 20), ...more);
+	await long.drop("late");
+	globalThis.setTimeout = real;
+	same("a slow deletion is not waited for", written.size, 1);
+	ends();
+	await settle();
+	same("and its end goes with it", written.size, 0);
 }
 {
 	const b = bench({ told: "busy" });

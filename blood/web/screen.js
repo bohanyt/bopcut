@@ -37,6 +37,8 @@ export class Screen {
 	#losses = [];
 	/** Why nothing is drawn any more, for a person: empty as long as there is a card, or another one may still come. */
 	gone = "";
+	/** Called after each new picture. */
+	drew = () => {};
 	#film = null;
 	#show = null;
 	/** The last frame of the interface that asked, with the size of the box: for a film that is still opening. */
@@ -323,6 +325,7 @@ export class Screen {
 				this.#isSeen = true;
 				pictureCame();
 			}
+			queueMicrotask(() => this.drew());
 		}
 		if (kind === "note") this.#tellSoon();
 	}

@@ -2,7 +2,7 @@
 // (takeover.js). Nothing in a folder of that editor is ever written.
 //
 //   <projects>/.older.json   { "folders": [what the person chose], "used": [whose files are played where they are],
-//                            "rules": [which texts of rules were taken over],
+//                            "rules": [which texts of rules were taken over], "desk": [which styles, templates and packs (older-desk.js)],
 //                            "found": [where it was found by itself (older-near.js)], "not": [of those, what the person took away] }
 //
 // Its folders are looked at when somebody asks, and at no other time: the names and times of the files, and the small
@@ -14,10 +14,11 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { nearby } from "./older-near.js";
+import { takeDesk } from "./older-desk.js";
 import { put, read } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { hashOf } from "./store.js";
-import { briefIn, examine, fontsIn, isEdited, LONGEST_ID, placeOf, preferencesIn, restIn, scriptIn, shortOf, stampOf, takeOver, takePreferences, thumbnailIn } from "./takeover.js";
+import { briefIn, examine, fontsIn, isEdited, isPlace, isYoung, LONGEST_ID, placeOf, preferencesIn, restIn, scriptIn, shortOf, stampOf, takeOver, takePreferences, thumbnailIn, timeOf, wholeIn } from "./takeover.js";
 
 const KEPT = ".older.json";
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
@@ -25,6 +26,8 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const SETTINGS = [".env.production.local", ".env.development.local", ".env.local", ".env.production", ".env.development", ".env"];
 /** So many milliseconds after folders were looked through for one that was known once they may be again. */
 const AGAIN = 600000;
+/** Who brings a project in waits so many milliseconds for the styles, templates and packs that come with the first one. */
+const DESK = 3000;
 /** So much of a project without a summary is read for its name. */
 const HEAD = 16384;
 /** A picture, or a sound with one track, is known well enough by what the other editor kept of it. */
@@ -69,8 +72,22 @@ async function madeIn(path) {
 	}
 }
 
+/**
+ * What a list says of a project whose file is damaged: the name it had, and `damaged`, of when its latest whole version is,
+ * or "" when there is none. Null while the file is young: then somebody writes or copies it.
+ */
+async function damagedOf(folder, summary, file) {
+	if (isYoung(file)) return null;
+	const whole = await wholeIn(folder);
+	const { metadata = {} } = whole ? JSON.parse(whole.text.toString("utf8")) : (summary ?? {});
+	const name = [summary?.metadata?.name, metadata.name].find((one) => typeof one === "string" && one.trim());
+	return { damaged: whole?.at ?? "", name: name ?? "", ...(metadata.createdAt && { made: metadata.createdAt }), ...(metadata.duration > 0 && { seconds: Math.round(metadata.duration / 120) / 1000 }) };
+}
+
 /** What a list says of a project, out of the summary that the other editor keeps, or the beginning of its file. Null for one that is not whole now. */
-async function aboutOf(folder, size) {
+async function aboutOf(folder, about) {
+	const { size } = about;
+	const { summary } = (await readFile(`${folder}/summary.json`, "utf8").then(JSON.parse).catch(() => null)) ?? {};
 	const file = await open(`${folder}/project.json`);
 	let head;
 	try {
@@ -79,13 +96,12 @@ async function aboutOf(folder, size) {
 			return buffer.toString("utf8", 0, bytesRead);
 		};
 		// Half a file, as one that is being written or copied.
-		if (!(await part(Math.max(0, size - 16), 16)).trimEnd().endsWith("}")) return null;
+		if (!(await part(Math.max(0, size - 16), 16)).trimEnd().endsWith("}")) return damagedOf(folder, summary, about);
 		head = await part(0, HEAD);
 	} finally {
 		await file.close();
 	}
-	if (!head.trimStart().startsWith("{")) return null;
-	const { summary } = (await readFile(`${folder}/summary.json`, "utf8").then(JSON.parse).catch(() => null)) ?? {};
+	if (!head.trimStart().startsWith("{")) return damagedOf(folder, summary, about);
 	const from = head.indexOf('"metadata"');
 	const inHead = (pattern) => (from < 0 ? undefined : pattern.exec(head.slice(from))?.[1]);
 	// The summary is written a moment after the file: what the file itself says counts first.
@@ -116,6 +132,8 @@ export class Older {
 	#searched = 0;
 	/** One is brought in after the other: two presses on the same one make one project. */
 	#line = Promise.resolve();
+	/** The end of what `#takeDesk` does now. */
+	#desk = Promise.resolve();
 
 	/** `near` is `nearby` (older-near.js), or null for nobody who looks by themselves. */
 	constructor(agents, { env = process.env, home = homedir(), program = installed, near = nearby } = {}) {
@@ -132,9 +150,9 @@ export class Older {
 	}
 
 	#kept() {
-		const { folders, used, rules, found, not } = read(`${this.#root}/${KEPT}`) ?? {};
+		const { folders, used, rules, desk, found, not } = read(`${this.#root}/${KEPT}`) ?? {};
 		const texts = (list) => (Array.isArray(list) ? list.filter((one) => typeof one === "string") : []);
-		return { folders: texts(folders), used: texts(used), rules: texts(rules), found: texts(found), not: texts(not) };
+		return { folders: texts(folders), used: texts(used), rules: texts(rules), desk: texts(desk), found: texts(found), not: texts(not) };
 	}
 
 	/** Changes one of those lists. */
@@ -313,21 +331,23 @@ export class Older {
 		const known = here.get(one.id) ?? [];
 		const same = await this.#sameAs(known, one);
 		for (const each of same) if (await this.#hasRest(one, each.from)) return { mine: each, newer: false };
-		if (same.length) return { mine: same[0], newer: true };
+		if (same.length) return { mine: same[0], newer: one.damaged === undefined };
 		const [mine = null] = known.filter(({ from, made }) => {
 			if (made && one.made && made !== one.made) return false;
 			if (!from.folder || from.folder === one.place.key) return true;
 			return !!made && !!one.made && !all.some(({ id, place }) => id === one.id && place.key === from.folder);
 		});
 		const isSure = !!mine?.from.folder || onceEach(all).filter(({ id }) => id === one.id).length === 1;
-		return { mine, newer: !!mine && timeIn(one.stamp) > mine.at, isSure };
+		// What is left of a damaged one is never newer than the one that is here. A whole one is newer than what was left of it,
+		// also when it was put back as it was long ago.
+		return { mine, newer: !!mine && one.damaged === undefined && (!!mine.from.damaged || timeIn(one.stamp) > mine.at), isSure };
 	}
 
 	/** Every project there, the one changed last first: `[{ id, place, folder, path, stamp, changed, … }]`. */
 	async #all(places) {
 		const out = [];
 		for (const place of places) {
-			const ids = (await readdir(`${place.data}/projects`, { withFileTypes: true }).catch(() => [])).filter((one) => one.isDirectory() && ID.test(one.name)).map(({ name }) => name);
+			const ids = (await readdir(`${place.data}/projects`, { withFileTypes: true }).catch(() => [])).filter((one) => isPlace(one) && ID.test(one.name)).map(({ name }) => name);
 			const away = new Set(read(`${place.data}/archived-projects.json`)?.ids ?? []);
 			await Promise.all(
 				ids.map(async (id) => {
@@ -340,11 +360,13 @@ export class Older {
 						const stamp = stampOf(file);
 						let known = this.#known.get(path);
 						if (known?.stamp !== stamp || known.about === undefined) {
-							known = { ...(known?.stamp === stamp && known), stamp, about: await aboutOf(folder, file.size) };
+							known = { ...(known?.stamp === stamp && known), stamp, about: await aboutOf(folder, file) };
 							this.#known.set(path, known);
 						}
-						if (!known.about) return;
-						out.push({ id, place, folder, path, stamp, changed: file.mtime.toISOString(), away: away.has(id), ...known.about });
+						// A young file that is not whole is looked at again.
+						if (!known.about) return void this.#known.delete(path);
+						const { damaged } = known.about;
+						out.push({ id, place, folder, path, stamp, changed: damaged || file.mtime.toISOString(), away: away.has(id), ...known.about });
 					} catch {
 						// It is being written or taken away right now: the next look sees it.
 					}
@@ -356,7 +378,9 @@ export class Older {
 
 	/**
 	 * What the first page shows: `{ folders, others, gone, projects, newer }`. `projects` are those that are not here,
-	 * `[{ id, folder, name, changed, seconds, deep }]`, the one changed last first. `newer` has those here that changed there
+	 * `[{ id, folder, name, changed, seconds, deep, damaged }]`, the one changed last first, and `archived` the same of those
+	 * that the person put away there, when there are any. `damaged` is there when the file of one is: of when its latest
+	 * version is, which comes then (`changed` says so too), or "" when there is none and nothing can come. `newer` has those here that changed there
 	 * since, by their id here: `{ of, edited }`, `of` its folder there, `edited` when somebody changed it here too.
 	 * `seeking` is true while that editor is looked for: with `waits` the answer comes after that, and nobody looks again.
 	 */
@@ -369,15 +393,15 @@ export class Older {
 		const here = all.length ? await this.#here() : new Map();
 		const shown = onceEach(all);
 		const standings = await Promise.all(shown.map((one) => (here.has(one.id) ? this.#standing(one, here, all).catch(() => ({ mine: here.get(one.id)[0], newer: false })) : {})));
-		const [projects, newer] = [[], {}];
+		const [projects, archived, newer] = [[], [], {}];
 		for (const [n, one] of shown.entries()) {
 			const { mine, newer: isNewer, isSure = true } = standings[n];
 			if (!mine) {
 				const { place: _, path: _path, stamp: _stamp, made: _made, away, ...about } = one;
-				if (!away) projects.push(about);
+				(away ? archived : projects).push(about);
 			} else if (isNewer) newer[mine.id] ??= { of: one.folder, edited: !isSure || (await isEdited(`${this.#root}/${mine.id}`, mine.from).catch(() => true)) };
 		}
-		return { folders: places.map(({ data, chosen }) => ({ path: data, ...(chosen && { chosen }), projects: all.filter(({ place }) => place.data === data).length })), others, gone, projects, newer, ...(seeking && { seeking }) };
+		return { folders: places.map(({ data, chosen }) => ({ path: data, ...(chosen && { chosen }), projects: all.filter(({ place }) => place.data === data).length })), others, gone, projects, newer, ...(archived.length && { archived }), ...(seeking && { seeking }) };
 	}
 
 	/** The small picture of the project in `folder` there, as bytes, or null. */
@@ -416,7 +440,8 @@ export class Older {
 		const isPath = /[\\/]/.test(asked);
 		const key = isPath && (await placeOf(asked));
 		const found = isPath ? [] : onceEach(all).filter(({ id }) => id === asked);
-		if (isPath) for (const one of all) if ((await placeOf(one.folder)) === key) found.push(one);
+		// A folder that two places lead to, by a link in one of them, is one project.
+		if (isPath) for (const one of all) if (!found.length && (await placeOf(one.folder)) === key) found.push(one);
 		if (found.length > 1) throw new Refusal("call", `There are ${found.length} projects "${asked}" in the older editor. Name one by its folder: ${found.map(({ folder }) => JSON.stringify(folder)).join(", ")}.`);
 		const [one] = found;
 		if (!one) {
@@ -427,18 +452,26 @@ export class Older {
 			throw new Refusal("gone", places.length ? `There is no project "${asked}" in the older editor.` : "The folder of the older editor is not known. The person chooses it under Setup, on the first page.");
 		}
 		const { id, folder } = one;
+		if (one.damaged === "") throw new Refusal("call", "The file of this project is damaged in the older editor, and there is no earlier version of it.");
 		const { data, more } = one.place;
 		const { mine, newer: isNewer, isSure = true } = await this.#standing(one, here, all);
 		if (mine && !(newer && isNewer)) return { id: mine.id, made: false, ...(isNewer && { newer: true }) };
 		const { rooms, files, makeHost } = this.#agents;
 		const root = this.#root;
 		const came = await examine({
-			data, id, root, makeHost,
+			data, id, root, makeHost, isAlive: true,
 			fonts: await fontsIn(data, more),
 			has: (...font) => this.#agents.hasFont(...font),
 			script: await scriptIn(data, id, more),
 			brief: await briefIn(data, id, more),
 		});
+		// It begins and ends as a whole one does, so the list did not say it. Nobody agreed to an earlier version yet.
+		if (came.damaged !== null && one.damaged === undefined) {
+			const known = this.#known.get(one.path);
+			this.#known.set(one.path, { ...known, about: { ...known.about, damaged: came.damaged } });
+			if (mine) throw new Refusal("call", "The newer one is damaged in the older editor. The one here stays as it is.");
+			if (came.damaged) throw new Refusal("call", `The file of this project is damaged in the older editor. Try again, and its version of ${timeOf(came.damaged)} comes.`);
+		}
 		const facts = async (path, file) => {
 			const isKnown = KNOWN.test(path) && (file.kind === "image" ? file.width && file.height : file.kind === "audio" && file.duration);
 			if (isKnown) return { bytes: file.bytes };
@@ -470,7 +503,11 @@ export class Older {
 			if (isSure && (await isMine(`${root}/${mine.id}`))) {
 				// What is being copied into it now would be copied for nothing.
 				await this.#agents.elsewhere?.stop(mine.id);
-				await this.#agents.keepVersion(mine.id, { label });
+				const { versions } = this.#agents;
+				const [last] = versions.list(mine.id);
+				const kept = await this.#agents.keepVersion(mine.id, { label });
+				// What it is now has a name that the person gave it there.
+				if (!kept.made && last?.kind === "saved" && last.label) versions.change(mine.id, last.id, () => ({ label: last.label }));
 				as = await rooms.within(mine.id, async (folder) => ((await isMine(folder)) ? copy({ as: mine.id, over: true }) : null), "The newer one of the older editor took the place of this project.");
 				if (as) this.#tell(mine.id);
 				made = as && "over";
@@ -481,8 +518,9 @@ export class Older {
 			}
 		}
 		const rules = await this.#takeRules(data, more);
+		const desk = await this.#takeDesk(data, more, (await rooms.list()).length === 1);
 		if (came.wanted.length) this.#agents.fetchFonts(as.id, came.wanted);
-		return { id: as.id, name: as.name, made, missing: came.lost.filter((file) => !as.still.includes(file.id)).map(({ name }) => name), fonts: came.unfound, unknown: came.unknown, wanted: came.wanted.length > 0, ...(rules && { rules }) };
+		return { id: as.id, name: as.name, made, ...(came.damaged && { damaged: came.damaged }), missing: came.lost.filter((file) => !as.still.includes(file.id)).map(({ name }) => name), fonts: came.unfound, unknown: came.unknown, wanted: came.wanted.length > 0, ...(rules && { rules }), ...(desk && { desk }) };
 	}
 
 	/** A name that no project here has. */
@@ -499,6 +537,28 @@ export class Older {
 			for (const e of ["files", "versions", "script", "brief"]) this.#agents.rooms.tell(id, { e });
 		};
 		setTimeout(tell, 2000).unref();
+	}
+
+	/**
+	 * The person's styles and templates and the packs there come along too, each once. A large pack is copied while the
+	 * project is open already. `isFirst` when no other project is here. Answers the names of what came in the meantime, or null.
+	 */
+	#takeDesk(data, more, isFirst) {
+		const { outside, templates, makeHost } = this.#agents;
+		if (!templates) return null;
+		const folders = [...new Set([data, `${data}/workspace`, ...more].map(slashes))];
+		const how = { root: this.#root, outside, templates, makeHost, isFirst, before: (sum) => this.#kept().desk.includes(sum), done: (sums) => this.#keep("desk", (all) => [...all, ...sums]) };
+		// What goes wrong here keeps no project back, and is tried again with the next one.
+		this.#desk = this.#desk.then(() => takeDesk(folders, how)).catch((error) => void console.warn(`Styles and packs of the older editor: ${error.message}`));
+		const some = (came) => (came && (came.styles.length || came.templates.length || came.packs.length) ? came : null);
+		let timer;
+		const late = new Promise((done) => (timer = setTimeout(done, DESK, null)));
+		return Promise.race([this.#desk.then(some), late]).finally(() => clearTimeout(timer));
+	}
+
+	/** Waits until nothing is copied any more. */
+	idle() {
+		return Promise.all([this.#line, this.#desk]);
 	}
 
 	/** What the person wrote for agents there becomes rules here, each text once. Answers why one did not, or "". */

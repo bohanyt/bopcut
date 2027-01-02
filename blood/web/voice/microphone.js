@@ -59,7 +59,7 @@ async function streamOf(devices, device, quieter) {
 
 /**
  * Opens a microphone. `heard({ frame, ms, samples })` gets ten pieces a second, `ended()` is called when it was
- * unplugged. `line` is a port that gets every piece too, past this page. Answers `{ rate, latency, device, name, tail, flush, close }`; when it can't, it throws an error with `told`.
+ * unplugged. `line` is a port that gets every piece too, past this page. Answers `{ rate, latency, device, name, tail, memory, flush, close }`; when it can't, it throws an error with `told`.
  */
 export async function openMicrophone({ device = "", quieter = false, heard, line, ended, devices = navigator.mediaDevices }) {
 	let stream = null;
@@ -103,7 +103,9 @@ export async function openMicrophone({ device = "", quieter = false, heard, line
 		device: set.deviceId ?? device,
 		name: track.label,
 		/** What was heard from this frame on, at once: also what did not come as a piece yet. Null when that is nothing, or can't be told. */
-		tail: (from) => heardSoFar?.after(from, context.sampleRate) ?? null,
+		tail: (from) => heardSoFar?.after(from) ?? null,
+		/** The memory that holds the last seconds (tail.js), or null. */
+		memory: ring,
 		/** Everything that was said until now has gone to `heard` when this is done. */
 		flush() {
 			return new Promise((resolve) => {

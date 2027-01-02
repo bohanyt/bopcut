@@ -45,7 +45,7 @@ import { lookAt, wantedIn } from "./look.js";
 import { modelOf } from "./model-file.js";
 import { ownCutout } from "./matte-http.js";
 import { needsOf } from "./needs.js";
-import { Outside, read as readKept } from "./outside.js";
+import { cameIn, Outside, read as readKept } from "./outside.js";
 import { Packs } from "./packs.js";
 import { familiesIn, OwnFonts, shelfOf } from "./fonts.js";
 import { People } from "./people.js";
@@ -1005,6 +1005,69 @@ export class Agents {
 		return null;
 	}
 
+	/**
+	 * Files that lie in the project's folder and are not in its list any more, because that was spoilt and came back from an
+	 * older copy, or from nothing: they are looked at and come into it again, under the ids that the clips play. Answers a
+	 * promise while that goes on, else null.
+	 */
+	takeUp(project) {
+		const going = this.#takenUp.get(project);
+		if (going) return going;
+		const back = this.#isEnding ? null : this.outside.cameBack?.(project);
+		if (!back || back.done) return null;
+		const work = Promise.resolve()
+			.then(() => this.#takeAllUp(project, back))
+			.catch((error) => console.error(`The files of ${project} that its list lost were not taken up: ${error.message}`))
+			.finally(() => this.#takenUp.delete(project));
+		this.#takenUp.set(project, work);
+		return work;
+	}
+
+	#takenUp = new Map();
+
+	async #takeAllUp(project, back) {
+		const folder = this.outside.copies(project);
+		const bin = this.outside.kept(project, "media") ?? {};
+		const named = new Set((bin.files ?? []).map((file) => basename(String(file.path ?? ""))));
+		const files = [];
+		for (const name of (await this.files.copies(project)).sort()) {
+			const path = `${folder}/${name}`;
+			if (!named.has(name) && !name.startsWith(".") && cameIn(back, path)) files.push({ name, path, facts: await this.files.facts(path).catch(() => null) });
+		}
+		const ask = async (op) => {
+			let result;
+			do {
+				const answer = await this.tool("do", { project, ops: [op] }, "page");
+				result = answer.results?.[0] ?? answer;
+			} while (result.fetching);
+			return !!result.ok;
+		};
+		const plain = (name) => String(name ?? "").toLowerCase().replace(/\.\w+$/, "").replace(/ \(\d+\)$/, "");
+		const lost = files.length ? await this.#at(project, "page", ({ seat }) => this.#lost(seat, bin)) : [];
+		const taken = [];
+		/** Gives a file to the clips that play the lost one. */
+		const give = async (file, one) => {
+			if (!(await ask({ do: "media.found", media: one.id, path: file.path, ...(file.facts?.unread && one.duration > 0 && { duration: one.duration }) }))) return false;
+			files.splice(files.indexOf(file), 1);
+			lost.splice(lost.indexOf(one), 1);
+			taken.push(file.name);
+			return true;
+		};
+		for (const one of [...lost]) for (const file of files.filter(({ name }) => plain(name) === plain(one.name))) if (await give(file, one)) break;
+		// A clip can have another name than its file: then the only one that is as long is the one.
+		const isAlike = (file, one) => file.facts?.kind === one.kind && Math.abs(file.facts.duration - one.duration) < 0.1;
+		for (const one of [...lost]) {
+			const may = files.filter((file) => isAlike(file, one));
+			if (may.length === 1 && lost.filter((other) => isAlike(may[0], other)).length === 1) await give(may[0], one);
+		}
+		const left = [];
+		for (const { name, path } of files) ((await ask({ do: "media.add", path, name })) ? taken : left).push(name);
+		this.outside.lookedAfter(project);
+		const some = (names) => `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3}` : ""}`;
+		const lines = [taken.length && `These are in it again: ${some(taken.sort())}.`, left.length && `These could not be read and stay in the project's folder: ${some(left)}.`].filter(Boolean);
+		if (lines.length) this.rooms.note?.(project, `The list of this project's files was damaged. ${lines.join(" ")}`);
+	}
+
 	/** Takes a file that was sent away again, unless the project has it in its bin by now. */
 	async #dropUnused(project, path) {
 		if (!(this.outside.kept(project, "media")?.files ?? []).some((one) => one.path === path)) await this.files.drop(project, path);
@@ -1152,7 +1215,7 @@ export class Agents {
 		this.links.close();
 		this.sounds.close();
 		this.fonts.close();
-		const ends = [this.small.close(), this.elsewhere.close(), this.templates.idle(), ...running.map(({ done }) => done)];
+		const ends = [this.small.close(), this.elsewhere.close(), this.templates.idle(), this.older.idle(), ...running.map(({ done }) => done)];
 		for (const [key, place] of [...this.#places]) {
 			if (place.busy) ends.push(place.queue);
 			else this.#drop(key);
@@ -1222,14 +1285,17 @@ export class Agents {
 		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, "newer":true for one that changed there since, and "copy":true to copy files that lie on another disk.';
 		if (!unknown && id === undefined) {
 			const first = await this.older.look();
-			const { projects } = first.seeking ? await this.older.look({ waits: true }) : first;
+			const { projects: open, archived = [] } = first.seeking ? await this.older.look({ waits: true }) : first;
+			const projects = [...open, ...archived];
+			const state = (one) => (one.damaged === "" ? ", damaged there with no earlier version: it can't come" : one.damaged ? ", damaged there: its latest version comes" : "") + (archived.includes(one) ? ", archived there" : "");
 			const nameOf = ({ id, folder }) => (projects.filter((one) => one.id === id).length > 1 ? JSON.stringify(folder) : id);
-			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}`);
+			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}${state(one)}`);
 			return no([asks, projects.length ? `These are there and not here, the newest first:` : "None is there that is not here.", ...some, ...(projects.length > 40 ? [`and ${projects.length - 40} more`] : [])].join("\n"), { do: "takeover" });
 		}
 		if (unknown || typeof id !== "string" || !id.trim() || [newer, copy].some((one) => typeof one !== "boolean")) return no(asks, { do: "takeover" });
-		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], rules } = await this.older.take(id.trim(), { newer });
+		const { id: project, made, newer: isNewer, missing = [], fonts = [], unknown: undrawn = [], damaged, rules, desk } = await this.older.take(id.trim(), { newer });
 		const lacks = [
+			...(damaged ? [`Its file is damaged in the older editor: this is its latest version, of ${damaged}. What was done after that is lost.`] : []),
 			...(missing.length ? [`Files that are missing there too: ${missing.map((name) => JSON.stringify(name)).join(", ")}.`] : []),
 			...(fonts.length ? [`Fonts that were not found: ${fonts.map((name) => JSON.stringify(name)).join(", ")}. They are looked for at Google Fonts now; until one is here its texts are drawn in another.`] : []),
 			...(undrawn.length ? [`Not drawn here: ${undrawn.join(", ")}.`] : []),
@@ -1249,12 +1315,14 @@ export class Agents {
 			}
 		};
 		const files = await apart();
+		const all = (names, one) => (names.length ? [`${names.length} ${one}${names.length === 1 ? "" : "s"} (${some(names.map((name) => JSON.stringify(name)), 10)})`] : []);
+		if (desk) files.push(`For every project came along: ${[...all(desk.styles, "text style"), ...all(desk.templates, "template"), ...all(desk.packs, "pack")].join(", ")}.`);
 		const how = {
 			new: "It is here now.",
 			over: "The newer one took the place of the one here, which is among its earlier versions.",
 			beside: "The one here was edited, so the newer one came in beside it.",
 		}[made] ?? (isNewer ? 'It was here already and nothing was made. It changed in the older editor since: "newer":true brings that.' : "It was here already and nothing was made.");
-		return { ok: true, do: "takeover", got: { project, made: made || false, ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : []), ...files].join(" ") };
+		return { ok: true, do: "takeover", got: { project, made: made || false, ...(damaged && { damaged }), ...(isNewer && { newer: true }), ...(missing.length && { missing }), ...(fonts.length && { fonts }) }, text: [how, ...lacks, ...(made && !lacks.length ? ["Nothing is missing."] : []), ...files].join(" ") };
 	}
 
 	// An agent's seat at a project
@@ -1329,6 +1397,7 @@ export class Agents {
 			place.ready = seat.join().then(
 				() => {
 					this.#goOn(id);
+					void this.takeUp(id);
 					return null;
 				},
 				(error) => error,

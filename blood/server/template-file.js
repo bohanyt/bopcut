@@ -102,6 +102,20 @@ export async function asFile(templates, id) {
  * its name nothing is kept and the answer is `{ taken: name }`, until `how` says "new" or "replace".
  */
 export async function addFile(templates, text, read, how) {
+	return templates.alone(async () => keep(templates, idOf(text), await opened(templates, text, read), how));
+}
+
+/** The id that such a file says it has. */
+const idOf = (text) => {
+	try {
+		return JSON.parse(text)?.id;
+	} catch {
+		return undefined;
+	}
+};
+
+/** What is in the text of a file, as it is kept: `{ about, project, files }`. Its files lie in `templates.folder` then. */
+export async function opened(templates, text, read) {
 	let file = null;
 	try {
 		file = JSON.parse(text);
@@ -117,12 +131,10 @@ export async function addFile(templates, text, read, how) {
 	const wanted = Object.entries(files).filter(([id, one]) => isObject(one) && (ids.has(id) || kindOf(`a${one.ending}`) === "font"));
 	if ([...played].some((id) => !wanted.some(([one]) => one === id))) throw new Refusal("call", "A picture of this template is missing in its file.");
 	if (wanted.length > MOST) throw new Refusal("call", `This template plays ${wanted.length} files, and ${MOST} is the most. Save fewer clips.`);
-	return templates.alone(async () => {
-		const put = {};
-		if (wanted.length) await mkdir(templates.folder, { recursive: true });
-		for (const [id, one] of wanted) put[id] = await laidDown(templates, one);
-		return keep(templates, file.id, { about: good.about, project: good.project, ...(wanted.length && { files: put }) }, how);
-	});
+	const put = {};
+	if (wanted.length) await mkdir(templates.folder, { recursive: true });
+	for (const [id, one] of wanted) put[id] = await laidDown(templates, one);
+	return { about: good.about, project: good.project, ...(wanted.length && { files: put }) };
 }
 
 /** Lays a file out of a template beside those of the others, and answers what it is. */

@@ -514,11 +514,9 @@ priv fn Editor.hear(mut s: Editor, move n: News) {
         .Hold { does, fields, held } => s.hold_picture(does, fields, held)
         .PickIn { clips, more } => s.pick_in_picture(clips, more)
         .Writes { on } => s.writes = on
+        .Alone { clip } => s.pick_alone(clip)
         .TakeAway { clip } => if s.scene().clip(clip).is_some() {
-            s.note = ""
-            s.unpick_marks()
-            s.noted = .None
-            s.picked = set_of([clip.clone()])
+            s.pick_alone(clip)
             s.delete()
         }
         .MenuIn { clips, x, y } => s.menu_in_picture(clips, x, y)
@@ -584,6 +582,16 @@ fn Editor.pick(mut s: Editor, id: str, more: bool) {
     }
     s.renaming = .None
     s.noted = .None
+}
+
+/// Selects this clip without the rest of its group.
+fn Editor.pick_alone(mut s: Editor, id: str) {
+    if s.scene().clip(id).is_none() { return }
+    s.note = ""
+    s.unpick_marks()
+    s.noted = .None
+    s.renaming = .None
+    s.picked = set_of([id.clone()])
 }
 
 /// Selects a clip that a press or the menu is about, but keeps the others when it was one of them.

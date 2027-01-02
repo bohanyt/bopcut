@@ -27,6 +27,9 @@ pub struct Sound {
     /// Seconds.
     priv fade_in: f64
     priv fade_out: f64
+    /// So much of them lies before the start of the clip and after its end.
+    priv fade_before: f64
+    priv fade_after: f64
     /// Where it is silent since its speed changes, in ticks of its clip.
     priv silences: Vec<Silence>
     /// It begins, or ends, in the middle of what was recorded, and no other clip has the rest of it there.
@@ -100,8 +103,8 @@ pub fn Sound.next_turn(s: Sound, time: f64) -> f64 {
         if level.channel is .Some(channel) { for k in channel.keys { next = sooner(next, time, level.begins.to_f64() + time_of(k)) } }
     }
     let begins = s.begins.to_f64()
-    next = sooner(next, time, begins + s.fade_in * TICKS)
-    next = sooner(next, time, begins + s.length.to_f64() - s.fade_out * TICKS)
+    next = sooner(next, time, begins + (s.fade_in - s.fade_before) * TICKS)
+    next = sooner(next, time, begins + s.length.to_f64() - (s.fade_out - s.fade_after) * TICKS)
     for q in s.silences {
         for at in [q.from, q.from + SOFTLY, (q.from + q.to) / 2.0, q.to - SOFTLY, q.to] { next = sooner(next, time, begins + at) }
     }
@@ -114,10 +117,25 @@ pub fn Sound.next_turn(s: Sound, time: f64) -> f64 {
 /// `at` when it is after `time` and before `next`.
 priv fn sooner(next: f64, time: f64, at: f64) -> f64 { if at > time && at < next { at } else { next } }
 
+/// Of a clip that was cut in the middle of a fade, each part goes on as loud as it was there: so many seconds of the fade
+/// "fadeIn" lie before its start, or of "fadeOut" after its end. The setting "fadeIn.cut" says so, as "LENGTH SECONDS",
+/// and holds only while the fade has that length: another one begins anew.
+pub fn fade_outside(params: project.Params, fade: str) -> f64 {
+    let all = params.number(fade) ?? return 0.0
+    let words = std.text.split(params.text("${fade}.cut") ?? return 0.0, " ")
+    if words.len() != 2 { return 0.0 }
+    let length = std.num.parse_f64(words[0]) catch { std.Malformed { .. } => return 0.0 }
+    let outside = std.num.parse_f64(words[1]) catch { std.Malformed { .. } => return 0.0 }
+    if length == all && outside > 0.0 && outside < all { outside } else { 0.0 }
+}
+
+/// That setting for a fade of `all` seconds.
+pub fn fade_cut(all: f64, outside: f64) -> str { "${all} ${outside}" }
+
 priv fn fade_at(s: Sound, local: f64) -> f64 {
     let gain = 1.0
-    if s.fade_in > 0.0 { gain = between(local / TICKS / s.fade_in, 0.0, 1.0) }
-    if s.fade_out > 0.0 { gain *= between((s.length.to_f64() - local) / TICKS / s.fade_out, 0.0, 1.0) }
+    if s.fade_in > 0.0 { gain = between((local / TICKS + s.fade_before) / s.fade_in, 0.0, 1.0) }
+    if s.fade_out > 0.0 { gain *= between(((s.length.to_f64() - local) / TICKS + s.fade_after) / s.fade_out, 0.0, 1.0) }
     gain
 }
 
@@ -284,6 +302,8 @@ pub fn sound_alone(c: project.Clip, media: Media) -> Option<Sound> {
         levels: [level_of(c, c.start.ticks)],
         fade_in: std.f64.max(0.0, c.params.number("fadeIn") ?? 0.0),
         fade_out: std.f64.max(0.0, c.params.number("fadeOut") ?? 0.0),
+        fade_before: fade_outside(c.params, "fadeIn"),
+        fade_after: fade_outside(c.params, "fadeOut"),
         silences: silences_of(c),
     }
     tell_volume(mut one)
@@ -395,7 +415,7 @@ priv fn sound_settings(params: project.Params) -> project.Params {
     let out = project.Params.new()
     for e in params.entries_view() {
         match e.key {
-            "volume" | "muted" | "fadeIn" | "fadeOut" | "opacity" | "blendMode" | "motionBlur" | "sound.beats" => {}
+            "volume" | "muted" | "fadeIn" | "fadeOut" | "fadeIn.cut" | "fadeOut.cut" | "opacity" | "blendMode" | "motionBlur" | "sound.beats" => {}
             _ if e.key.starts_with("place.") => {}
             _ => if e.key == "pitch" || e.key == "audioEffect" || e.key == "audioEffectAmount" || !is_said(e.key) { out.set(e.key, e.value.clone()) },
         }

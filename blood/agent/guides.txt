@@ -574,9 +574,9 @@ packs: skills, styles, templates, fonts and sounds that others made.
 brief: what the person wants to make, their sources, and the script they record.
 takeover: a project of the older editor comes here.
 == takeover
-Brings a project of the older editor here with its files, fonts, script and rules. Nothing changes there. It is the first of a list, without "project": {"do":"takeover","id":"ID"}. "id": its id there, or its folder; without it the answer lists those that are not here.
-The answer has its id here and what was missing. If it is here already and changed there since, it says so, and "newer":true brings that: in the place of the one here, or beside it when that was edited.
-Videos on another disk are played from there: "copy":true copies them here meanwhile, and the same call says how far it is.
+Brings a project of the older editor here: files, versions, script, fonts, rules, and the person's styles, templates and packs. Nothing changes there. First in a list, without "project": {"do":"takeover","id":"ID"}. "id": its id or folder there; without it the answer lists those not here.
+The answer has its id here and what was missing. If it was here and changed there since, it says so: "newer":true brings that, in its place, or beside it when it was edited.
+Videos on another disk are played from there: "copy":true copies them here, and the same call says how far it is.
 == roll
 Moves the cut between a clip and the one that touches it: one gets longer, the other shorter. "by" in seconds, above 0 is later. "edge": start (when left out) or end.
 {"do":"roll","clip":"a2","by":0.5}
