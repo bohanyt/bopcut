@@ -7,7 +7,8 @@ export const faultsOf = (page, tongue) =>
 			const { x, y, width, height } = one.getBoundingClientRect();
 			if (!(width > 1 && height > 1)) return false;
 			// Scrolled out of view: its middle is outside of what scrolls around it.
-			for (let holder = one.parentElement; holder; holder = holder.parentElement) {
+			// The body hides what stands beside the window too: that is a fault.
+			for (let holder = one.parentElement; holder && holder !== document.body; holder = holder.parentElement) {
 				if (!/auto|scroll|hidden|clip/.test(getComputedStyle(holder).overflow)) continue;
 				const box = holder.getBoundingClientRect();
 				if (box.width && box.height && (x + width / 2 < box.left || x + width / 2 > box.right || y + height / 2 < box.top || y + height / 2 > box.bottom)) return false;
