@@ -64,3 +64,15 @@ test "a cut of its own takes the frame of its first picture for itself" {
     assert p.settings.canvas.width == 100.0 && p.scenes[1].canvas is .Some(size) && size.width == 1080.0
     assert frame_after_file(p, 1, 640.0, 640.0, false).is_empty()
 }
+
+test "the first picture of the main cut leaves the frame of the other cuts as it is" {
+    let p = project_of(scene_of("main m:"))
+    let cut = scene_of("main m: a 0-2")
+    cut.id = "cut"
+    cut.is_main = false
+    p.scenes.push(move cut)
+    assert frame_after_file(p, 0, 1080.0, 1920.0, false).is_empty()
+    // One that has a frame of its own keeps that.
+    p.scenes[1].canvas = .Some(project.Size { width: 200.0, height: 200.0 })
+    assert !frame_after_file(p, 0, 1080.0, 1920.0, false).is_empty()
+}
