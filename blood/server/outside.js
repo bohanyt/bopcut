@@ -46,11 +46,26 @@ export function read(file) {
 	const bytes = existsSync(file) ? readFileSync(file) : null;
 	if (bytes)
 		try {
-			return JSON.parse(bytes.toString("utf8"));
+			const value = JSON.parse(bytes.toString("utf8"));
+			if (!looked.has(file)) renewCopy(file, bytes);
+			return value;
 		} catch {
 			// Its copy, below.
 		}
 	return existsSync(`${file}${COPY}`) ? fromCopy(file, bytes) : null;
+}
+
+/** The files whose copies were looked at since this process began. */
+const looked = new Set();
+
+/** A server that was ended between a file and its copy, or in the middle of that one, left a copy that is older or half of one. */
+function renewCopy(file, bytes) {
+	looked.add(file);
+	try {
+		if (existsSync(`${file}${COPY}`) && !readFileSync(`${file}${COPY}`).equals(bytes)) writeFileSync(`${file}${COPY}`, bytes);
+	} catch {
+		// The file itself is there. It is written again with the next change.
+	}
 }
 
 /** What the copy of a file says that is spoilt (`bytes`) or gone. It takes its place. Null when it can't be read either. */
@@ -121,7 +136,8 @@ export function put(file, text, { copy = false, flush = copy } = {}) {
 	try {
 		writeFileSync(`${file}${COPY}`, text);
 	} catch {
-		// The file itself is there.
+		// The file itself is there, and the next look at it writes the copy.
+		looked.delete(file);
 	}
 }
 

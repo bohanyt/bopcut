@@ -113,3 +113,17 @@ test("two files that want one name in the same moment: one gets it, and the othe
 	assert.equal(got[lost].reason.name, "Refusal");
 	assert.ok(existsSync(parts[lost]));
 });
+
+test("half a copy of the list, as of a server that ended while it wrote it, is a whole one again at the next look", async () => {
+	const root = await tempRoot();
+	const outside = new Outside({ root });
+	const [list, copy] = ["p/kept/media.json", "p/kept/media.json.copy"].map((name) => join(root, name));
+	const files = [{ id: "one", name: "one.mp4", path: "/elsewhere/one.mp4" }];
+	outside.setKept("p", "media", { files });
+	// Another process looks at it first: this one has written the copy itself.
+	const look = () => spawnSync(process.execPath, ["--no-warnings", "--input-type=module", "-e", `import { Outside } from ${JSON.stringify(new URL("../outside.js", import.meta.url).href)}; console.log(JSON.stringify(new Outside({ root: ${JSON.stringify(root)} }).kept("p", "media")))`]).stdout.toString();
+	writeFileSync(copy, '{"files":[{"id":"o');
+	assert.deepEqual(JSON.parse(look()), { files });
+	writeFileSync(list, '{"fi');
+	assert.deepEqual(JSON.parse(look()), { files });
+});
