@@ -61,7 +61,7 @@ export function png(rows) {
 }
 
 /** The bytes of a .glb. `nodes[i].shapes` is a list of `[shape, material]`; animations name nodes by their place. */
-function glb({ nodes, materials, animations = [], images = [], extensionsUsed, top }) {
+function glb({ nodes, materials, animations = [], images = [], extensionsUsed, extensions, top }) {
 	const [parts, bufferViews, accessors] = [[], [], []];
 	let size = 0;
 	const add = (bytes) => {
@@ -92,6 +92,7 @@ function glb({ nodes, materials, animations = [], images = [], extensionsUsed, t
 	const json = {
 		asset: { version: "2.0" },
 		extensionsUsed,
+		extensions,
 		scene: 0,
 		scenes: [{ nodes: top }],
 		nodes: written,
@@ -148,6 +149,16 @@ export const dice = () =>
 		nodes: [{ name: "dice", translation: [3, 0, 0], shapes: [0, 1, 2, 3, 4, 5].map((side) => [box([1, 1, 1], [0, 0, 0], [side]), side]) }],
 		materials: Object.values(SIDES).map((c) => ({ pbrMetallicRoughness: { baseColorFactor: [...c.map((x) => x / 255), 1], metallicFactor: 0 }, extensions: { KHR_materials_unlit: {} } })),
 		extensionsUsed: ["KHR_materials_unlit"],
+		top: [0],
+	});
+
+/** A small box with a lamp of its own above it. */
+export const lamp = () =>
+	glb({
+		nodes: [{ name: "stand", children: [1], shapes: [[box([0.4, 0.4, 0.4]), 0]] }, { name: "lamp", translation: [0, 1, 0], extensions: { KHR_lights_punctual: { light: 0 } } }],
+		materials: [{ pbrMetallicRoughness: { baseColorFactor: [0.3, 0.3, 0.3, 1], metallicFactor: 0 } }],
+		extensionsUsed: ["KHR_lights_punctual"],
+		extensions: { KHR_lights_punctual: { lights: [{ type: "point", intensity: 20 }] } },
 		top: [0],
 	});
 

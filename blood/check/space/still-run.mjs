@@ -1,6 +1,7 @@
 // What is on the card already is not made again, and what is made early looks as it does in an export: a still 3D scene
 // with texts that come and go, masks whose fonts come late, a model with an effect, many large pictures. With earlier
 // trees in SCRATCH/before and SCRATCH/first (folders with blood/web in them) it plays and writes the same with those.
+// Then short films in which one thing after another needs more than it says at first sight: nothing of it is made on screen.
 //
 //   SCRATCH=<a folder outside the repository, with core.wasm> node still-run.mjs
 
@@ -8,14 +9,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { open, scratch, serve, tally } from "../sources/lib.mjs";
-import { dice, hall } from "./made-up.mjs";
-import { camera, ground, image, light, mask, model, scene, words } from "./scenes.mjs";
+import { Made, wordsOf } from "../../web/space/kinds.js";
+import { crane, dice, hall, lamp, plainBall, png } from "./made-up.mjs";
+import { camera, ground, image, keys, light, mask, model, scene, words } from "./scenes.mjs";
 import { compound, files as others, FIRST, kind, ONE, STEP, text as film, TWO, write } from "./smooth-film.mjs";
 
 // Sixty things in one file, each a mesh of its own.
 write("many.glb", hall(Array.from({ length: 60 }, (_, i) => [`Box${i}`, [0.6, 0.3 + (i % 5) * 0.2, 0.6], [(i % 10) - 4.5, 0.3, Math.floor(i / 10) - 3]]), []));
 write("toy.glb", dice());
-const files = [...others, ...["many.glb", "toy.glb"].map((id) => ({ id, model: true, silent: true }))];
+write("ball.glb", plainBall());
+write("lamp.glb", lamp());
+write("photo.png", png(Array.from({ length: 64 }, (_, y) => Array.from({ length: 128 }, () => (y < 32 ? [150, 190, 255] : [90, 80, 60])))));
+const files = [...others, ...["many.glb", "toy.glb", "ball.glb", "lamp.glb"].map((id) => ({ id, model: true, silent: true })), { id: "photo.png", width: 128, height: 64, silent: true }];
 const has = (tree) => fs.existsSync(path.join(scratch, tree, "blood/web"));
 const SECONDS = 7;
 const whole = { seconds: SECONDS };
@@ -31,7 +36,61 @@ const stood = scene(
 	whole,
 );
 
+const sun = (more) => light("sun", { x: 200, y: -500, z: 400, ...more }, { seconds: 9 });
+const seen = (some) => camera(some, { seconds: 9 });
+const solid = (id, content, some, more) => words(id, content, { "text3d.enabled": true, "text3d.depth": 25, fontSize: 12, ...some }, more);
+const ball = (id, more, some = {}) => model(id, "ball.glb", { scaleX: 0.4, scaleY: 0.4, ...some }, more);
+const inside = { seconds: 2 };
+const spaces = (...all) => scene([all.map((_, i) => compound(`space${i}`, `in${i}`, i * 2))], { isFlat: true, seconds: all.length * 2, scenes: all.map((clips, i) => [`in${i}`, clips, false]) });
+/** Films in which something comes at a whole second, and the parts of them that are played. `most`: so many steps of getting ready are enough. */
+const COMES = [
+	{
+		what: "a model that fades in",
+		text: scene([image("card", "p3.png", { z: -100, scaleX: 0.3, scaleY: 0.3 }, { seconds: 4 }), model("many", "many.glb", {}, { start: 2, seconds: 2, animations: { opacity: keys([0, 0], [0.5, 1]) } }), sun(), seen()]),
+		plays: [[1.2, 2.8]],
+	},
+	{
+		what: "the first thing that casts a shadow, among flat clips",
+		text: scene([image("card", "p3.png", { x: -150, scaleX: 0.3, scaleY: 0.3 }, { seconds: 4 }), model("toy", "toy.glb", { x: 100, scaleX: 0.4, scaleY: 0.4 }, { start: 2, seconds: 2 }), sun({ lightShadow: true }), seen()]),
+		plays: [[1.2, 2.3]],
+	},
+	{
+		what: "a file with a lamp, and a text after it",
+		text: scene([solid("gold", "Gold", { y: -80, "text3d.metal": 100 }, { seconds: 4 }), model("lamp", "lamp.glb", { x: 150, scaleX: 0.4, scaleY: 0.4 }, { start: 2, seconds: 2 }), solid("cartoon", "Lit", { y: 80, modelShading: "toon" }, { start: 3, seconds: 1 }), sun(), seen()]),
+		plays: [[1.2, 3.3]],
+	},
+	{
+		what: "the same models in a space with blur, and in one with a wet ground",
+		text: spaces([ball("ball", inside, { x: -120 }), model("crane", "crane.glb", { x: 120, scaleX: 0.5, scaleY: 0.5 }, inside), sun(), seen()], [ball("ball", inside), sun(), seen({ cameraBlur: 50 })], [model("crane", "crane.glb", { scaleX: 0.5, scaleY: 0.5 }, inside), sun(), ground({ y: 110, groundShow: "color", groundColor: "#777777", groundWet: 1 }, inside), seen({ cameraElevation: 15 })]),
+		plays: [[1.2, 2.3], [3.2, 4.3]],
+	},
+	{
+		what: "the same model in the light of a room and in that of a photo",
+		text: spaces([ball("ball", inside), light("around", { lightKind: "surroundings", lightRoom: "studio" }, inside), sun(), seen()], [ball("ball", inside), light("around", { lightKind: "surroundings", lightRoom: "photo", mediaId: "photo.png" }, inside), sun(), seen()]),
+		plays: [[1.2, 2.3]],
+		photos: 1,
+	},
+	{
+		what: "a text in 3D that was split, and again after 49 others",
+		text: scene([[solid("one", "Again", {}, { seconds: 2 }), solid("two", "Again", {}, { start: 2, seconds: 2 })], ...Array.from({ length: 49 }, (_, i) => solid(`n${i}`, String(i), { x: ((i % 10) - 4.5) * 50, y: (Math.floor(i / 10) - 2) * 50, fontSize: 5 }, { start: 7, seconds: 1 })), sun(), seen()], { seconds: 8 }),
+		plays: [[1.2, 2.3], 7.5, [1.2, 2.3]],
+	},
+	{
+		what: "two spaces of different size at once, each with a glow, and a text in one",
+		text: scene([{ ...compound("large", "in0", 0), duration: 480000 }, { ...compound("small", "in1", 0), duration: 480000 }], { isFlat: true, scenes: [["in0", [ball("ball", { seconds: 4 }), solid("text", "Comes", { y: 90 }, { start: 2, seconds: 2 }), sun(), seen({ cameraGlow: 30 })], false], ["in1", [ball("ball", { seconds: 4 }), sun(), seen({ cameraGlow: 30 })], false, [320, 180]]] }),
+		plays: [[1.2, 2.3]],
+		most: 60,
+	},
+];
+
 const t = tally();
+{
+	const made = new Made();
+	for (let nth = 0; nth < 5000; nth++) made.add(["stays", `letters ${nth}`]);
+	t.check(made.size <= 1000 && made.has("stays") && made.has("letters 4999"), "letters that change all the time: of what was made so many words are kept and no more", `${made.size} after 5000 pictures`);
+	const text = (depth) => wordsOf(1, { letters: { letters: [{ shape: "A" }], depth, edge: 0, round: true, metal: 0 } });
+	t.check(text(10) === text(40), "a text in 3D that gets thicker needs nothing new");
+}
 const from = execFileSync("fc-match", ["-f", "%{file}", "Liberation Mono:bold"], { encoding: "utf8" });
 fs.copyFileSync(from, path.join(scratch, "media", "letters.ttf"));
 // A font comes as late as its address says.
@@ -77,6 +136,54 @@ try {
 			else console.log(`       ${tree}: ${told}`);
 		}
 	});
+
+	await part("a compound clip in a mask", async () => {
+		for (const tree of ["before", "now"].filter((one) => one === "now" || has(one))) {
+			const family = `Inside ${tree}`;
+			const box = { ...compound("box", "in0", 0), masks: [mask("text", { content: "MiMiMi", fontFamily: family, fontSize: 40 })] };
+			const text = scene([box], { isFlat: true, scenes: [["in0", [image("photo", "p1.png", {}, inside)], true]] });
+			const { share, most, notes } = await ask("stills", { tree, text, files, font: { id: family, family, url: `/scratch/media/letters.ttf?late=500&of=${tree}box` }, seconds: 0.5 });
+			const told = `${(share * 100).toFixed(2)} % of the points differ, by ${most} at most ${JSON.stringify(notes)}`;
+			if (tree === "now") t.check(most === 0 && notes.length === 0, "a compound clip in the shape of letters: a still waits for their font", told);
+			else console.log(`       ${tree}: ${told}`);
+		}
+	});
+
+	await part("the shapes of masks", async () => {
+		for (const tree of ["before", "now"].filter((one) => one === "now" || has(one))) {
+			const font = (nth) => `Shape ${tree} ${nth}`;
+			const masked = image("masked", "p1.png", { scaleX: 0.9, scaleY: 0.45 }, { masks: [mask("text", { content: "MiMiMi", fontFamily: font(0), fontSize: 40 })] });
+			const text = scene([masked, ...[1, 2, 3].map((nth) => words(`w${nth}`, "Words", { y: 40 * nth, fontSize: 8, fontFamily: font(nth) }))], { isFlat: true });
+			const fonts = [0, 1, 2, 3].map((nth) => ({ id: font(nth), family: font(nth), url: `/scratch/media/letters.ttf?late=${300 + 400 * nth}&of=${tree}shape${nth}` }));
+			const out = await ask("shapes", { tree, text, files, fonts, ms: 2500 });
+			if (tree === "now") t.check(out.made === 1 && out.fonts === 4 && out.notes.length === 0, "the fonts of other texts come: the letters of a mask are not drawn again", JSON.stringify(out));
+			else console.log(`       ${tree}: ${JSON.stringify(out)}`);
+		}
+	});
+
+	for (const { what, text, plays, most = Infinity, photos = null } of COMES)
+		await part(what, async () => {
+			for (const tree of ["before", "now"].filter((one) => one === "now" || has(one))) {
+				await ask("open", { tree, text, files });
+				const [late, notes] = [[], []];
+				let [steps, worked] = [0, 0];
+				for (const play of plays) {
+					if (!Array.isArray(play)) {
+						await ask("goes", { to: play });
+						continue;
+					}
+					const out = await ask("play", { from: play[0], to: play[1], speed: 0.25 });
+					// The first picture after a jump is drawn on the way.
+					late.push(...out.pictures.filter(({ seconds, firsts }) => seconds > play[0] + 0.1 && firsts.length));
+					notes.push(...out.notes);
+					steps += out.pictures.at(-1).steps;
+					worked += out.photos;
+				}
+				const told = `${late.length} pictures that had to make something${late.length ? ` (${late.slice(0, 4).map(({ seconds, firsts }) => `${seconds.toFixed(2)} s ${firsts.join(", ")}`).join("; ")})` : ""}, ${steps} steps before${photos === null ? "" : `, the light of a photo worked out ${worked} times`} ${notes.length ? JSON.stringify(notes) : ""}`;
+				if (tree === "now") t.check(late.length === 0 && steps > 0 && steps <= most && (photos === null || worked === photos) && notes.length === 0, `${what}: nothing is made in a picture`, told);
+				else console.log(`       ${tree}: ${told}`);
+			}
+		});
 
 	await part("a model with an effect", async () => {
 		const inner = [model("toy", "toy.glb", { scaleX: 0.5, scaleY: 0.5 }, { seconds: 2, effects: kind("old-film", { intensity: 60, wear: 30 }) }), light("sun", { x: 200, y: -500, z: 400 }, { seconds: 2 }), camera({}, { seconds: 2 })];
