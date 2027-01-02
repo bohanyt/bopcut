@@ -1083,11 +1083,12 @@ export class Agents {
 
 	/** `takeover`: brings a project of the editor before this one in, and goes on in it. */
 	async #takeover(op) {
-		const { do: _, id, newer = false, ...more } = op;
+		const { do: _, id, newer = false, copy = false, ...more } = op;
 		const unknown = Object.keys(more)[0];
-		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, and "newer":true for one that changed there since.';
+		const asks = '"takeover" takes "id", the id or the folder of a project in the older editor, "newer":true for one that changed there since, and "copy":true to copy files that lie on another disk.';
 		if (!unknown && id === undefined) {
-			const { projects } = await this.older.look();
+			const first = await this.older.look();
+			const { projects } = first.seeking ? await this.older.look({ waits: true }) : first;
 			const nameOf = ({ id, folder }) => (projects.filter((one) => one.id === id).length > 1 ? JSON.stringify(folder) : id);
 			const some = projects.slice(0, 40).map((one) => `${nameOf(one)} ${JSON.stringify(one.name)}, changed ${one.changed.slice(0, 10)}`);
 			return no([asks, projects.length ? `These are there and not here, the newest first:` : "None is there that is not here.", ...some, ...(projects.length > 40 ? [`and ${projects.length - 40} more`] : [])].join("\n"), { do: "takeover" });
