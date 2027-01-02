@@ -48,6 +48,7 @@ node check/exports.mjs                            # the module has what the page
 node check/layout.mjs                             # the page reads a frame as the toolkit writes it
 node check/run.mjs                                # clicks through the page in Chrome; names of subjects run only those
 PART=1/3 node check/run.mjs                       # the first of three parts of the subjects, as the build server shares them
+CORE_WASM=core.wasm REEL_WASM=reel.wasm PACKAGES=node_modules node check/storm/run.mjs   # five minutes of random hands, and everything that can fall down
 CORE_WASM=core.wasm node check/run.mjs shared     # with the real server of the steps: two tabs and an agent on one project
 sh check/vm-tests.sh                              # the tests of editor/ without a C compiler
 ```
@@ -497,7 +498,7 @@ One line of JSON, a line break, then bytes that are passed on as they are. The a
 | `journal.js` | The calls that make the project again |
 | `host.js` | `Host`: open, the calls of a writer and of the log, and what happens after a trap |
 | `crash.js`, `crash-test.mjs` | The crash file, and the test that plays it in the VM |
-| `keep.js` | A writer's history and its unanswered steps in the browser's storage while the page loads again: written when the page goes (`pagehide`), used when the project is still on the same line of steps. The newest steps, up to a million letters |
+| `keep.js` | A writer's history and its unanswered steps in the browser's storage while the page loads again: written when the page goes (`pagehide`), used when the project is still on the same line of steps. The newest steps, up to a million letters. What waits for the server for a second or longer, as while its disk is full, `web/left.js` keeps in `localStorage` with the writer's name, and the next tab that opens the project goes on as that writer, when no page holds the name any more: so it is there when the tab was closed or ended meanwhile |
 
 - **The journal** is the calls that opened the project (`open`, and `setHistory` for a writer) and every call since that changed it, as bytes. Played into a new module it gives the project back, with its history and the steps that wait for the log. Of a drag only the last `again` is kept.
 - **It shrinks.** A writer's host cuts it when nothing waits for the log: the text, the counts and the history become the new start (`checkpoint`, by itself after 256 calls). The log's host cuts it by number: `save()` gives the text at step N, and `saved(save)` after the text is stored drops the steps up to N from the journal and from the log.
@@ -655,6 +656,7 @@ owner.json     says that this folder is written by this server, and where the pr
 - **A step:** the module takes it in memory, its record is added to the log and waited for (`fdatasync`), then the answer and the step go out. Steps that come fast are written together.
 - **A save:** `project.json.new` and `steps.log.new` (a start record for the new text) are written and waited for, then the first is renamed into place, then the second. From the first rename on the new text counts. The old pair stays as `project.before.json` and `steps.before.log`: played, it gives the new text again.
 - **After a stop at any place** the folder has a text and a log that names it: the old pair, or the new text with `steps.log.new`, which `open` puts in place. A record at the end that is not whole was never answered and is cut off.
+- **What a server that was ended hard had half done** goes when the next one opens the project (`unfinished.js`): drafts of small files and files that were being sent, by the process number in their names, and a file that had its name in `media/` and was in no list yet, by an empty `.coming-PID-NAME.part` beside it that goes as soon as the list names it. Nothing else is deleted for that nobody knows it.
 - **A text that is no JSON**, as half a file after a power cut, is kept beside it as `project.damaged-….json`. The project is made again from the pair before it and the steps since, so nothing is missing. Where the log of now does not go on from that pair, as after an older version of the editor saved, the newer of the pair and the latest version that opens counts, and the page says of when it is. Either way under a new `line`. The same when the file is gone, or `owner.json` can't be read. The pages are told (`recovered`). A file of a newer format, or one with a wrong value in it, is refused with its reason and never replaced.
 - **A text no log names** was written by another program. It is taken as it is under a new `line`, the old log is kept beside it as `steps.aside-….log`, and the writers are told and load the text.
 - The text is stored `saveAfter` milliseconds after the last step (1.5 s), at the latest after `saveEvery` steps (512), when a project closes, and when `flush` or `POST …/save` asks.
@@ -707,6 +709,10 @@ Code in the server that changes a project (an agent's operations) takes a seat w
 - A folder of the editor before this one; a damaged and a too new file.
 - Every file of a project that can't be read: half of it, zeros, nothing, gone.
 - An open project that nobody changes: no timer, no file call; it closes when the last one leaves.
+
+`check/storm/run.mjs [MINUTES] [SEED]` is the whole editor at once, as a person starts it: random hands by mouse and keys on random and old projects, a second tab and an AI, and at random the page loaded again, closed or ended, the browser ended, the server ended at any byte of a write, a disk of its own that is full or read-only (it is mounted, so as root on Linux; else a full one is played), the clock set. After each fall page, tabs, server, disk and a copy that follows the log have the same project, no step older than a second is lost, every undo and redo led to the very text that was there (`judge.mjs`), and no file is missing or left over. It prints its seed, makes a failure again with fewer and fewer steps, and writes that to `check/storm/out/`. Five minutes are about ten rounds, or 1,300 things by hand.
+
+- Two texts of one project may differ in a switch that says what it is anyway (`"hidden":false`) or an empty list: a clip that was hidden when the text was stored and is shown again has it written down from there on. `bare_text` leaves that out, and so do the checks that compare.
 
 ### What went wrong on the way
 
