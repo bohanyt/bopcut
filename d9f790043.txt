@@ -11,3 +11,5 @@ green wants 0s
 green frames without a page 1s
 green native sound 18s
 green page test 1s
+green subject menu 10s
+green subject daily 27s
