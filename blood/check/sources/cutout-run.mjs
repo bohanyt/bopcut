@@ -74,7 +74,9 @@ try {
 			const right = shown.filter((one) => one.mask === Math.floor(one.picture / step) * step);
 			const worst = Math.max(...shown.map((one) => Math.abs(one.mask - one.picture) / fps));
 			const lag = Math.max(...shown.slice(10).map((one) => one.at - one.picture / fps));
-			t.check(right.length > 0.95 * out.length && worst < 0.2 && lag < 0.25 && isEmpty(left), `playing, ${name}: the cutout goes with its picture`, `${right.length} of ${out.length} pictures, ${new Set(shown.map((one) => one.picture)).size} different ones, at most ${worst.toFixed(3)} s apart and ${lag.toFixed(3)} s late, ${most} frames open`);
+			// How long the files take to open is up to the computer: it counts from the first picture on.
+			const since = out.slice(out.findIndex((one) => one.mask !== undefined));
+			t.check(shown.length > 20 && right.length > 0.95 * since.length && worst < 0.2 && lag < 0.25 && isEmpty(left), `playing, ${name}: the cutout goes with its picture`, `${right.length} of ${since.length} pictures after ${out.length - since.length} without, ${new Set(shown.map((one) => one.picture)).size} different ones, at most ${worst.toFixed(3)} s apart and ${lag.toFixed(3)} s late, ${most} frames open`);
 		}
 	});
 	await part("still", async () => {
