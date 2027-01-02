@@ -74,3 +74,4 @@ red sources pictures 8s
     | ok     a sticker whose picture nobody has is no emoji, and is told: [{"none":true,"draws":false,"notes":["The font of this computer has no picture of , so its place stays empty. Use another one, or a picture among the files."]},{"none":true,"notes":["This picture cannot be shown: the server answers 404."]}]
     | ok     a kind that is not painted yet is left out and named once: Graphics of the kind "made-up" are not drawn yet.
     | 1 failed
+green subject long 137s
