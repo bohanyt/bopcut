@@ -459,7 +459,8 @@ export default async function (page, check, { steps }) {
 		await clips(page, before - 1);
 		await other.key("Control+z");
 		await clips(page, before);
-		equal(note, '"Reaction" was deleted in another window', "what the page says");
+		// Who deleted it is only known when that step is heard before the server's answer to this one, and either can be first.
+		if (!['"Hide" was taken back. It is not there any more.', '"Reaction" was deleted in another window'].includes(note)) throw Error(`the page says "${note}"`);
 		await wire.detach();
 		return note;
 	});
