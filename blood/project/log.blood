@@ -403,16 +403,22 @@ priv fn first_index(t: Track) -> Option<u64> {
 /// before a clip that stays where it is counts for nothing.
 priv fn gaps_of(t: Track) -> Vec<Gap> {
     let out: Vec<Gap> = []
+    // The clips by their start, and the latest end of each and all before it.
+    let order: Vec<(i64, u64)> = []
+    for i in 0..t.clips.len() { order.push((t.clips[i].start.ticks, i)) }
+    order.sort_by_key { x => x.0 }
+    let ends: Vec<i64> = []
+    let last = std.i64.MIN
+    for x in order {
+        last = std.num.max(last, t.clips[x.1].end().ticks)
+        ends.push(last)
+    }
     for c in t.clips {
         if stays_put(c) { continue }
-        let earlier = false
-        let until: i64 = 0
-        for d in t.clips {
-            if d.id != c.id && d.start < c.start {
-                until = if earlier { std.num.max(until, d.end().ticks) } else { d.end().ticks }
-                earlier = true
-            }
-        }
+        // So many start before it.
+        let before = std.slice.partition_point(order, { x => x.0 < c.start.ticks })
+        let earlier = before > 0
+        let until = if earlier { ends[before - 1] } else { 0 }
         if earlier && until < c.start.ticks { out.push(Gap { clip: c.id.clone(), long: c.start.ticks - until }) }
     }
     out

@@ -380,7 +380,7 @@ priv fn leaders(s: project.Scene, ids: Vec<str>) -> Vec<Item> {
     let out: Vec<Item> = [item("none", "None", "Tidak ada")]
     let c = s.clip(ids[0]) ?? return out
     let now = leader_now(s, c)
-    for place in s.clips_where({ x => is_shown(x) && !ids.contains(x.id) && x.links.transition_of.is_none() && (x.id == now || (x.start < c.end() && x.end() > c.start)) }) {
+    for place in s.clips_where({ x => ((x.start < c.end() && x.end() > c.start) || x.id == now) && is_shown(x) && x.links.transition_of.is_none() && !ids.contains(x.id) }) {
         let x = s.clip_at(place) ?? continue
         if out.len() > 40 { break }
         let words = if is_text(x) { x.params.text("content") ?? "" } else { "" }

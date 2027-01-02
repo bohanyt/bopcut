@@ -159,31 +159,69 @@ priv fn draw_track(s: Editor, k: u64, shown: f32, w: f32, along: str, mut v: ui.
         }
         let quiet = v.style(ui.Style { opacity: if t.hidden { th.off } else { 1.0 } })
         v.row("clips", ui.Box { h: px(r.base), align: .Center, style: quiet }) { mut v =>
-            let x: f32 = 0.0
             let grip = if s.drag is .Some(d) { d.row == k } else { false }
-            for i in r.first_after(s.scroll)..r.order.len() {
-                let c = t.clips[r.order[i]]
-                let from = s.x_of(c.start.ticks)
-                if from >= w { break }
-                let to = s.x_of(c.end().ticks)
-                // A clip that lies over the end of this one hides that.
-                let covered = i + 1 < r.order.len() && t.clips[r.order[i + 1]].start < c.end()
-                if covered { to = std.num.max(s.x_of(t.clips[r.order[i + 1]].start.ticks), 0.0) }
-                let a = std.num.max(from, x)
-                // Clips that follow each other are told apart by a little room.
-                let apart: f32 = if s.style.stands.name_over && to - from > 8.0 { 1.5 } else { 0.0 }
-                let b = std.num.min(std.num.max(to - apart, from + 1.0), w)
-                // Thousands of clips in a few points: what has no point of its own is left out.
-                if b - a < 0.5 { continue }
-                if a > x { v.spacer("gap ${c.id}", px(a - x), .Fill) }
-                x = b
-                if s.drag is .Some(d) && d.id == c.id { grip = false }
-                draw_clip(s, t, c, Span { from, a, b, ends: to <= w && !covered, starts: from >= 0.0 }, r.base, c.id == along, mut v)
-            }
-            if grip && s.drag is .Some(d) { draw_grip(s, d.id, mut v) }
+            if !grip {
+                // While the film plays, a clip on another track is dragged or the pointer goes by, they are as they were.
+                if v.begin_memo("all", row_stamp(s, k, t, w, along)) is .Some(group) {
+                    let _ = draw_clips(s, k, t, w, along, mut v)
+                    v.end_memo(move group)
+                }
+            } else if draw_clips(s, k, t, w, along, mut v) && s.drag is .Some(d) { draw_grip(s, d.id, mut v) }
         }
         if r.height > r.base { draw_lanes(s, k, t, w, mut v) }
     }
+}
+
+/// A number for all that the clips in view of a row are drawn with. What is new in `draw_clip` and comes from somewhere
+/// else than the track, the theme or what raises `Editor.looks` has to be in it: else the clips stay as they were.
+priv fn row_stamp(s: Editor, k: u64, t: project.Track, w: f32, along: str) -> u64 {
+    let r = s.rows[k]
+    // Another track can stand there since, and two that never changed have the same number.
+    let sum = ui.stamp_mix(ui.stamp_mix(s.looks, t.changed), ui.stamp_mix(r.seen, ui.Stamp.stamp(r.id)))
+    sum = ui.stamp_mix(sum, ui.stamp_mix(s.opened, s.here))
+    sum = ui.stamp_mix(sum, ui.stamp_mix(ui.Stamp.stamp(s.scroll), s.zoom))
+    sum = ui.stamp_mix(sum, ui.stamp_mix(w.to_bits().to_u64(), r.base.to_bits().to_u64()))
+    // The names and pictures of compound clips are in other scenes.
+    let others = s.work.project.scenes.len()
+    for i in 0..s.work.project.scenes.len() { if i != s.here { others = std.num.max(others, s.work.project.scenes[i].changed) } }
+    sum = ui.stamp_mix(sum, others)
+    if r.sounds { sum = ui.stamp_mix(sum, s.wave_serial) }
+    // The selected ones and the one that belongs to them, where they are on this track. Of many it is not asked where.
+    let some: u64 = 0
+    let few = s.picked.len() <= 8
+    for id in s.picked.items_view() { if !few || s.is_in_row(id, r) { some = some.wrapping_add(ui.Stamp.stamp(id)) } }
+    sum = ui.stamp_mix(sum, some)
+    if !along.is_empty() && s.is_in_row(along, r) { sum = ui.stamp_mix(sum, ui.Stamp.stamp(along)) }
+    sum
+}
+
+priv fn Editor.is_in_row(s: Editor, id: str, r: Row) -> bool { if s.scene().find_clip(id) is .Some(at) { at.track == r.place } else { false } }
+
+/// The clips of row `k` that are in view. Answers whether none of them is the one that is dragged on this row.
+priv fn draw_clips(s: Editor, k: u64, t: project.Track, w: f32, along: str, mut v: ui.View<Msg>) -> bool {
+    let r = s.rows[k]
+    let x: f32 = 0.0
+    let grip = if s.drag is .Some(d) { d.row == k } else { false }
+    for i in r.first_after(s.scroll)..r.order.len() {
+        let c = t.clips[r.order[i]]
+        let from = s.x_of(c.start.ticks)
+        if from >= w { break }
+        let to = s.x_of(c.end().ticks)
+        // A clip that lies over the end of this one hides that.
+        let covered = i + 1 < r.order.len() && t.clips[r.order[i + 1]].start < c.end()
+        if covered { to = std.num.max(s.x_of(t.clips[r.order[i + 1]].start.ticks), 0.0) }
+        let a = std.num.max(from, x)
+        // Clips that follow each other are told apart by a little room.
+        let apart: f32 = if s.style.stands.name_over && to - from > 8.0 { 1.5 } else { 0.0 }
+        let b = std.num.min(std.num.max(to - apart, from + 1.0), w)
+        // Thousands of clips in a few points: what has no point of its own is left out.
+        if b - a < 0.5 { continue }
+        if a > x { v.spacer("gap ${c.id}", px(a - x), .Fill) }
+        x = b
+        if s.drag is .Some(d) && d.id == c.id { grip = false }
+        draw_clip(s, t, c, Span { from, a, b, ends: to <= w && !covered, starts: from >= 0.0 }, r.base, c.id == along, mut v)
+    }
+    grip
 }
 
 /// Only the innermost `on_input` under the pointer gets the wheel, even when it answers `.Pass`, so

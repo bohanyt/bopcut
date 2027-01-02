@@ -216,10 +216,20 @@ body.over::after { content: ""; position: fixed; z-index: 6; inset: 8px; border:
 .what small::first-letter { text-transform: uppercase; }
 /* Nothing to look for, sort or pick yet. */
 .bare :is(#tools-row, #views, #search) { display: none; }
+/* Files that take long before they are here. */
+#arriving { display: grid; gap: 8px; margin: 8px 32px; padding: 0; list-style: none; }
+#arriving:empty { display: none; }
+#arriving li { position: relative; display: flex; align-items: center; gap: 12px; box-sizing: border-box; height: 44px; padding: 0 8px 0 16px; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; }
+#arriving .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#arriving .side { flex: none; color: var(--quiet); font-variant-numeric: tabular-nums; }
+#arriving button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--quiet); cursor: pointer; }
+#arriving button:hover { background: var(--soft); }
+#arriving i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
 /* Fingers need about 44 points. */
 @media (pointer: coarse) {
-	:is(#tabs button, #lang, #open-file, #new, #search input, .plain, .main, .card select, .card input, #older summary, #older .link, .changed .plain, #menu button, .shapes label, #picked button) { min-height: 44px; }
-	:is(#lang, #open-file, #picked button) { min-width: 44px; }
+	:is(#tabs button, #lang, #open-file, #new, #search input, .plain, .main, .card select, .card input, #older summary, #older .link, .changed .plain, #menu button, .shapes label, #picked button, #arriving button) { min-height: 44px; }
+	#arriving li { height: 48px; }
+	:is(#lang, #open-file, #picked button, #arriving button) { min-width: 44px; }
 	#views { height: auto; padding: 0; }
 	#views button, .of { width: 44px; height: 44px; }
 	/* Under 16 points a phone makes the whole page larger for what is typed in. */

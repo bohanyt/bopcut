@@ -21,7 +21,7 @@ import { familiesIn } from "./fonts/fonts.js";
 import { putBack, take } from "./host/keep.js";
 import { leftBy, Waiting } from "./left.js";
 import { media } from "./media.js";
-import { asKnown, isForServer, openFile, openOrRemake, remaking } from "./open-file.js";
+import { asKnown, isForServer, openFile, openOrRemake } from "./open-file.js";
 import { inWords, refusedFor } from "./refusals.js";
 import { download, saveAs } from "./save-as.js";
 import { sendFile as sendTo } from "./send-file.js";
@@ -347,19 +347,21 @@ async function takeFiles() {
 		files
 			.filter((file) => !file.missing && (others.has(file.id) || !media.get(file.id)))
 			.map((file) => ({ ...file, ...saysIn(file) }))
-			.map(({ id, name, kind, duration, width, height, audio, credit, words, unheard, small, family, weight, italic, for: role }) => ({
+			.map(({ id, name, kind, duration, width, height, fps, audio, credit, words, unheard, small, original, family, weight, italic, for: role }) => ({
 				id,
 				name,
 				what: kind === "audio" ? "sound" : kind,
 				seconds: duration,
 				width,
 				height,
+				fps,
 				silent: kind === "video" && audio === 0,
 				sounds: audio,
 				credit,
 				words,
 				unheard,
 				light: !!small,
+				original,
 				role,
 				font: kind === "font" ? { family, weight, italic } : undefined,
 				url: urlOf(id),
@@ -441,9 +443,9 @@ async function askOnce(fields, { tell = tellFar, goesOn = () => true } = {}) {
 /**
  * Takes a file of this computer into the open project, and answers it as `media.get` does. A server's project gets
  * a copy, and everybody who has it open the file; what came of it can be of another kind. Null when another project was opened meanwhile.
- * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`. `once`: see `bring`.
+ * `role` says what a file is for that is no material of the person, as `"for"` of `media.add`. `once` and `group`: see `bring`.
  */
-export async function takeIn(given, role, once = false) {
+export async function takeIn(given, role, once = false, group = null) {
 	const project = report()?.opened;
 	const file = await asKnown(given);
 	const there = once && !shared ? media.get(await keeper?.same(file)) : null;
@@ -459,19 +461,45 @@ export async function takeIn(given, role, once = false) {
 	if (opened.url) URL.revokeObjectURL(opened.url);
 	const { width, height } = opened;
 	const duration = opened.what === "image" ? 0 : opened.seconds;
-	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0, remake: opened.remake ? 1 : 0 }).filter(([, value]) => value);
-	const made = await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file, opened.remake && remaking(file));
+	const facts = Object.entries({ name: file.name, duration, width, height, for: role, once: once ? 1 : 0 }).filter(([, value]) => value);
+	const made = opened.remake ? await remade(file, group) : await sendFile(`${addressAt("media")}?${new URLSearchParams(facts)}`, file);
 	if (!isSame()) return null;
 	await takeFiles();
 	const taken = media.get(made.media) ?? null;
 	return taken && made.same ? { ...taken, isSame: true } : taken;
 }
 
+/** One that is made into another first has a line at the edge, where it can be stopped. */
+async function remade(file, group) {
+	const [address, { coming }, { remake }] = [addressAt("media"), await import("./coming.js"), await import("./remake.js")];
+	let isStopped = false;
+	const row = coming(file.name, () => (isStopped = true));
+	row.far(say("waiting", "menunggu"));
+	try {
+		return await withTool(() => remake(address, file, { far: row.far, isStopped: () => isStopped }), group);
+	} finally {
+		row.gone();
+	}
+}
+
+/** Makes a file of the project anew out of the one it was made of. */
+export async function makeAgain(id, name) {
+	const [address, { coming }, { remakeAgain }] = [addressAt("media"), await import("./coming.js"), await import("./remake.js")];
+	let isStopped = false;
+	const row = coming(name, () => (isStopped = true));
+	try {
+		await withTool(() => remakeAgain(address, id, { far: row.far, isStopped: () => isStopped }));
+		await takeFiles();
+	} finally {
+		row.gone();
+	}
+}
+
 /**
  * As `takeIn`, for a file the person brings: one with the same name and bytes as one of the project is not kept twice. Then the
- * one that is there is answered, with `isSame`.
+ * one that is there is answered, with `isSame`. `group`: an object that files which came together share (`withTool`).
  */
-export const bring = (file) => takeIn(file, undefined, true);
+export const bring = (file, group) => takeIn(file, undefined, true, group);
 
 /** What is said then. */
 export const sameIn = (names) => say(`Already in Media, so that one is used: ${names.join(", ")}`, `Sudah ada di Media, jadi yang itu dipakai: ${names.join(", ")}`);
@@ -519,11 +547,10 @@ export async function keepMask(file, { name, seconds, width, height }) {
 }
 
 /** Sends a file to the server. A large one says how far it is. */
-async function sendFile(address, file, after = "") {
+async function sendFile(address, file) {
 	let told = Date.now();
 	let said = false;
 	const far = (part) => {
-		if (part >= 1 && after) return send({ kind: "note", text: after });
 		if (Date.now() - told < 1000) return;
 		told = Date.now();
 		said = true;

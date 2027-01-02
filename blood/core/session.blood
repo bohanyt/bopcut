@@ -33,6 +33,8 @@ pub struct Session {
     pub log: Option<project.Log> = .None
     /// The count of the first step that was not handed out for sending.
     priv posted: u64 = 1
+    /// The edits of the call that is taken now, when whoever makes it has them at hand, see `call_edits`.
+    priv given: Option<Vec<project.Edit>> = .None
     priv reply: std.bytes.Bytes = std.bytes.Bytes.new()
 }
 
@@ -47,6 +49,14 @@ pub fn Session.call(mut s: Session, data: [u8]) -> u64 {
         .Err(wrong) => s.put(failed("call", wrong.why)),
     }
     s.reply.len()
+}
+
+/// The same for a call whose body is these `edits`, written down: they are not read out of it again.
+pub fn Session.call_edits(mut s: Session, data: [u8], move edits: Vec<project.Edit>) -> u64 {
+    s.given = .Some(move edits)
+    let n = s.call(data)
+    s.given = .None
+    n
 }
 
 /// The same for a writer that lives outside the session between calls: an interface holds its project
@@ -115,6 +125,8 @@ priv struct Ask {
     person: bool
     /// `setHistory`: the project has steps that the history knows nothing of.
     gap: bool
+    /// `history`: what is long in it may be packed, as the one who asks gives it back to a module of this version.
+    packed: bool
 }
 
 priv fn line_end(data: [u8]) -> u64 {
@@ -140,7 +152,7 @@ priv fn read_ask(line: [u8]) -> Ask fails { Wrong } {
         why: text_or(n, "why", ""), mode
         number: count_or(n, "number", 0), seq: count_or(n, "seq", 0), seen: count_or(n, "seen", 0), next: count_or(n, "next", 1)
         last: count_or(n, "last", 0), answered: pairs_of(n, "answered")
-        step: count_or(n, "step", 0), length: flag_or(n, "length"), settled: flag_or(n, "settled"), person: is_person(n), gap: flag_or(n, "gap")
+        step: count_or(n, "step", 0), length: flag_or(n, "length"), settled: flag_or(n, "settled"), person: is_person(n), gap: flag_or(n, "gap"), packed: flag_or(n, "packed")
     }
 }
 
@@ -657,7 +669,7 @@ priv fn Session.history(mut s: Session, ask: Ask, body: [u8]) {
 priv fn Session.history_of(mut s: Session, mut c: project.Client, ask: Ask, body: [u8]) {
     if ask.name == "history" {
         let h = head(true)
-        let text = c.history.json()
+        let text = if ask.packed { c.history.small_json() } else { c.history.json() }
         s.put_with(move h, text)
     } else {
         match try read_history(body) {
@@ -692,7 +704,7 @@ priv fn Session.at_writer(mut s: Session, ask: Ask, body: [u8]) {
 
 /// A writer's call for the writer `c`, and the steps it made handed out.
 priv fn Session.writer_does(mut s: Session, mut c: project.Client, ask: Ask, body: [u8]) {
-    let h = writer_call(mut c, ask, body)
+    let h = writer_call(mut c, ask, body, std.mem.take(mut s.given))
     s.hand_out(move h, c)
 }
 
@@ -734,7 +746,14 @@ priv fn done(seq: Option<u64>) -> Head {
     h
 }
 
-priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
+/// The refusal of edits that were at hand, with the words it has for who sent them as text.
+priv fn refused_given(why: project.Refused, had: bool, body: [u8]) -> Head {
+    if had && why is .Unwritable { .. } { let _ = read_edits(body) catch { wrong => return failed("refused", wrong.why) } }
+    refused(why)
+}
+
+priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8], move given: Option<Vec<project.Edit>>) -> Head {
+    let had = given.is_some()
     match ask.name {
         "run" => {
             let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
@@ -786,12 +805,12 @@ priv fn writer_call(mut c: project.Client, ask: Ask, body: [u8]) -> Head {
             head(true)
         }
         "again" => {
-            let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
-            match try c.again(move edits) { .Ok(_) => head(true), .Err(why) => refused(why) }
+            let edits = move given ?? read_edits(body) catch { wrong => return failed("refused", wrong.why) }
+            match try c.again(move edits) { .Ok(_) => head(true), .Err(why) => refused_given(why, had, body) }
         }
         "extend" => {
-            let edits = read_edits(body) catch { wrong => return failed("refused", wrong.why) }
-            match try c.extend(move edits) { .Ok(_) => head(true), .Err(why) => refused(why) }
+            let edits = move given ?? read_edits(body) catch { wrong => return failed("refused", wrong.why) }
+            match try c.extend(move edits) { .Ok(_) => head(true), .Err(why) => refused_given(why, had, body) }
         }
         "end" => {
             end_with_faces(mut c)

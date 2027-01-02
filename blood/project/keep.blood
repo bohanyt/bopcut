@@ -26,18 +26,23 @@ pub fn Log.writers(l: Log) -> Vec<(str, u64)> {
 }
 
 /// The history as JSON. `History.parse` gives it back; steps apply as they did before.
-pub fn History.json(h: History) -> str {
+pub fn History.json(h: History) -> str { h.written(false) }
+
+/// The same for whoever gives it back to this version of the editor: what is long in it is packed (`packed.blood`).
+pub fn History.small_json(h: History) -> str { h.written(true) }
+
+priv fn History.written(h: History, small: bool) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("{\"v\":$HISTORY_FORMAT")
-    kept_json(mut out, "done", h.done)
-    kept_json(mut out, "undone", h.undone)
-    if !h.taken.is_empty() { kept_json(mut out, "taken", h.taken) }
-    if !h.cleared.is_empty() { kept_json(mut out, "cleared", h.cleared) }
+    kept_json(mut out, "done", h.done, small)
+    kept_json(mut out, "undone", h.undone, small)
+    if !h.taken.is_empty() { kept_json(mut out, "taken", h.taken, small) }
+    if !h.cleared.is_empty() { kept_json(mut out, "cleared", h.cleared, small) }
     out.push_byte('}')
     out.into_str_lossy()
 }
 
-priv fn kept_json(mut out: std.bytes.Bytes, name: str, list: Vec<Kept>) {
+priv fn kept_json(mut out: std.bytes.Bytes, name: str, list: Vec<Kept>, small: bool) {
     out.push_str(",\"$name\":[")
     for i in 0..list.len() {
         if i > 0 { out.push_byte(',') }
@@ -54,9 +59,9 @@ priv fn kept_json(mut out: std.bytes.Bytes, name: str, list: Vec<Kept>) {
         if list[i].passed { out.push_str(",\"passed\":true") }
         if list[i].exact { out.push_str(",\"exact\":true") }
         out.push_str(",\"edits\":")
-        out.push_str(list[i].edits)
+        if small { push_packed(mut out, list[i].edits) } else { out.push_str(unpacked(list[i].edits)) }
         out.push_str(",\"back\":")
-        out.push_str(list[i].back)
+        if small { push_packed(mut out, list[i].back) } else { out.push_str(unpacked(list[i].back)) }
         out.push_byte('}')
     }
     out.push_byte(']')
@@ -113,11 +118,12 @@ priv fn text_of(n: std.json.DocNode, key: str) -> str fails { BadStep } {
     at.as_str() ?? fail BadStep { why: "\"$key\" has to be a text" }
 }
 
-/// The JSON list under `key`, as it stands there.
-priv fn list_of(n: std.json.DocNode, key: str) -> str fails { BadStep } {
+/// The JSON list under `key`, as it stands there or packed.
+priv fn list_of(n: std.json.DocNode, key: str) -> Packed fails { BadStep } {
     let at = n.get(key) ?? fail BadStep { why: "\"$key\" is missing" }
+    if at.as_str() is .Some(text) { return packed_from(text) ?? fail BadStep { why: "\"$key\" can't be unpacked" } }
     if !at.is_array() { fail BadStep { why: "\"$key\" has to be a list" } }
-    raw_json(at)
+    packed(raw_json(at))
 }
 
 priv fn kept_count(n: std.json.DocNode, key: str) -> u64 { std.num.max(whole_of(n, key) ?? 0, 0).to_u64() }

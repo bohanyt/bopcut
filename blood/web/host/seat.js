@@ -31,7 +31,7 @@
 //
 // This file runs in a page and in the server: it uses nothing of the server but the link it is given.
 
-import { whoOf } from "./host.js";
+import { whoOf, whoSent } from "./host.js";
 import { keep, putBack, withoutThose } from "./keep.js";
 import { idsIn, renamed, TAKEN, toBytes, toText } from "./message.js";
 
@@ -306,7 +306,7 @@ export class Seat {
 	#on(head, body) {
 		switch (head.e) {
 			case "step": {
-				this.onStep?.({ writer: whoOf(body)?.writer, body });
+				this.onStep?.({ writer: whoSent(body)?.writer, body });
 				const got = this.host.receive(head.number, body);
 				if (!got.ok) this.#loadAgain();
 				else for (const told of got.told ?? []) this.#tell(told);

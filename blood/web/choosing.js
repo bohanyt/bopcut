@@ -73,8 +73,8 @@ export function choosesIn(panel, acts) {
 	panel.tabIndex = -1;
 	panel.addEventListener("pointerdown", () => (byPress = true), true);
 	panel.addEventListener("focusin", ({ target }) => (byPress = !target.matches(":focus-visible")));
-	// Another tab of the bin has no files, and other files come and go.
-	new MutationObserver(bar.show).observe(panel, { childList: true });
+	// Another tab of the bin has no files, and other files come and go, in a box that stays.
+	new MutationObserver(bar.show).observe(panel, { childList: true, subtree: true });
 	let opened = -1;
 	onFrame(({ state }) => {
 		if (state.opened === opened) return;

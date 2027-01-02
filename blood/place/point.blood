@@ -52,8 +52,8 @@ priv fn video_near(s: project.Scene, id: str, at: tempo.Time) -> Option<str> {
     let over: Option<str> = .None
     for i in 0..s.tracks.overlay.len() + 1 {
         if i == mine { continue }
-        let list = if i < s.tracks.overlay.len() { s.tracks.overlay[i].clips.clone() } else { s.tracks.main.clips.clone() }
-        for c in list {
+        let t = s.track_at(if i < s.tracks.overlay.len() { project.TrackPlace.Overlay(i) } else { project.TrackPlace.Main }) ?? continue
+        for c in t.clips {
             if !(c.content is .Video(_)) || c.links.transition_of.is_some() || !animation.is_shown(c) || at < c.start || at >= c.end() || is_led_by(s, c.id, id) { continue }
             if i > mine { return .Some(c.id.clone()) }
             if over.is_none() { over = .Some(c.id.clone()) }
