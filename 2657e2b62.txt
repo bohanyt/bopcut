@@ -1,4 +1,4 @@
-try-wphone 2657e2b62388c4cab441922b4ab04bb0178cd326 running 2027-01-02T10:57:45Z -
+try-wphone 2657e2b62388c4cab441922b4ab04bb0178cd326 red 2027-01-02T10:57:45Z 2027-01-02T11:09:49Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 2s
 green packages beside the page 0s
@@ -28,4 +28,97 @@ red subject titles (not finished in the 12 minutes of the bench: did not begin; 
 red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject scrub (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone-windows (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  after a long press each tap chooses one more file, and they go on the timeline as one step  (page.waitForTimeout: Target page, context or browser has been closed)  at phone-windows.mjs:189
+    ! FAIL  a note is put, written and taken away  (page.evaluate: Target page, context or browser has been closed)  at phone-windows.mjs:229
+    ! FAIL  the menu with what only keys do elsewhere moves the time by a frame  (page.evaluate: Target page, context or browser has been closed)  at phone-windows.mjs:244
+    ! FAIL  the subject ran to its end  (browserContext.close: Target page, context or browser has been closed)
+    ! 14 checks, 4 failed, 23 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    a link is asked for in a window that fits, and its field stays above the keyboard
+    |   ok    a part is picked by what is said, from one line up to another, and the button that fetches stays on the screen
+    |   ok    a long press on a file opens its menu, and does nothing else
+    |   ok    several files that are gone have a menu that looks for them
+    |   FAIL  after a long press each tap chooses one more file, and they go on the timeline as one step  (page.waitForTimeout: Target page, context or browser has been closed)  at phone-windows.mjs:189
+    |   FAIL  a note is put, written and taken away  (page.evaluate: Target page, context or browser has been closed)  at phone-windows.mjs:229
+    |   FAIL  the menu with what only keys do elsewhere moves the time by a frame  (page.evaluate: Target page, context or browser has been closed)  at phone-windows.mjs:244
+    |   ok    no errors in the page of the phone
+    |   ok    no errors in the page
+    |   FAIL  the subject ran to its end  (browserContext.close: Target page, context or browser has been closed)
+    |   phone-windows took 22.5 s
+    | 
+    | 14 checks, 4 failed, 23 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject phone-panels (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  800: a button opens its panel at the beginning, wherever the one before was rolled  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:85
+    ! FAIL  800: what is typed in can be seen beside the keyboard  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    ! FAIL  800: the way back of the phone shuts the sheet and stays in the editor  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:117
+    ! FAIL  800: the way back shuts a menu first, and the sheet under it after that  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    ! FAIL  800: what the editor says stands over a sheet  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    ! FAIL  800: the buttons of the script are large enough, and its card can be shut  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    ! FAIL  800: the screen stays on while a film is written  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:182
+    ! FAIL  the subject ran to its end  (browserContext.newPage: Protocol error (Target.createTarget): Failed to open a new tab)  at phone-panels.mjs:197
+    ! 19 checks, 8 failed, 34 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    360: the buttons of the script are large enough, and its card can be shut
+    |   ok    360: the screen stays on while a film is written
+    |   ok    360: no errors in the page
+    |   ok    800: the last control of every sheet can be reached
+    |   FAIL  800: a button opens its panel at the beginning, wherever the one before was rolled  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:85
+    |   FAIL  800: what is typed in can be seen beside the keyboard  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    |   FAIL  800: the way back of the phone shuts the sheet and stays in the editor  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:117
+    |   FAIL  800: the way back shuts a menu first, and the sheet under it after that  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    |   FAIL  800: what the editor says stands over a sheet  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    |   FAIL  800: the buttons of the script are large enough, and its card can be shut  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:49
+    |   FAIL  800: the screen stays on while a film is written  (page.evaluate: Target page, context or browser has been closed)  at phone-panels.mjs:182
+    |   ok    800: no errors in the page
+    |   FAIL  the subject ran to its end  (browserContext.newPage: Protocol error (Target.createTarget): Failed to open a new tab)  at phone-panels.mjs:197
+    |   phone-panels took 33.9 s
+    | 
+    | 19 checks, 8 failed, 34 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject shared (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  nine tabs with the project at once all have it, and none keeps the others from the server  (page.goto: Target page, context or browser has been closed)  at shared.mjs:317
+    ! FAIL  a project that does not open is no empty one: it says why, and leads back to the others  (browserContext.newPage: Protocol error (Target.createTarget): Failed to open a new tab)  at shared.mjs:327
+    ! FAIL  a trap in the middle of a drag: the tab starts again, and the others get the step  (browser.newContext: Target page, context or browser has been closed)  at shared.mjs:352
+    ! 11 checks, 3 failed, 16 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    a large video: small copies are offered once, turned off again from the menu, and drawn from their own address
+    |   ok    what one tab does shows in the other
+    |   ok    what an agent does shows in both tabs  (The clip "hook" plays from 14 to 16 s. Send "at" between them, in seconds.)
+    |   ok    all three edit at the same time and end with the same project  (13 steps, 2681 bytes in 2 tabs, the agent and the file)
+    |   FAIL  nine tabs with the project at once all have it, and none keeps the others from the server  (page.goto: Target page, context or browser has been closed)  at shared.mjs:317
+    |           - navigating to "http://127.0.0.1:5098/web/?shared=trip-myebkl4f", waiting until "load"
+    |   FAIL  a project that does not open is no empty one: it says why, and leads back to the others  (browserContext.newPage: Protocol error (Target.createTarget): Failed to open a new tab)  at shared.mjs:327
+    |   FAIL  a trap in the middle of a drag: the tab starts again, and the others get the step  (browser.newContext: Target page, context or browser has been closed)  at shared.mjs:352
+    |   ok    no errors in the page
+    |   shared took 15.6 s
+    | 
+    | 11 checks, 3 failed, 16 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject shots (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject phone (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  390: the sheet goes with a swipe down, a press beside it and its button, and changes nothing  (page.waitForTimeout: Target page, context or browser has been closed)  at phone.mjs:232
+    ! FAIL  390: a text can be added and written, and its field stays above the keyboard  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    ! FAIL  390: the menus come from below, with rows for a finger, and a press beside does nothing else  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    ! FAIL  390: no text is cut in the row at the bottom  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:293
+    ! FAIL  390: it plays, and nothing is drawn while nothing moves  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    ! FAIL  390: the free edges of the screen stay free  (cdpSession.send: Target page, context or browser has been closed)  at phone.mjs:322
+    ! FAIL  390: the export window is one press away, and fits  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    ! FAIL  the subject ran to its end  (browserContext.newPage: Protocol error (Target.createTarget): Failed to open a new tab)  at phone.mjs:51
+    ! 16 checks, 8 failed, 16 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    390: two fingers on the picture size the clip around its middle, in one step
+    |   ok    390: with a clip selected the row has what can be done to it, and split does it
+    |   ok    390: undo and redo stand under the preview
+    |   ok    390: a button opens its panel at the right place, over the timeline and not over the preview
+    |   FAIL  390: the sheet goes with a swipe down, a press beside it and its button, and changes nothing  (page.waitForTimeout: Target page, context or browser has been closed)  at phone.mjs:232
+    |   FAIL  390: a text can be added and written, and its field stays above the keyboard  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    |   FAIL  390: the menus come from below, with rows for a finger, and a press beside does nothing else  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    |   FAIL  390: no text is cut in the row at the bottom  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:293
+    |   FAIL  390: it plays, and nothing is drawn while nothing moves  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    |   FAIL  390: the free edges of the screen stay free  (cdpSession.send: Target page, context or browser has been closed)  at phone.mjs:322
+    |   FAIL  390: the export window is one press away, and fits  (page.evaluate: Target page, context or browser has been closed)  at phone.mjs:76
+    |   ok    390: no errors in the page
+    |   FAIL  the subject ran to its end  (browserContext.newPage: Protocol error (Target.createTarget): Failed to open a new tab)  at phone.mjs:51
+    |   phone took 15.5 s
+    | 
+    | 16 checks, 8 failed, 16 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 not run (time): subject panels, subject long, sources letgo, subject stored, subject kept, space film3d, subject keys, subject words, subject captions, subject again, subject times, sources export, subject newcomer, subject scenes, sources formats, sources server, space characters, subject tracks, subject kept-list, sources shapes, sources light, subject chrome, space film, subject start, space smooth, space space, subject parts, subject projects, subject needs, subject heard-words, sources hour, subject voices, subject like, subject waves, space letters, subject notes, sources long, subject text, subject new-voice, sources text, sources video, subject files, sources cutout, subject lines, subject pictures, subject stills, subject moments, space acted, space model, subject first, sources colours, sources look, subject styles, space building, subject away, sound, subject sounds, sound, as nodes, subject phone-film, subject clips, sources show, sources pictures, space joints, sources keeps, subject film, sources process, sources sound, subject preview, subject texts, subject box, subject cards, subject many, subject rests, subject upright, space still, subject together-film, space answer, subject together
