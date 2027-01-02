@@ -380,7 +380,7 @@ export class EditorPage {
 	}
 
 	/** Goes to a second of the film and waits until the preview has it whole. Answered like `still`. */
-	async stillAt(seconds, name) {
+	async stillAt(seconds, name, how) {
 		await this.go(seconds);
 		await this.until(
 			(seconds) => {
@@ -391,7 +391,7 @@ export class EditorPage {
 			15000,
 			seconds,
 		);
-		return this.still(name);
+		return this.still(name, how);
 	}
 
 	/** Answers a function that gives the colour at a place of this PNG. */

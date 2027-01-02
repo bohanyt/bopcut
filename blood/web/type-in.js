@@ -40,10 +40,11 @@ ground.setAttribute("height", "100%");
 const reach = draw("polygon", "reach");
 const box = draw("polygon", "box");
 const marks = draw("path", "marks");
-const coming = draw("path", "coming");
+/** Under letters that a keyboard is still putting together. */
+const unfinished = draw("path", "unfinished");
 const edge = draw("path", "caret edge");
 const caret = draw("path", "caret");
-layer.append(ground, reach, box, marks, coming, edge, caret);
+layer.append(ground, reach, box, marks, unfinished, edge, caret);
 
 /** The text that is typed in: see `typeIn`. */
 let now = null;
@@ -269,7 +270,7 @@ function lay(mine) {
 	marks.setAttribute("d", from === to ? "" : areas(from, to, ({ top, bottom }) => [top, bottom]));
 	// What an input method still works on is underlined, as in any field.
 	const { composing } = mine;
-	coming.setAttribute("d", composing ? areas(composing[0], composing[1], ({ top, bottom }) => [bottom, bottom + (bottom - top) * 0.05]) : "");
+	unfinished.setAttribute("d", composing ? areas(composing[0], composing[1], ({ top, bottom }) => [bottom, bottom + (bottom - top) * 0.05]) : "");
 	const { row, x } = spotOf(written, at);
 	const stand = [rows[row].top, rows[row].bottom].map((y) => on([x, y]));
 	for (const one of [edge, caret]) one.setAttribute("d", isLit ? pathOf(stand) : "");
