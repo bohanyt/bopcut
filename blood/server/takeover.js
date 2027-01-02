@@ -600,8 +600,9 @@ export async function isEdited(folder, from) {
 	});
 	const { start, records } = readRecords(log);
 	if (start?.last > 0 || (log?.length && !start) || records.some(({ k }) => k === "step")) return true;
-	// Steps that were put aside (store.js) are work of the person too.
-	if ((await readdir(folder)).some((name) => /^(steps\.aside|project\.damaged)-/.test(name))) return true;
+	// Steps that were put aside (store.js) are work of the person too. And the pair before the last save is there since the
+	// first step was saved, also when the log began anew because it was damaged or lost.
+	if ((await readdir(folder)).some((name) => /^((steps\.aside|steps\.damaged|project\.damaged)-|(steps|project)\.before\.)/.test(name))) return true;
 	if (from.kept?.startsWith(COUNTS)) return from.kept !== (await keptIn(folder));
 	// One that was copied before that was written down: by the times.
 	const timeOf = (name) => stat(`${folder}/${name}`).then(({ mtimeMs }) => mtimeMs, () => 0);

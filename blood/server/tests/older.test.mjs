@@ -494,6 +494,26 @@ test("a log of steps that can't be read is not one without steps", TIME, async (
 	assert.notEqual(JSON.parse(await readFile(`${root}/${id}/project.json`, "utf8")).metadata.name, "Day two");
 });
 
+test("a project that was edited here stays edited when its log was damaged or lost and a new one began", TIME, async (t) => {
+	const spoils = { damaged: (log) => writeFile(log, Buffer.alloc(600, 1)), lost: (log) => rm(log) };
+	for (const [how, spoil] of Object.entries(spoils)) {
+		const data = await tempRoot();
+		const { id } = await presentIn(data);
+		const { older, agents, rooms, root } = await editor(t, { env: { BOPENCUT_DATA: data } });
+		await older.take(id);
+		await agents.rename(id, "Mine");
+		await (await rooms.open(id)).close();
+		await spoil(`${root}/${id}/steps.log`);
+		// It opens with a log that begins anew, and with all that was saved.
+		await (await rooms.open(id)).close();
+		const path = `${data}/projects/${id}/project.json`;
+		await save(path, (await readFile(path, "utf8")).replace('A day: \\"one\\"', "Day two"));
+		assert.equal((await older.look()).newer[id].edited, true, how);
+		assert.equal((await older.take(id, { newer: true })).made, "beside", how);
+		assert.equal(JSON.parse(await readFile(`${root}/${id}/project.json`, "utf8")).metadata.name, "Mine", how);
+	}
+});
+
 /** What the owner.json of a project here says of its original becomes `change(from)`, and its time `when`. */
 async function ownerOf(root, id, change, when) {
 	const path = `${root}/${id}/owner.json`;
