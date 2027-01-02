@@ -1,4 +1,4 @@
-try-wencoder 31d861b0121b78000715bcc95358401024d504e4 running 2027-01-02T12:47:00Z -
+try-wencoder 31d861b0121b78000715bcc95358401024d504e4 red 2027-01-02T12:47:00Z 2027-01-02T12:59:04Z
 another pass from 2027-01-02T12:47:00Z for what there was no time for before
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
@@ -90,4 +90,4 @@ green sources video 46s
 green subject film 271s
 green sources colours 5s
 green sources sound 72s
-not run (time): sources keeps, subject lines, subject times, subject missing, space building, sources shapes, space model, subject marks, sources hour, space space, subject kept-list, space acted, space film, subject speed, subject parts, sources show, space still, space joints, sources export, subject scrub, gpu draw, sources light, subject from-link, space film3d, space answer, subject moments, subject stored, subject many, subject dropped, subject together, sources server, subject kept, sources long, subject pictures, space smooth, subject stills, subject first, space letters, sources formats, subject box, subject long, space characters, subject editing, sources process, sources letgo, subject styles, gpu player, subject start, subject together-film, subject shapes, subject rests, sources look
+not run (time): sources keeps, subject lines, subject times, subject missing, space building, sources shapes, space model, subject marks, sources hour, space space, subject kept-list, space acted, space film, subject speed, subject parts, sources show, space still, space joints, sources export, subject scrub, gpu draw, sources light, subject from-link, space film3d, space answer, subject moments, subject stored, subject many, subject dropped, subject together, sources server, subject kept, sources long, subject pictures, space smooth, subject stills, subject first, space letters, sources formats, subject box, subject long, space characters, subject editing, sources process, sources letgo, subject styles, gpu player, subject start, subject together-film, subject shapes, subject rests, sources look, sources cutout (cut off)
