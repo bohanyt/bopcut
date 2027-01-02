@@ -3167,6 +3167,8 @@ export class Agents {
 		if (things.has("now")) filled.now = this.now();
 		if (things.has("tools")) own.tools = this.tools;
 		if (things.has("kept")) own.kept = this.outside.kept(project, pack) ?? {};
+		// A new file gets none of their ids: a clip that an undo brings back would play it.
+		if (name === "media.add") own.kept = { ...own.kept, removed: this.outside.removed(project).map(({ file }) => file.id) };
 		if (things.has("library")) own.library = this.outside.library(pack) ?? {};
 		if (things.has("packs") && name.endsWith(".panel")) this.packs.readForPage();
 		if (things.has("templates")) {
