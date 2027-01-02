@@ -42,9 +42,10 @@ const POP_PAST = Math.max(...POP);
 const BLUR = 0.2;
 /** The caret: its width, as a share of the letters' height. */
 const CARET = 0.07;
-/** A line under or through the letters: its thickness, and how far under the base line it lies, as shares of the letters' height. */
-const LINE = 0.065;
-const UNDER = 0.12;
+/** A line under or through the letters: its thickness, as a share of the letters' height. One under them lies that far below the lowest of them. */
+const LINE = 0.07;
+/** One through them ends so far above the base line: this share of what reaches up less this one of what reaches down. Measured from pictures of the first editor. */
+const THROUGH = [0.355, 0.33];
 /**
  * The pen of `write-on`: its width, and how long the outline of a letter is taken to be, as shares of the letters' height.
  * It draws evenly, and after the first part of a letter's way the letter fills in.
@@ -167,6 +168,7 @@ const SETTINGS = [
 	["shadow.blur", 0],
 	["shadow.opacity", 0],
 	["caption.maxWidth", 0],
+	["caption.room", 1],
 	["caption.noOrphan", true],
 	["caption.wordSpacing", 0],
 	["caption.highlightColor", "#ffff00ff"],
@@ -531,7 +533,7 @@ export class Texts {
 		const { rows, share: fitted } = fitWidth > 0 ? this.#inside(style, base, paragraphs, frame) : { rows: paragraphs, share: 1 };
 		const limit = isCaption ? style["caption.maxWidth"] : 0;
 		/** The lines at this share of the size. */
-		const at = (share) => {
+		const at = (share, limit) => {
 			const px = base * share;
 			const spacing = style.letterSpacing * share;
 			this.#use(fontOf(style, px), spacing, style.fontKerning);
@@ -539,13 +541,18 @@ export class Texts {
 			for (const word of rows.flat()) word.width = this.#width(word.text) * word.scale;
 			return { share, px, spacing, space, lines: rows.flatMap((words) => wrapped(words, limit, space, style["caption.noOrphan"])).map((words) => ({ words })) };
 		};
-		let made = at(fitted);
+		let made = at(fitted, limit);
 		if (isCaption) {
-			// A caption keeps its size, but not one at which words of it lie outside of the frame.
+			// A caption keeps its size, but not one at which words of it lie outside of the frame. One that its clip makes smaller has more room.
+			const room = Math.max(1, style["caption.room"]);
 			const isInside = ({ lines, space, px }) =>
-				lines.every(({ words }) => words.reduce((sum, word, i) => sum + word.width + (i ? space * Math.max(word.scale, words[i - 1].scale) : 0), 0) <= frame.width) &&
-				lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px <= frame.height;
-			if (!isInside(made)) made = at(largest(LEAST, 1, (share) => isInside(at(share))) ?? LEAST);
+				lines.every(({ words }) => words.reduce((sum, word, i) => sum + word.width + (i ? space : 0), 0) <= frame.width * room) &&
+				lines.reduce((sum, { words }) => sum + words.reduce((most, { scale }) => Math.max(most, scale), 1), 0) * style.lineHeight * px <= frame.height * room;
+			// Its lines break inside of the frame first: then it loses less of its size.
+			if (!isInside(made)) {
+				const inFrame = Math.min(limit, frame.width * room);
+				made = at(largest(LEAST, 1, (share) => isInside(at(share, inFrame))) ?? LEAST, inFrame);
+			}
 		}
 		const { share, px, spacing } = made;
 		const metrics = this.#ink.measureText("Hg");
@@ -580,7 +587,7 @@ export class Texts {
 					prefix += `${word.text} `;
 				} else {
 					word.at = x;
-					x += word.width + (i < line.words.length - 1 ? made.space * Math.max(word.scale, line.words[i + 1].scale) : 0);
+					x += word.width + (i < line.words.length - 1 ? made.space : 0);
 				}
 			}
 			line.width = isEven && !line.isMixed ? this.#width(whole) : x;
@@ -589,6 +596,8 @@ export class Texts {
 			line.up = Math.max(ascent, reach.actualBoundingBoxAscent || 0) * line.grow;
 			line.down = Math.max(descent, reach.actualBoundingBoxDescent || 0) * line.grow;
 			if (line.isMixed) reorder(line, made.space);
+			// As far as its letters really reach, for the lines under and through them.
+			line.ink = [(reach.actualBoundingBoxAscent || 0) * line.grow, (reach.actualBoundingBoxDescent || 0) * line.grow];
 			line.pitch = style.lineHeight * px * line.grow;
 			line.top = height;
 			line.middle = height + line.pitch / 2;
@@ -603,6 +612,8 @@ export class Texts {
 			line.middle -= height / 2;
 			line.base = line.middle + drop * line.grow;
 			for (const word of line.words) {
+				// Words of two sizes in one line stand middle on middle, and not on one base line.
+				word.base = line.middle + drop * word.scale;
 				// From the left edge of the block; a line from right to left counts from its right end.
 				word.x = line.isRight && !line.isMixed ? line.left + line.width - word.at - word.width : line.left + word.at;
 			}
@@ -642,8 +653,8 @@ export class Texts {
 			reachY = Math.max(reachY, padY + Math.abs(style["background.offsetY"]) + (shape === "word" ? (swell * tall) / 2 : 0));
 		}
 		if (shadowOn) {
-			reachX += Math.abs(style["shadow.offsetX"]) + style["shadow.blur"] * 1.5;
-			reachY += Math.abs(style["shadow.offsetY"]) + style["shadow.blur"] * 1.5;
+			reachX += Math.abs(style["shadow.offsetX"]) + style["shadow.blur"] * 3;
+			reachY += Math.abs(style["shadow.offsetY"]) + style["shadow.blur"] * 3;
 		}
 		const halfW = Math.max(-made.left, made.left + made.width) + reachX + 2;
 		const inkUp = lines.reduce((m, l) => Math.max(m, l.up - l.base, l.base + l.down), made.height / 2);
@@ -749,8 +760,8 @@ export class Texts {
 				for (const along of runs) for (const line of lines) {
 					if (!line.words.length) continue;
 					const thick = px * LINE * line.grow;
-					if (decoration.includes("underline")) bars.push([line.left + along, line.base + px * UNDER * line.grow, line.width, thick]);
-					if (decoration.includes("line-through")) bars.push([line.left + along, line.base - made.ascent * 0.32 * line.grow, line.width, thick]);
+					if (decoration.includes("underline")) bars.push([line.left + along, line.base + line.ink[1] + thick, line.width, thick]);
+					if (decoration.includes("line-through")) bars.push([line.left + along, line.base - line.ink[0] * THROUGH[0] + line.ink[1] * THROUGH[1] - thick, line.width, thick]);
 				}
 			const caret = this.#caret(made, style, layer, pieces);
 			if (caret) bars.push(caret);
@@ -775,7 +786,7 @@ export class Texts {
 			main.save();
 			main.shadowColor = style["shadow.color"];
 			main.globalAlpha = clamp01(style["shadow.opacity"]);
-			main.shadowBlur = style["shadow.blur"] * q;
+			main.shadowBlur = 2 * style["shadow.blur"] * q;
 			main.shadowOffsetX = style["shadow.offsetX"] * q + far;
 			main.shadowOffsetY = style["shadow.offsetY"] * q;
 			main.drawImage(scratch, 0, 0, w, h, -far, 0, w, h);
@@ -838,7 +849,6 @@ export class Texts {
 		const gone = now?.leaves ? 1 - now.share : now?.share;
 		const howFar = (unit) => clamp01((gone - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
 		for (const line of lines) {
-			const base = line.base;
 			const { middle } = line;
 			for (const word of line.words) {
 				if (word.isCut || word.text === "") continue;
@@ -850,7 +860,7 @@ export class Texts {
 					text: word.text,
 					x: line.isRight && !line.isMixed ? word.x + word.width : word.x,
 					isRight: line.isRight && !line.isMixed ? true : RIGHT_TO_LEFT.test(word.text) && line.isMixed,
-					base,
+					base: word.base,
 					size: word.scale,
 					cx: word.x + word.width / 2,
 					cy: middle,
@@ -1048,12 +1058,11 @@ function largest(low, high, fits) {
 
 /** Words, each with its `width`, in rows of at most `limit` pixels, or in one when that is 0. With `isPaired` the last row has no single word when the one before it fits beside it. */
 function wrapped(words, limit, space, isPaired) {
-	const gap = (a, b) => space * Math.max(a.scale, b.scale);
 	const rows = [[]];
 	let width = 0;
 	for (const word of words) {
 		const row = rows[rows.length - 1];
-		const wider = row.length ? width + gap(row[row.length - 1], word) + word.width : word.width;
+		const wider = row.length ? width + space + word.width : word.width;
 		if (limit > 0 && row.length && wider > limit) rows.push([word]);
 		else row.push(word);
 		width = rows[rows.length - 1] === row ? wider : word.width;
@@ -1061,7 +1070,7 @@ function wrapped(words, limit, space, isPaired) {
 	const [before, last] = rows.slice(-2);
 	if (isPaired && last?.length === 1 && before.length > 1) {
 		const moved = before[before.length - 1];
-		if (moved.width + gap(moved, last[0]) + last[0].width <= limit) last.unshift(before.pop());
+		if (moved.width + space + last[0].width <= limit) last.unshift(before.pop());
 	}
 	return rows;
 }
@@ -1127,7 +1136,7 @@ function reorder(line, space) {
 	for (let k = 0; k < seen.length; k++) {
 		const word = words[seen[k]];
 		word.at = x;
-		x += word.width + (k < seen.length - 1 ? space * Math.max(word.scale, words[seen[k + 1]].scale) : 0);
+		x += word.width + (k < seen.length - 1 ? space : 0);
 	}
 	line.width = x;
 }
