@@ -27,7 +27,9 @@ const forScreen = (light) =>
 		"format=gbrpf32le",
 		"zscale=p=bt709",
 		"tonemap=mobius:param=0.7:desat=0:peak=5",
-		"zscale=t=bt709:m=bt709:r=tv",
+		// Browsers show the numbers of a video as those of the screen, whose curve is this one. With that of a camera it would be darker.
+		"zscale=t=iec61966-2-1:m=bt709:r=tv",
+		"setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709",
 	].join();
 /** Without the filter for that (an FFmpeg of somebody's own) the colours are at least read as what they are. */
 const PLAIN = "scale=in_color_matrix=bt2020:out_color_matrix=bt709";
