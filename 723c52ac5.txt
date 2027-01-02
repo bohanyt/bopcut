@@ -1,4 +1,4 @@
-try-w7-box 723c52ac5e9ab03631e1fea9def3ec3cd2ee9376 running 2027-01-02T04:25:04Z -
+try-w7-box 723c52ac5e9ab03631e1fea9def3ec3cd2ee9376 green 2027-01-02T04:25:04Z 2027-01-02T04:35:20Z
 green check 8s
 green packages beside the page 0s
 green native animation sound 27s
@@ -27,3 +27,4 @@ green subject phone 68s
 green subject fonts 18s
 green subject stills 27s
 green subject parts 32s
+green host and server 604s
