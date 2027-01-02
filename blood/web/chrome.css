@@ -4,6 +4,20 @@
    them, and nothing here. */
 
 :root { --letters: system-ui, sans-serif; } /* Others in most styles: letters/letters.js. */
+/* What warns or takes something away, readable on a dark and on a light ground. */
+body { --bad: color-mix(in srgb, #ee5b50 78%, var(--ink)); --on-accent: #fff; }
+/* Words on the colour of what is chosen: white on a dark one, black on a light one. */
+@supports (color: oklch(from red l 0 0)) { body { --on-accent: oklch(from var(--accent) clamp(0.16, (0.64 - l) * 1000, 1) 0 0); } }
+
+/* Every list that opens has the same arrow, whatever ground it stands on (home.css has the same) */
+select {
+	appearance: none;
+	padding-inline-end: 28px !important;
+	text-overflow: ellipsis;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 9l-6 6-6-6'/%3E%3C/svg%3E") !important;
+	background-position: right 8px center !important;
+	background-repeat: no-repeat !important;
+}
 
 .room, #bar, #path, #details, #menu, #tile-menu, #scene-card, #dialog, #like, #cameras, #icons, #pauses, #swap, #save-it, #template, #again, #keys, #projects, #export, #versions, #rules, #storage, #links, #small, #away, #waiting, #changes, .coming {
 	color: var(--ink);
@@ -413,7 +427,7 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 		linear-gradient(to right, transparent calc(var(--level, 0) * 100%), var(--field) 0),
 		linear-gradient(to right, #4caf7a 75%, #d8b13f 0 94%, #ee5b50 0);
 }
-.levels:is(#bar *, #player *) .meter.over { color: #ff7a70; }
+.levels:is(#bar *, #player *) .meter.over { color: var(--bad); }
 .levels .meter-row { min-width: 34px; justify-content: flex-end; }
 .levels .meter-row small { display: none; }
 .levels .meter-row b { font-weight: 400; }
@@ -709,8 +723,8 @@ body:is([data-hand="slip"], [data-hand="slide"]) #surface { cursor: ew-resize; }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) header { display: flex; align-items: center; flex: none; padding: var(--gap) var(--gap) var(--gap) var(--dialog-pad); border-bottom: 1px solid var(--line); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) h2 { flex: 1; margin: 0; font: 600 var(--text) var(--letters); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) :is(p, h3) { margin: 0; font: 400 var(--quiet-text) var(--letters); }
-:is(#keys, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
-:is(#keys, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key):hover { background: var(--button-hover); }
+:is(#keys, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .switch) { height: var(--control); padding: 0 var(--edge); border-radius: var(--radius); background: var(--button); }
+:is(#keys, #projects, #export, #versions, #rules, #storage, #links) button:not(.signed, .key, .switch):hover { background: var(--button-hover); }
 :is(#keys, #projects, #export, #versions, #rules, #storage, #links) button[aria-disabled="true"] { opacity: var(--off); }
 
 #keys .list { flex: 1; min-height: 0; padding: var(--gap); overflow-y: auto; scrollbar-color: var(--menu-line) transparent; }
@@ -835,7 +849,7 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #versions li button:not(.signed, .key):hover { background: var(--menu-hover); }
 #versions li .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 #versions li .side { flex: none; color: var(--quiet); font-size: var(--quiet-text); }
-#versions li.text { padding: var(--gap); color: var(--quiet); font-size: var(--quiet-text); }
+#versions li.text { padding: var(--gap) calc(var(--dialog-pad) - var(--gap)); color: var(--quiet); font-size: var(--quiet-text); }
 #versions footer { display: flex; align-items: center; flex: none; gap: var(--edge); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
 #versions footer .line { flex: 1; min-width: 0; color: var(--quiet); }
 
@@ -875,10 +889,10 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #export progress::-webkit-progress-bar { background: none; }
 #export progress::-webkit-progress-value { background: var(--accent); }
 #export progress::-moz-progress-bar { background: var(--accent); }
-#export button.go:not(.signed, .key), #head [data-key="export"] { flex: none; padding: 0 var(--dialog-pad); border-radius: var(--radius); background: var(--accent); font-weight: 600; }
+#export button.go:not(.signed, .key), #head [data-key="export"] { flex: none; padding: 0 var(--dialog-pad); border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-weight: 600; }
 #export button.go:not(.signed, .key):hover, #head [data-key="export"]:hover { background: color-mix(in srgb, var(--accent) 86%, #fff); }
 #head [data-key="export"][aria-disabled="true"] { opacity: var(--off); background: var(--accent); }
-#export button.go.stops:not(.signed, .key) { background: var(--button); }
+#export button.go.stops:not(.signed, .key) { background: var(--button); color: var(--ink); }
 #export button.go:disabled { opacity: var(--off); }
 #head [data-key="export"] { margin-inline-start: var(--gap); }
 
@@ -892,6 +906,8 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 /* The sizes stand under each other, and the buttons end where the total does. */
 #storage h3 + ul button { min-width: 88px; margin-inline-end: calc(var(--dialog-pad) - var(--gap)); }
 #storage h3 + ul li:not(:has(button)) .side { margin-inline-end: calc(88px + var(--dialog-pad) + 2px); }
+/* No button in the whole list: the sizes stand under those of the projects. */
+#storage h3 + ul:not(:has(button)) li .side { margin-inline-end: calc(var(--control) + 2px); }
 /* The sizes stand in one column, also of the open project, which has no button. */
 #storage .tools { justify-content: flex-end; width: var(--control); }
 #storage footer { display: flex; align-items: center; flex: none; gap: var(--edge); min-height: var(--control); padding: var(--edge) var(--dialog-pad); border-top: 1px solid var(--line); }
@@ -973,5 +989,5 @@ li.project :is(.facts > :not(:first-child), .hour)::before { content: "·"; marg
 #opening .buttons:not([hidden]) { display: flex; gap: var(--gap); }
 #opening button { height: var(--control); padding: 0 var(--dialog-pad); border: 0; border-radius: var(--radius); background: var(--button); color: inherit; font: inherit; }
 #opening button:hover { background: var(--button-hover); }
-#opening button.go { background: var(--accent); font-weight: 600; }
+#opening button.go { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 #opening button:focus-visible { outline: 1.5px solid var(--focus); outline-offset: 1px; }

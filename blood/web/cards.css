@@ -2,7 +2,7 @@
    cards and the timeline; here is what the page lays into them. Everything stands under `.cards`, which the body has only
    in a style with cards. Colours come from the theme as in chrome.css. */
 
-.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--header)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--header)); --soft-ink: color-mix(in srgb, var(--accent) 88%, var(--ink)); --border: var(--line); }
+.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--header)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--header)); --soft-ink: color-mix(in srgb, var(--accent) 76%, var(--ink)); --border: var(--line); }
 
 /* The header stands on the window itself. */
 .cards #head { gap: 4px; padding: 2px 12px 0; background: none; border: 0; }
@@ -30,7 +30,7 @@
 @media (max-width: 1000px) { #head .ai .word { display: none; } }
 .saved svg { width: 14px; height: 14px; }
 .saved i { width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: currentColor; }
-.saved[data-now="lost"] { color: #ee5b50; }
+.saved[data-now="lost"] { color: var(--bad); }
 /* A button that opens a list has an arrow behind its word. */
 .cards :is(#head [data-key="frame"], #player :is([data-key="sharp"], [data-key="closer"]))::after { content: ""; width: 5px; height: 5px; margin: -3px 0 0 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); opacity: 0.8; }
 .cards #head [data-key="frame"] { display: inline-flex; align-items: center; height: 28px; padding: 0 8px; color: var(--quiet); font: 400 12.6px var(--letters); }
@@ -123,16 +123,17 @@
 /* The name of the open scene as the tab of the timeline, and the time beside the ruler. */
 .tops:is([data-style="premiere-pro"], [data-style="after-effects"], [data-style="davinci-resolve"]) #path { gap: 4px; padding: 0 8px; background: var(--strip); }
 .tops #path .text[data-key="here"] { display: inline-flex; align-items: center; height: 100%; padding: 0 2px; color: var(--ink); font: 400 12px var(--letters); box-shadow: inset 0 -2px 0 var(--ink); }
-.tops[data-style="davinci-resolve"] #path .text[data-key="here"] { padding: 0 10px; color: var(--accent); box-shadow: none; }
+.tops[data-style="davinci-resolve"] #path .text[data-key="here"] { padding: 0 10px; color: var(--soft-ink); box-shadow: none; }
 .tops[data-style="after-effects"] #path .text[data-key="here"]::before { content: ""; width: 7px; height: 7px; margin-right: 6px; background: #c9ad7f; }
 .cards #corner { flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 0 12px; background: none; }
 .cards #corner .time.now { color: var(--accent); font: 500 14px var(--letters); font-variant-numeric: tabular-nums; }
 .tops[data-style="davinci-resolve"] #corner { align-items: center; }
 .tops[data-style="davinci-resolve"] #corner .time.now { color: var(--ink); font-size: 15px; }
 .cards #corner .small { color: var(--quiet); font: 400 9.5px var(--letters); }
-.tops #stage .title { color: var(--ink); font: 400 12px var(--letters); }
+.tops #title:not([role]) { padding: 0 var(--edge); }
+.tops :is(#title, #stage) .title { color: var(--ink); font: 400 12px var(--letters); }
 .tops:is([data-style="premiere-pro"], [data-style="after-effects"]) #stage .title { display: inline-flex; align-items: center; height: 100%; box-shadow: inset 0 -2px 0 var(--ink); }
-.tops[data-style="davinci-resolve"] #stage .title { color: var(--accent); }
+.tops[data-style="davinci-resolve"] #stage .title { color: var(--soft-ink); }
 .tops[data-style="davinci-resolve"] #stage .time { flex: 1 0 0; font: 400 12px var(--letters); font-variant-numeric: tabular-nums; }
 .tops[data-style="davinci-resolve"] #stage .time[data-key="now"] { text-align: right; }
 .tops[data-style="davinci-resolve"] #stage .space { display: none; }
@@ -165,7 +166,9 @@
 @container (width < 540px) { .cards #player :is([data-key="to-start"], [data-key="to-end"]) { display: none; } }
 .tops #player [data-key="play"] svg { fill: currentColor; }
 .cards #player .time { flex: none; margin-right: -4px; color: var(--quiet); font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
-.cards #player .time.now { color: var(--accent); }
+.cards #player .time.now { color: var(--soft-ink); }
+/* As far from the time of the playhead as its own line is from the number behind it. */
+.cards #player .time.now + .time { margin-left: -8px; }
 .panel button.tile.found .face { box-shadow: 0 0 0 3px var(--accent); }
 .cards #player [data-key="view"] { position: static; }
 .cards #player :is([data-key="sharp"], [data-key="closer"]) { display: inline-flex; align-items: center; justify-content: center; height: 32px; min-width: 60px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--button); font: 400 12.6px var(--letters); }
@@ -191,20 +194,25 @@
 .cards :is(#menu, #tile-menu) button { height: 30px; padding: 0 8px; border-radius: 6px; font-size: 12.6px; }
 .cards :is(#menu, #tile-menu) button:is(:hover, :focus-visible, [aria-expanded="true"]):not([aria-disabled="true"]) { background: var(--button); }
 .cards #menu { overflow: visible; }
-#menu .drawn { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--quiet); }
+#menu .drawn { flex: none; margin-inline-end: 4px; display: grid; place-items: center; width: 14px; height: 14px; color: var(--quiet); }
 #menu .drawn svg, #menu [aria-haspopup] .side svg { width: 14px; height: 14px; }
 #menu:not(:has(.drawn svg)) .drawn { display: none; }
 #menu .side { font-size: 11px; letter-spacing: 0.04em; }
 #menu .side + .side { margin-left: 8px; }
-#menu [data-key="delete"], #menu [data-key="delete"] .drawn { color: #ee5b50; }
+#menu [data-key="delete"], #menu [data-key="delete"] .drawn { color: var(--bad); }
 #menu .beside { position: fixed; box-sizing: border-box; min-width: 200px; max-width: min(300px, 100vw); max-height: 100dvh; overflow-y: auto; padding: 6px 8px; border: 1px solid var(--menu-line); border-radius: 10px; background: var(--menu); box-shadow: 0 6px 18px rgb(0 0 0 / 0.4); }
 #menu .beside[hidden] { display: none; }
 .cards .panel { padding: 12px; }
 .cards .panel :is(input[type="text"], input[type="search"], textarea, select, .box) { border-color: transparent; border-radius: 8px; background: var(--button-hover); }
-.cards .panel .choice select { padding: 0 34px 0 12px; background: var(--button-hover) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 9l-6 6-6-6'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.cards .panel .choice select { padding: 0 12px; }
 .cards .panel .buttons button { height: 30px; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .cards .panel .buttons button:hover { background: var(--button); }
+.cards .panel button.pick:not([aria-pressed="true"]) { height: 30px; border: 1px solid var(--line); border-radius: 8px; background: none; }
+.cards .panel button.pick:not([aria-pressed="true"]):hover { background: var(--button); }
+/* Four of a kind: two and two, and not one alone under three. */
+.cards .panel .buttons:has(> [data-key^="voice:"]) { display: grid; grid-template-columns: 1fr 1fr; }
 .cards .panel button.signed { border: 0; }
+.cards .panel :is(.search input, input[type="search"]) { height: 30px; }
 
 /* The grips of the cards, and where one would land. */
 #cards[hidden], #card-lands[hidden], .card-grip[hidden] { display: none; }
@@ -237,24 +245,24 @@
 #bin-head .orders [aria-checked="true"] { color: var(--soft-ink); }
 #bin-head .look { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 0; }
 #bin-head label { position: relative; flex: 1 1 128px; min-width: 128px; }
-#bin-head label svg { position: absolute; top: 7px; left: 10px; width: 14px; height: 14px; color: var(--quiet); }
-#bin-head input { box-sizing: border-box; width: 100%; height: 28px; padding: 0 10px 0 32px; border: 0; border-radius: 8px; background: var(--button-hover); color: var(--ink); font: 400 12.6px var(--letters); }
+#bin-head label svg { position: absolute; top: 8px; left: 10px; width: 14px; height: 14px; color: var(--quiet); }
+#bin-head input { box-sizing: border-box; width: 100%; height: 30px; padding: 0 10px 0 32px; border: 0; border-radius: 8px; background: var(--button-hover); color: var(--ink); font: 400 12.6px var(--letters); }
 #bin-head input:focus-visible { outline: 1px solid var(--accent); }
 #bin-head .kinds { display: flex; gap: 2px; }
-#bin-head .kinds button { height: 28px; padding: 0 8px; border-radius: 5.6px; background: none; color: var(--quiet); font-size: 11.5px; }
+#bin-head .kinds button { height: 30px; padding: 0 8px; border-radius: 5.6px; background: none; color: var(--quiet); font-size: 11.5px; }
 #bin-head .kinds button:hover { color: var(--ink); }
 #bin-head .kinds button[aria-checked="true"] { color: var(--ink); background: var(--button-pressed); }
 #bin-head .web { display: grid; gap: 6px; margin: 0; padding: 10px 12px 0; }
 #bin-head .web .line { display: flex; gap: 4px; }
-#bin-head .web input { flex: 1; min-width: 0; height: 32px; padding: 0 12px; }
-#bin-head .web button.signed { flex: none; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 8px; }
+#bin-head .web input { flex: 1; min-width: 0; padding: 0 12px; }
+#bin-head .web button.signed { flex: none; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px; }
 #bin-head .web button.signed:disabled { opacity: 0.5; }
 #bin-head .web .filters { display: flex; gap: 4px; }
 #bin-head .web .filters button { flex: 1; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--quiet); font-size: 11.5px; }
 #bin-head .web .filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); }
 #bin-head .web p { margin: 0; color: var(--quiet); font-size: 11.5px; line-height: 1.4; }
-/* The files themselves: a picture of 112 points with its length at the left, and its name under it. */
-.cards #bin .tiles { grid-template-columns: repeat(auto-fill, 112px); gap: 16px; }
+/* The files themselves, over the whole width: a picture with its length at the left, and its name under it. */
+.cards #bin .tiles { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; }
 .cards #bin .tile .face { border-radius: 5px; }
 .cards #bin .tile .face .side { right: auto; left: 4px; background: rgb(0 0 0 / 0.7); font: 400 11.5px/16px var(--letters); }
 .cards #bin .tile .face .add { top: auto; bottom: 4px; }
@@ -309,11 +317,11 @@
 .settings-list > .quick + section { border-top: 0; }
 .settings-list .quick .panel .buttons button { display: flex; align-items: center; gap: 7px; }
 .settings-list .quick .panel .buttons svg { flex: none; width: 15px; height: 15px; }
-.settings-list .quick .panel { padding: 10px 12px; }
+.settings-list .quick .panel { padding: 10px 16px; }
 /* On the screen of a small laptop they would stand over most of the settings. */
 @media (max-height: 800px) {
 	.settings-list > .quick { position: static; }
-	.settings-list .quick .panel { padding: 8px; }
+	.settings-list .quick .panel { padding: 8px 16px; }
 	.settings-list .quick .panel .buttons button { gap: 5px; height: 28px; padding: 0 8px; }
 }
 .settings-list .quick .panel .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -354,7 +362,7 @@
 :is(#voice-before, #voice-during) p { margin: 0; line-height: 1.4; }
 :is(#voice-before, #voice-during) p:empty { display: none; }
 :is(#voice-before, #voice-during) .quiet { color: var(--quiet); }
-:is(#voice-before, #voice-during) .trouble { color: #ff7a70; }
+:is(#voice-before, #voice-during) .trouble { color: var(--bad); }
 :is(#voice-before, #voice-during) .over { display: grid; gap: 6px; }
 :is(#voice-before, #voice-during) select { box-sizing: border-box; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; }
 :is(#voice-before, #voice-during) .tick { display: flex; align-items: flex-start; gap: 8px; line-height: 1.4; }
@@ -400,7 +408,7 @@
 
 /* A field that looks for something is as wide as the tab, and says itself what to type. */
 .cards .panel .field.wide .name { display: none; }
-.cards .panel .field.wide > input { grid-column: 1 / -1; height: 34px; padding: 0 12px; border-radius: 8px; }
+.cards .panel .field.wide > input { grid-column: 1 / -1; height: 30px; padding: 0 12px; border-radius: 8px; }
 
 /* Texts as tiles, each in its style. */
 /* The captions: every choice under its name, and the button that makes them last. */
@@ -479,7 +487,7 @@
 .script small { margin-right: 12px; font: 400 0.55em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; vertical-align: middle; opacity: 0.7; }
 .script form { display: flex; flex: 1; flex-direction: column; gap: 8px; min-height: 0; padding: 12px; }
 .script p { margin: 0; color: var(--quiet); line-height: 1.45; }
-.script .told { color: #ee5b50; }
+.script .told { color: var(--bad); }
 .script textarea { flex: 1; min-height: 120px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--button); color: var(--ink); font: 400 13px/1.5 var(--letters); resize: none; user-select: text; }
 .script textarea:focus-visible { outline: none; border-color: var(--accent); }
 .script .buttons { display: flex; justify-content: flex-end; gap: 8px; }
@@ -562,7 +570,7 @@
 #scene-card .tools { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 4px; }
 #scene-card .tool { height: 32px; padding: 0 9px; }
 #scene-card .tool .sign, #scene-card .line .sign { width: 16px; height: 16px; }
-#scene-card .tool[data-key="delete"] { color: #ee5b50; }
+#scene-card .tool[data-key="delete"] { color: var(--bad); }
 #scene-card .line { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; color: var(--quiet); font-size: 13px; }
 #scene-card :is(input, select) { box-sizing: border-box; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--button-hover); color: var(--ink); font: 400 13px var(--letters); }
 #scene-card input:not([type="color"]) { min-width: 0; padding: 0 8px; }

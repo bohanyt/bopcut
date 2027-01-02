@@ -142,6 +142,8 @@ export default async function (_, check, { steps }) {
 		await page.press("Storage", "#menu");
 		await tab.locator("#storage li.project").first().waitFor();
 		equal(await tab.locator("#storage li.project").first().getByRole("button").evaluateAll((all) => all.map((one) => one.ariaLabel.split(":")[0]).join()), "Delete", "its buttons");
+		const ends = await tab.locator("#storage li .side").evaluateAll((all) => all.filter((one) => one.textContent && one.checkVisibility()).map((one) => Math.round(one.getBoundingClientRect().right)));
+		if (ends.length < 2 || new Set(ends).size > 1) throw Error(`the sizes end at ${ends.join(", ")}, not under each other`);
 		await page.look("storage");
 		await page.key("Escape");
 	});

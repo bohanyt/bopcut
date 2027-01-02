@@ -118,6 +118,49 @@ export default async function (page, check, { steps }) {
 		await tab.locator('#bin-head [data-key="view"]').click();
 	});
 
+	await check("on a small laptop a press on a tab of the settings brings its panel to the top", async () => {
+		await tab.setViewportSize({ width: 1366, height: 768 });
+		await settle({ style: "capcut" });
+		const clip = await page.clip("Reaction");
+		await page.click(clip.x + 20, clip.y + clip.height / 2);
+		await page.wait(300);
+		for (const feature of ["animation", "sound", "place"]) {
+			await tab.locator(`#title [data-key="${feature}"]`).click();
+			const above = () => tab.evaluate((feature) => {
+				const list = document.querySelector("#settings .settings-list");
+				return Math.round(list.querySelector(`[data-feature="${feature}"]`).getBoundingClientRect().top - list.getBoundingClientRect().top);
+			}, feature);
+			// It glides there: wait until it stands.
+			let [before, now] = [null, await above()];
+			while (now !== before) {
+				await page.wait(250);
+				[before, now] = [now, await above()];
+			}
+			// The first one has the quick tools over it, and the list begins with them.
+			const first = feature === "place" ? await tab.evaluate(() => document.querySelector("#settings .quick")?.offsetHeight ?? 0) : 0;
+			if (Math.abs(now - first) > 2) throw Error(`${feature} begins ${now} points under the top of the list, not ${first}`);
+		}
+	});
+
+	await check("the files reach from one edge of the bin to the other, and every field to search in is as high", async () => {
+		const { bin, first, last, heights } = await tab.evaluate(() => {
+			const edge = (element) => element.getBoundingClientRect();
+			const tiles = document.querySelector("#bin .tiles");
+			const columns = getComputedStyle(tiles).gridTemplateColumns.split(" ").map(Number.parseFloat);
+			const gap = Number.parseFloat(getComputedStyle(tiles).columnGap);
+			return {
+				bin: edge(document.querySelector("#bin")).width,
+				first: edge(tiles).left - edge(document.querySelector("#bin")).left,
+				last: edge(tiles).width - columns.reduce((sum, one) => sum + one + gap, -gap),
+				heights: [...document.querySelectorAll('#bin-head input[type="search"]')].filter((field) => field.checkVisibility()).map((field) => edge(field).height),
+			};
+		});
+		if (Math.abs(last) > 1) throw Error(`${last} points stay empty beside the files, in a bin ${bin} wide that begins at ${first}`);
+		equal(new Set(heights).size, 1, `heights of the fields: ${heights.join()}`);
+		await settle();
+		await tab.setViewportSize({ width: 1440, height: 900 });
+	});
+
 	await check("the zoom follows its slider", async () => {
 		const wide = (await page.clip("Reaction")).width;
 		const { x, y, width, height } = await boxOf('#bar input[type="range"]');
