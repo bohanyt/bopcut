@@ -72,4 +72,5 @@ green sources cutout 99s
 green sources export 7s
 green sources sound 23s
 green sources formats 15s
+green sources look 48s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
