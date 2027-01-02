@@ -45,3 +45,6 @@ red subject scrub 244s
     | 6 checks, 2 failed, 121 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green sources look 59s
 green sources show 75s
+green sources shapes 28s
+green sources server 4s
+green sources letgo 15s
