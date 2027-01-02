@@ -39,8 +39,12 @@ try {
 	const seen = { plain: await secondsOf("a.mp4", false), gently: await secondsOf("b.mp4", true) };
 	const wire = await tab.context().newCDPSession(tab);
 	await wire.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-	const other = await tab.context().newPage();
-	await other.bringToFront();
+	// Another tab comes before it; where that hides nothing, the window is made small.
+	const whole = await chrome.newBrowserCDPSession();
+	const { targetInfo } = await wire.send("Target.getTargetInfo");
+	const { targetId } = await whole.send("Target.createTarget", { url: "about:blank", browserContextId: targetInfo.browserContextId, newWindow: false });
+	await whole.send("Target.activateTarget", { targetId });
+	await new Promise((done) => setTimeout(done, 1000));
 	const isHidden = () => tab.evaluate(() => document.hidden);
 	if (!(await isHidden())) {
 		const { windowId } = await wire.send("Browser.getWindowForTarget");
