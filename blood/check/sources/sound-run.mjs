@@ -147,33 +147,6 @@ try {
 	const robot = await tab.evaluate((x) => window.check.live(x), { sounds: [tone([[0, 1, 0], [4, 1, 4]], { settings: { audioEffect: "robot", audioEffectAmount: 50 } })], from: 0, seconds: 1.2 });
 	t.check(robot.worst < 1e-3 && robot.compared > 20000 && robot.loudest > 0.05, "a robot sounds the same played as in an export", `at most ${robot.worst.toExponential(1)} apart, ${robot.compared} samples compared, the loudest is ${robot.loudest.toFixed(3)}`);
 
-	// Somebody turns a clip down, and off, while it plays: no step in the wave.
-	// Pieces of the mix meet where the wave is at its top.
-	const loud = (gain) => tone([[0, gain, 1 / 1760], [4, gain, 4 + 1 / 1760]]);
-	const turns = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0.1)], [loud(1)], []] });
-	t.check(turns.most < 1.5 * step && turns.levels.some((v) => Math.abs(v - AMP) < 0.001) && turns.levels.some((v) => Math.abs(v - AMP / 10) < 0.001) && turns.levels.at(-2) === 0, "another volume while it plays comes without a click", `steps up to ${(turns.most / step).toFixed(2)} of the tone's own, levels ${turns.levels.map((v) => v.toFixed(3)).join(" ")}`);
-
-	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
-	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
-	const all = await read("long.wav");
-	t.check(all.lengths.join() === Array(7).fill(480000).join() && all.off < 1e-4 && all.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${all.lengths.join(", ")}, at most ${all.off.toExponential(1)} from the tone it should be`);
-	const inner = await read("long.wav", { from: 8.5, to: 21 });
-	t.check(inner.lengths.join() === "480000,120000" && inner.off < 1e-4, "and so has a part of it", `${inner.lengths.join(", ")}, at most ${inner.off.toExponential(1)} off`);
-	const own = await read("tone44.wav");
-	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
-	for (const name of ["clicks.m4a", "clicks.mp3"]) {
-		const small = await read(name, { level: 0.4 });
-		const [second, near] = [small.rate, small.rate / 1000];
-		t.check([0.5, 1, 1.5, 2].every((want) => small.clicks.some((at) => Math.abs(at - want * second) <= near)), `${name}: measured, clicks of a compressed file are within a millisecond of their place`, `${small.clicks.join(" ")} at ${small.rate}`);
-	}
-	// Who speaks in a 5.1 recording is in the middle: a pause is looked for in what one hears.
-	const middle = await read("six.wav", { hz: 500 });
-	t.check(middle.tone.every((v) => Math.abs(db(v / 0.1) + 3) < 0.3), "measured, the voice in the middle of six channels is there on both sides", `${middle.tone.map((v) => db(v / 0.1).toFixed(1)).join(" and ")} dB`);
-
-	// A recording with a damaged place is heard before and behind it, and what listens is told.
-	const hurt = await read("hurt.m4a");
-	const silent = hurt.levels.map((x, i) => [x, i]).filter(([x]) => x < 0.05).map(([, i]) => i);
-	t.check(hurt.lengths.join() === "480000,480000,480000,480000" && hurt.faults.length > 0 && silent.length <= 6 && silent.every((at) => at > 15 && at < 25) && hurt.progress === 1, "a file with a damaged place is heard around it", `damaged near ${hurt.faults.map((x) => x.toFixed(1)).join(", ")} s, silent in the seconds ${silent.join(", ")}`);
 	const four = { ...tone([[0, 0.5, 0], [4, 0.5, 4]]), clip: "c2" };
 	const through = await tab.evaluate((x) => window.check.live(x), { sounds: [four], from: 0, seconds: 3.9, stops: [1400, 2000] });
 	t.check(through.worst < 1e-4 && through.late === 0 && through.compared > 150000, "a page that can do nothing for 2 seconds in the middle has made enough sound before", `${through.compared} samples compared, at most ${through.worst.toExponential(1)} apart (at ${through.worstAt.toFixed(2)} s), ${through.late} pieces late`);
@@ -196,6 +169,44 @@ try {
 	// The clicks would begin at 1 s; their file comes a second later than that.
 	const alone = await tab.evaluate((x) => window.check.live(x), { sounds: [four, { clip: "c1", name: "clicks.wav", points: [[1, 0.001, 1], [4, 0.001, 4]] }], from: 0, seconds: 3, slow: { "clicks.wav": 2200 } });
 	t.check(alone.worst < 0.0011 && alone.compared > 100000, "a file that is slow to come holds no other sound up", `at most ${alone.worst.toExponential(1)} apart (at ${alone.worstAt.toFixed(2)} s)`);
+
+	// Somebody turns a clip down, and off, while it plays: no step in the wave.
+	// Pieces of the mix meet where the wave is at its top.
+	const loud = (gain) => tone([[0, gain, 1 / 1760], [4, gain, 4 + 1 / 1760]]);
+	const turns = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0.1)], [loud(1)], []] });
+	t.check(turns.most < 1.5 * step && turns.levels.some((v) => Math.abs(v - AMP) < 0.001) && turns.levels.some((v) => Math.abs(v - AMP / 10) < 0.001) && turns.levels.at(-2) === 0, "another volume while it plays comes without a click", `steps up to ${(turns.most / step).toFixed(2)} of the tone's own, levels ${turns.levels.map((v) => v.toFixed(3)).join(" ")}`);
+
+	// Silent, a sound is still on the timeline.
+	const mute = await tab.evaluate((x) => window.check.turns(x), { sounds: [loud(1)], then: [[loud(0)], [loud(1)]] });
+	t.check(mute.most < 1.5 * step && mute.levels.some((v) => v === 0) && mute.levels.some((v) => Math.abs(v - AMP) < 0.001), "a volume of nothing while it plays comes without a click", `steps up to ${(mute.most / step).toFixed(2)} of the tone's own, levels ${mute.levels.map((v) => v.toFixed(3)).join(" ")}`);
+
+	// Somebody listens, thinks for a while and goes on: what was decoded before meets what is decoded now.
+	for (const name of ["nine.webm", "nine.m4a", "nine.mp3"]) {
+		const on = await tab.evaluate((x) => window.check.again(x), { sounds: [{ clip: "c1", name, points: [[0, 1, 0], [9, 1, 9]] }], waits: 3300, from: 4.2, seconds: 3.5 });
+		t.check(on.most < 1.5 * on.loudest * ((2 * Math.PI * 440) / 48000) && on.loudest > 0.05, `${name}: played on after a pause it has no click`, `steps up to ${(on.most / (on.loudest * ((2 * Math.PI * 440) / 48000))).toFixed(2)} of the tone's own`);
+	}
+
+	// A file that is only measured is read without a mix, in pieces of ten seconds: nothing may be missing where two meet.
+	const read = (name, how) => tab.evaluate(([name, how]) => window.check.pieces(name, how), [name, how]);
+	const all = await read("long.wav");
+	t.check(all.lengths.join() === Array(7).fill(480000).join() && all.off < 1e-4 && all.progress === 1, "a file that is measured has each of its samples once, in its place", `pieces of ${all.lengths.join(", ")}, at most ${all.off.toExponential(1)} from the tone it should be`);
+	const inner = await read("long.wav", { from: 8.5, to: 21 });
+	t.check(inner.lengths.join() === "480000,120000" && inner.off < 1e-4, "and so has a part of it", `${inner.lengths.join(", ")}, at most ${inner.off.toExponential(1)} off`);
+	const own = await read("tone44.wav");
+	t.check(own.rate === 44100 && own.lengths.join() === "176400" && own.off < 1e-4, "at the rate of the file", `${own.rate}: ${own.lengths.join()}, at most ${own.off.toExponential(1)} off`);
+	for (const name of ["clicks.m4a", "clicks.mp3"]) {
+		const small = await read(name, { level: 0.4 });
+		const [second, near] = [small.rate, small.rate / 1000];
+		t.check([0.5, 1, 1.5, 2].every((want) => small.clicks.some((at) => Math.abs(at - want * second) <= near)), `${name}: measured, clicks of a compressed file are within a millisecond of their place`, `${small.clicks.join(" ")} at ${small.rate}`);
+	}
+	// Who speaks in a 5.1 recording is in the middle: a pause is looked for in what one hears.
+	const middle = await read("six.wav", { hz: 500 });
+	t.check(middle.tone.every((v) => Math.abs(db(v / 0.1) + 3) < 0.3), "measured, the voice in the middle of six channels is there on both sides", `${middle.tone.map((v) => db(v / 0.1).toFixed(1)).join(" and ")} dB`);
+
+	// A recording with a damaged place is heard before and behind it, and what listens is told.
+	const hurt = await read("hurt.m4a");
+	const silent = hurt.levels.map((x, i) => [x, i]).filter(([x]) => x < 0.05).map(([, i]) => i);
+	t.check(hurt.lengths.join() === "480000,480000,480000,480000" && hurt.faults.length > 0 && silent.length <= 6 && silent.every((at) => at > 15 && at < 25) && hurt.progress === 1, "a file with a damaged place is heard around it", `damaged near ${hurt.faults.map((x) => x.toFixed(1)).join(", ")} s, silent in the seconds ${silent.join(", ")}`);
 
 	const info = await tab.evaluate(() => window.check.describe("media", "sound.mp4"));
 	t.check(info && info.channels >= 1 && Math.abs(info.seconds - 3) < 0.1, "what the sound of a file is like", JSON.stringify(info));

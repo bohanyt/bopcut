@@ -222,14 +222,14 @@ export class Texts {
 	painted = 0;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
+	/** Whether it is painted with the quick pen: see `penOf`. */
+	isQuick = false;
+	/** Whether something was, since a picture that stands still was drawn. */
+	hasQuick = false;
 	/** The text somebody types in on the picture: `{ clip, words }`. `words` is what it says where the project still has others, as nothing at all, or null. */
 	typedIn = null;
 	/** That text as it was asked for last: see `written`. */
 	#seen = null;
-	/** Whether it is painted with the quick pen: see `penOf`. */
-	isQuick = false;
-	/** Whether something ever was. */
-	hasQuick = false;
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	/** Goes up with each font of a mask that came, or could not come: its letters may look different now. */

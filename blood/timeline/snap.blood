@@ -28,6 +28,20 @@ pub struct SnapTo {
     pub words: bool = true
     /// Tracks whose words don't count.
     pub wordless: Vec<str> = []
+    /// What only asks for the point nearest to one of these times, at most `reach` from it, gets the points around them alone.
+    pub near: Vec<tempo.Time> = []
+    pub reach: tempo.Time = tempo.Time.ZERO
+}
+
+/// Words pull from a quarter of the way to the next one, so the words up to this many times the reach say how far.
+priv const AROUND: i64 = 6
+
+/// Whether anything from `from` to `to` is close enough to matter.
+priv fn is_near(to: SnapTo, from: tempo.Time, until: tempo.Time) -> bool {
+    if to.near.is_empty() { return true }
+    let room = to.reach.ticks * AROUND
+    for x in to.near { if until.ticks >= x.ticks - room && from.ticks <= x.ticks + room { return true } }
+    false
 }
 
 /// All times to stick to, in the order in which they win when two are as near.
@@ -36,9 +50,10 @@ pub fn snap_points(s: project.Scene, how: How, to: SnapTo) -> Vec<SnapPoint> {
     for place in s.track_places() {
         let t = s.track_at(place) ?? continue
         for c in t.clips {
-            if !to.clips || is_moving(c, to.moving) { continue }
-            out.push(SnapPoint { time: c.start, kind: .Start, clip: .Some(c.id.clone()) })
-            out.push(SnapPoint { time: c.end(), kind: .End, clip: .Some(c.id.clone()) })
+            let (starts, ends) = (is_near(to, c.start, c.start), is_near(to, c.end(), c.end()))
+            if !to.clips || !(starts || ends) || is_moving(c, to.moving) { continue }
+            if starts { out.push(SnapPoint { time: c.start, kind: .Start, clip: .Some(c.id.clone()) }) }
+            if ends { out.push(SnapPoint { time: c.end(), kind: .End, clip: .Some(c.id.clone()) }) }
         }
     }
     if to.playhead is .Some(time) { out.push(SnapPoint { time, kind: .Playhead }) }
@@ -65,6 +80,7 @@ priv fn word_points(s: project.Scene, how: How, to: SnapTo) -> Vec<SnapPoint> {
         let t = s.track_at(place) ?? continue
         if t.hidden || to.wordless.contains(t.id) { continue }
         for c in t.clips {
+            if !is_near(to, c.start, c.end()) { continue }
             let .Text(.Some(caption)) = c.content else { continue }
             if c.hidden || (caption.approximate && !caption.words.any({ x => x.approximate })) || (if to.trims { to.moving.contains(c.id) } else { is_moving(c, to.moving) }) { continue }
             for word in caption.words {

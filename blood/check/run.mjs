@@ -8,7 +8,7 @@
 //   PART=1/3     only the first of three parts of the subjects, for machines that share the work
 //   NO_GPU=1     hides WebGPU from the page, for a computer without a graphics card. The subjects of
 //                `DRAWN` below need WebGPU, and only run when they are named
-//   FILM         for `film`, `cameras`, `parts`, `motions`, `daily-film`, `stills`, `waved`, `soundwork`, `dropped`, `stored`, `heard-words`, `upright`, `together-film`, `alone`, `kept`, `kept-list`, `visitor`, `firefox`, `shortest` and `from-link`: a video of 6 seconds, red, green and blue for 2 seconds each
+//   FILM         for `film`, `cameras`, `parts`, `motions`, `daily-film`, `stills`, `waved`, `soundwork`, `dropped`, `stored`, `heard-words`, `upright`, `together-film`, `alone`, `kept`, `kept-list`, `visitor`, `firefox`, `shortest`, `weak` and `from-link`: a video of 6 seconds, red, green and blue for 2 seconds each
 //   SITE         for `alone`, `kept`, `kept-list` and `visitor`: the folder of app/pack-web.mjs. Without it the
 //                files as they lie here, and `visitor` fails. SITE_UNDER is one made with `--under try`
 //   BIG          for `large`: a video of about 1 GB and at least 110 seconds

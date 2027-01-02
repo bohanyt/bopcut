@@ -251,6 +251,35 @@ report.turns = (c) =>
 		})(),
 	);
 
+/** Plays, stops, and plays on from `from` after a while, when the decoders are gone: the largest step from one sample to the next then. */
+report.again = (c) =>
+	limited(
+		(async () => {
+			const context = new AudioContext({ sampleRate: RATE });
+			const [tap, blocks] = await tapOf(context);
+			const mix = mixOf(c, { context, output: () => tap });
+			await mix.play(0);
+			await new Promise((done) => setTimeout(done, 1000));
+			mix.stop();
+			await new Promise((done) => setTimeout(done, c.waits));
+			mix.rest();
+			blocks.length = 0;
+			await mix.play(c.from);
+			await new Promise((done) => setTimeout(done, c.seconds * 1000));
+			mix.stop();
+			await new Promise((done) => setTimeout(done, 100));
+			let [most, loudest, last] = [0, 0, null];
+			for (const { left } of blocks) for (const x of left) {
+				if (last !== null) most = Math.max(most, Math.abs(x - last));
+				loudest = Math.max(loudest, Math.abs(x));
+				last = x;
+			}
+			mix.close();
+			await context.close();
+			return { most, loudest };
+		})(),
+	);
+
 /** A node that passes sound on and keeps every block of it, with the frame it began at. */
 async function tapOf(context) {
 	const code = `class Tap extends AudioWorkletProcessor { process(inputs) { const i = inputs[0]; if (i[0]) this.port.postMessage({ frame: currentFrame, left: i[0].slice(), right: (i[1] ?? i[0]).slice() }); return true; } } registerProcessor("tap", Tap);`;

@@ -51,7 +51,7 @@ jobs:
       - name: Install the browser driver, the file reader, fonts and a software Vulkan
         run: |
           npm install --silent --ignore-scripts --prefix "$RUNNER_TEMP/driver" playwright-core@1.57.0 mediabunny@1.41.0
-          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation fonts-noto-core fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ffmpeg
+          sh "$GITHUB_WORKSPACE/blood/check/packages.sh" fonts-liberation fonts-inter fonts-noto-core fonts-noto-color-emoji mesa-vulkan-drivers libvulkan1 ffmpeg
           fc-cache -f > /dev/null || true
           google-chrome --version || true
           ffmpeg -version | head -1 || true

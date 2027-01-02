@@ -47,11 +47,13 @@ test "the first picture starts the main track, wherever it is let go" {
     assert look(after(s, let_go(s, steady(), mut fresh(), clip, "t")?)?) == "text t: w 0-5\nmain m: n1 0-2"
 }
 
-/// The frame after the first picture of this size came, as "1080x1920".
-priv fn framed(p: project.Project, width: f64, height: f64, still: bool) -> str fails { project.Refused } {
+/// The frame and the rate after the first video came, as "1080x1920 30".
+priv fn framed(p: project.Project, width: f64, height: f64, rate: f64) -> str fails { project.Refused } { after_file(p, width, height, rate, false)? }
+priv fn framed_still(p: project.Project, width: f64, height: f64) -> str fails { project.Refused } { after_file(p, width, height, 0.0, true)? }
+priv fn after_file(p: project.Project, width: f64, height: f64, rate: f64, still: bool) -> str fails { project.Refused } {
     let to = p.clone()
-    let _ = to.apply_all(frame_after_file(p, 0, width, height, still))?
-    "${to.settings.canvas.width.to_i64()}x${to.settings.canvas.height.to_i64()}"
+    let _ = to.apply_all(frame_after_file(p, 0, width, height, rate, still))?
+    "${to.settings.canvas.width.to_i64()}x${to.settings.canvas.height.to_i64()} ${to.settings.fps.per_second().to_i64()}"
 }
 
 priv fn untouched(scene: str) -> project.Project {
@@ -60,24 +62,31 @@ priv fn untouched(scene: str) -> project.Project {
     p
 }
 
-test "the first picture of a project gives it its frame, until somebody chooses one" {
+test "the first video of a project gives it its shape, 1080 at most, until somebody chooses a frame" {
     let p = untouched("main m:\naudio x: s 0-5")
-    assert framed(p, 1080.0, 1920.0, false)? == "1080x1920" && framed(p, 3840.0, 2160.0, false)? == "3840x2160"
+    assert framed(p, 1080.0, 1920.0, 0.0)? == "1080x1920 30" && framed(p, 720.0, 1280.0, 0.0)? == "720x1280 30"
+    assert framed(p, 2160.0, 3840.0, 0.0)? == "1080x1920 30" && framed(p, 3840.0, 2160.0, 0.0)? == "1920x1080 30" && framed(p, 3440.0, 1440.0, 0.0)? == "2580x1080 30"
     // An odd side can't be written as a video.
-    assert framed(p, 887.0, 1919.0, false)? == "886x1918"
+    assert framed(p, 887.0, 1919.0, 0.0)? == "886x1918 30"
     // A photo is larger than a film, a small one smaller, and a banner says nothing of the film.
-    assert framed(p, 3024.0, 4032.0, true)? == "1080x1440" && framed(p, 200.0, 200.0, true)? == "1080x1080" && framed(p, 1000.0, 200.0, true)? == "1920x1080"
+    assert framed_still(p, 3024.0, 4032.0)? == "1080x1440 30" && framed_still(p, 200.0, 200.0)? == "1080x1080 30" && framed_still(p, 1000.0, 200.0)? == "1920x1080 30"
     p.settings.canvas_chosen = true
-    assert framed(p, 1080.0, 1920.0, false)? == "1920x1080"
-    assert framed(untouched("main m: a 0-2"), 1080.0, 1920.0, false)? == "1920x1080"
+    assert framed(p, 1080.0, 1920.0, 60.0)? == "1920x1080 30"
+    assert framed(untouched("main m: a 0-2"), 1080.0, 1920.0, 60.0)? == "1920x1080 30"
 }
 
-test "a frame that stands was chosen, also in a project from before that does not say so" {
-    for scene in ["main m:", "main m:\naudio x: s 0-5"] {
-        let p = untouched(scene)
-        p.settings.canvas = project.Size { width: 1080.0, height: 1920.0 }
-        assert framed(p, 1920.0, 1080.0, false)? == "1080x1920"
-    }
+test "the film has the usual rate that is nearest to that of its first video" {
+    let p = untouched("main m:")
+    for (rate, film) in [(23.976f64, 24i32), (25.0, 25), (29.97, 30), (28.4, 30), (50.0, 50), (59.94, 60), (57.1, 60), (240.0, 60), (15.0, 24)] { assert framed(p, 1920.0, 1080.0, rate)? == "1920x1080 $film" }
+    assert after_file(p, 1000.0, 1000.0, 60.0, true)? == "1080x1080 30"
+}
+
+test "a frame from before, that somebody must have chosen, stays, and one that a file gave does not" {
+    let p = untouched("main m:\naudio x: s 0-5")
+    p.settings.canvas = project.Size { width: 1080.0, height: 1920.0 }
+    assert framed(p, 1920.0, 1080.0, 60.0)? == "1080x1920 30"
+    p.settings.original_canvas = .Some(p.settings.canvas)
+    assert framed(p, 1280.0, 720.0, 0.0)? == "1280x720 30"
 }
 
 test "a cut of its own takes the frame of its first picture for itself" {
@@ -86,9 +95,9 @@ test "a cut of its own takes the frame of its first picture for itself" {
     cut.id = "cut"
     cut.is_main = false
     p.scenes.push(move cut)
-    let _ = p.apply_all(frame_after_file(p, 1, 1080.0, 1920.0, false))?
-    assert p.settings.canvas.width == 1920.0 && p.scenes[1].canvas is .Some(size) && size.width == 1080.0
-    assert frame_after_file(p, 1, 640.0, 640.0, false).is_empty()
+    let _ = p.apply_all(frame_after_file(p, 1, 1080.0, 1920.0, 60.0, false))?
+    assert p.settings.canvas.width == 1920.0 && p.settings.fps == tempo.Rate.AT_30 && p.scenes[1].canvas is .Some(size) && size.width == 1080.0
+    assert frame_after_file(p, 1, 640.0, 640.0, 0.0, false).is_empty()
 }
 
 test "the frame of the project stays while another cut shows something in it" {
@@ -97,7 +106,7 @@ test "the frame of the project stays while another cut shows something in it" {
     cut.id = "cut"
     cut.is_main = false
     p.scenes.push(move cut)
-    assert framed(p, 1080.0, 1920.0, false)? == "1920x1080"
+    assert framed(p, 1080.0, 1920.0, 60.0)? == "1920x1080 30"
     p.scenes[1].canvas = .Some(project.Size { width: 1080.0, height: 1080.0 })
-    assert framed(p, 1080.0, 1920.0, false)? == "1080x1920"
+    assert framed(p, 1080.0, 1920.0, 60.0)? == "1080x1920 60"
 }

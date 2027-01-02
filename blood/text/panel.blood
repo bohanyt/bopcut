@@ -120,15 +120,15 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
 /// The selected clips that are texts, in the order of time.
 priv fn picked(ask: std.json.DocNode, s: project.Scene) -> Vec<str> fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
-    let ids = feature.set_of(read ?? [])
-    in_time(s, { c => is_text(c) && ids.contains(c.id) })
+    let ids = read ?? []
+    among(s, ids, { c => is_text(c) })
 }
 
 /// Whether clips are selected that a template can be made of.
 priv fn can_be_template(ask: std.json.DocNode, s: project.Scene) -> bool fails { Stop } {
     let read = feature.texts(ask, "clips") catch { wrong => fail stop(wrong.why) }
-    let ids = feature.set_of(read ?? [])
-    !in_time(s, { c => ids.contains(c.id) && (goes_in(c) || c.content is .Compound { .. }) }).is_empty()
+    let ids = read ?? []
+    ids.any({ id => if s.clip(id) is .Some(c) { goes_in(c) || c.content is .Compound { .. } } else { false } })
 }
 
 priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there: Wardrobe, mine: Vec<Mine>, can_save: bool, has_some: bool) {
@@ -141,15 +141,15 @@ priv fn bin_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, there:
     let along = sheet.say("Add words that run along", "Tambah teks jalan")
     sheet.button("ticker", along, true)
     sheet.title("captions", "Captions from speech", "Caption dari ucapan")
-    let has = !in_time(s, { c => is_caption(c) }).is_empty()
+    let has = has_clip(s, { c => is_caption(c) })
     let make = if has { sheet.say("Make captions again", "Buat ulang caption") } else { sheet.say("Add captions", "Buat caption") }
-    sheet.button("caption", make, !in_time(s, { c => !c.hidden && has_voice(p, c) }).is_empty())
+    sheet.button("caption", make, has_clip(s, { c => !c.hidden && has_voice(p, c) }))
     if has {
         let look = sheet.say("Check the words", "Cek kata-katanya")
         sheet.button("review", look, true)
     }
     listen_parts(mut sheet, p, s)
-    if has { count_part(mut sheet, s, in_time(s, { c => is_caption(c) })) } else {
+    if has { count_part(mut sheet, s, s.clips_where({ c => is_caption(c) })) } else {
         let label = sheet.say("Words per caption", "Kata per caption")
         sheet.number("count", label, .Some(usual_count(p).to_f64()), 0.0, COUNT)
     }
@@ -223,7 +223,9 @@ priv fn listen_parts(mut sheet: Sheet, p: project.Project, s: project.Scene) {
     let more = sheet.say("Listen to", "Dengarkan")
     sheet.put("more", "listen", more, feature.Values.new())
     let out = left_out(p, all, [])
-    for i in 0..std.num.min(all.len(), 40) { sheet.toggle("listen:${all[i].file}", played_name(p, s, all[i].file), !out[i]) }
+    let shown = std.num.min(all.len(), 40)
+    let names = names_there(s, [all[i].file.clone() for i in 0..shown])
+    for i in 0..shown { sheet.toggle("listen:${all[i].file}", if names[i].is_empty() { played_name(p, s, all[i].file) } else { names[i].clone() }, !out[i]) }
     sheet.put("end", "listened", "", feature.Values.new())
 }
 
@@ -238,16 +240,29 @@ priv fn played_name(p: project.Project, s: project.Scene, file: str) -> str {
     file.clone()
 }
 
-priv fn name_there(s: project.Scene, file: str) -> str {
-    for id in in_time(s, { c => c.media() == .Some(file) }) {
-        if s.clip(id) is .Some(c) { if !c.name.is_empty() { return c.name.clone() } }
+priv fn name_there(s: project.Scene, file: str) -> str { names_there(s, [file.clone()])[0].clone() }
+
+/// The name of the first clip that plays each of these files and has one, or "": all in one look at the clips.
+priv fn names_there(s: project.Scene, files: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = ["" for _ in files]
+    let starts: Vec<i64> = [0 for _ in files]
+    let places: Map<str, u64> = Map.new()
+    for i in 0..files.len() { places.insert(files[i].clone(), i) }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        for c in t.clips {
+            let i = places.lookup(c.media() ?? continue) ?? continue
+            if c.name.is_empty() || (!out[i].is_empty() && starts[i] <= c.start.ticks) { continue }
+            out[i] = c.name.clone()
+            starts[i] = c.start.ticks
+        }
     }
-    ""
+    out
 }
 
-priv fn count_part(mut sheet: Sheet, s: project.Scene, ids: Vec<str>) {
+priv fn count_part(mut sheet: Sheet, s: project.Scene, clips: Vec<project.ClipPlace>) {
     let most: u64 = 0
-    for id in ids { if s.clip(id) is .Some(c) { most = std.num.max(most, shown_words(c).len()) } }
+    for at in clips { if s.clip_at(at) is .Some(c) { most = std.num.max(most, count_shown(c)) } }
     if most == 0 { return }
     let label = sheet.say("Words per caption", "Kata per caption")
     sheet.number("count", label, .Some(most.to_f64()), 0.0, COUNT)
@@ -285,8 +300,13 @@ priv fn design_label(id: str) -> str {
 
 /// The style that captions have here, or that those to come get.
 priv fn caption_look(p: project.Project, s: project.Scene, there: Wardrobe) -> str {
-    let all = in_time(s, { c => is_caption(c) && !is_alone(c) })
-    if all.get_view(0) is .Some(id) { if s.clip(id) is .Some(c) { return c.params.text(WORN) ?? "" } }
+    let first: Option<project.ClipPlace> = .None
+    let from: i64 = 0
+    for at in s.clips_where({ c => is_caption(c) && !is_alone(c) }) {
+        let c = s.clip_at(at) ?? continue
+        if first.is_none() || c.start.ticks < from { first = .Some(at); from = c.start.ticks }
+    }
+    if first is .Some(at) { if s.clip_at(at) is .Some(c) { return c.params.text(WORN) ?? "" } }
     caption_choice(there) ?? (if is_tall(frame_of(p, s)) { "Bold" } else { "Keyword" })
 }
 
@@ -432,7 +452,8 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
         if other is .Some(fix) { elsewhere_part(mut sheet, s, c, fix) }
         word_parts(mut sheet, c)
     }
-    if spoken && !is_alone(c) && others_of(s, ids).len() > ids.len() {
+    let reached: Vec<project.ClipPlace> = if spoken { reached_from(s, ids) } else { [] }
+    if spoken && !is_alone(c) && reached.len() > ids.len() {
         let hint = sheet.say("Look and place count for all captions", "Tampilan dan posisi berlaku untuk semua caption")
         sheet.put("text", "reach", hint, with_side("quiet"))
         let (apart, are_picked) = own_looks(s, ids)
@@ -456,7 +477,7 @@ priv fn settings_sheet(mut sheet: Sheet, p: project.Project, s: project.Scene, i
     if spoken {
         let important = sheet.say("Important words", "Kata penting")
         sheet.color("important", important, word_of(c, "caption.highlightColor"), false)
-        count_part(mut sheet, s, others_of(s, ids))
+        count_part(mut sheet, s, reached)
     } else { solid_parts(mut sheet, c) }
     sheet.title("place", "Position", "Posisi")
     let y = amount_of(c, DOWN)
@@ -581,10 +602,28 @@ priv fn is_alone(c: project.Clip) -> bool { c.params.flag(ALONE) ?? false }
 
 /// The texts a look goes to: those that are selected, and with a caption all captions of its track.
 priv fn others_of(s: project.Scene, ids: Vec<str>) -> Vec<str> {
+    let found: Vec<(i64, str)> = []
+    for at in reached_from(s, ids) { if s.clip_at(at) is .Some(c) { found.push((c.start.ticks, c.id.clone())) } }
+    found.sort_by({ a, b => a.0.cmp(b.0) })
+    [x.1.clone() for x in found]
+}
+
+/// The same as places, in the order of the tracks.
+priv fn reached_from(s: project.Scene, ids: Vec<str>) -> Vec<project.ClipPlace> {
     let rows: Vec<str> = []
     for id in ids { if s.clip(id) is .Some(c) { if is_caption(c) && !is_alone(c) { rows.push("${s.track_of(id) ?? ""}") } } }
-    let own = feature.set_of(ids)
-    in_time(s, { c => own.contains(c.id) || (is_caption(c) && !is_alone(c) && !is_shut(s, c) && rows.contains(s.track_of(c.id) ?? "-")) })
+    let out: Vec<project.ClipPlace> = []
+    let many: Set<str> = Set.new()
+    if ids.len() > 8 { for id in ids { let _ = many.insert(id.clone()) } }
+    for place in s.track_places() {
+        let t = s.track_at(place) ?? continue
+        let all = !t.locked && rows.contains(t.id)
+        for index in 0..t.clips.len() {
+            let c = t.clips[index]
+            if (all && !c.locked && is_caption(c) && !is_alone(c)) || (if many.is_empty() { ids.contains(c.id) } else { many.contains(c.id) }) { out.push(project.ClipPlace { track: place, index }) }
+        }
+    }
+    out
 }
 
 /// The captions that could have a look of their own, apart from the others of their track: the selected ones, or with one
@@ -594,7 +633,10 @@ priv fn own_looks(s: project.Scene, ids: Vec<str>) -> (Vec<str>, bool) {
     let row = s.track_of(first) ?? return ([], false)
     let all = in_time(s, { c => is_caption(c) && !is_shut(s, c) && s.track_of(c.id) == Option.Some(row) })
     let those: Vec<str> = []
-    if ids.len() > 1 { those = [id.clone() for id in all if ids.contains(id)] } else {
+    if ids.len() > 1 {
+        let picked = feature.set_of(ids)
+        those = [id.clone() for id in all if picked.contains(id)]
+    } else {
         let who = speaker_of(s, first) ?? return ([], false)
         those = [id.clone() for id in all if speaker_of(s, id) == Option.Some(who.clone())]
     }

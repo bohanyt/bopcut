@@ -1,9 +1,10 @@
 // node --test blood/web/host/tests/        (CORE_WASM=path/to/core-check.wasm for the real module)
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { whoOf, whoSent } from "../host.js";
 import { toBloodTest } from "../crash.js";
 import { keep, newestOf, putBack, take, withoutThose } from "../keep.js";
-import { decode, encodeCall, toText } from "../message.js";
+import { decode, encodeCall, toBytes, toText } from "../message.js";
 import { Module } from "../module.js";
 import { makeProject, random, rename } from "./made-up.mjs";
 import { audit, BYTES, loadAgain, makeHost, makeRoom, passOn, REAL, send, startModule, textOf, trapNext } from "./setup.mjs";
@@ -605,4 +606,19 @@ test("what is kept of a history has a limit, and makes room for itself where not
 	// Where a browser lets a page keep nothing there is no storage at all.
 	assert.equal(putBack(null, "now", of([])), false);
 	assert.equal(take(null, "now"), null);
+});
+
+test("whose step it is, is read from its first words, as from all of it", () => {
+	const { log, writers } = makeRoom(makeProject(3), ["tab \"1\" \\ ü"]);
+	const [step] = writers[0].run("Rename", [rename("c1", "B".repeat(2000))]).send;
+	const { step: taken } = log.propose(step);
+	for (const one of [step, taken]) {
+		assert.deepEqual(whoSent(one), { writer: 'tab "1" \\ ü', seq: 1 });
+		assert.deepEqual(whoSent(one), whoOf(one));
+		// Nothing after its beginning is needed.
+		assert.deepEqual(whoSent(toText(one).slice(0, 200)), whoOf(one));
+	}
+	// One that is written another way is read as a whole, and what is no step has nobody.
+	assert.deepEqual(whoSent(toBytes('{ "seq": 4, "writer": "b" }')), { writer: "b", seq: 4 });
+	assert.equal(whoSent(toBytes('{"v":1,"writer":"b"')), null);
 });
