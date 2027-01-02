@@ -118,6 +118,29 @@ export default async function (_, check) {
 		await page.look("exported");
 		return codecs;
 	});
+	await check("a long film is written to the browser's own disk and not into the memory, and is a download like the others", async () => {
+		const room = (from) =>
+			tab.evaluate(async (from) => {
+				const { large } = await import(new URL("./export-room.js", document.querySelector('script[type="module"][src]').src).href);
+				large.from = from;
+				const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("exports", { create: true });
+				const there = [];
+				for await (const [name, file] of folder.entries()) there.push([name, (await file.getFile()).size]);
+				return there;
+			}, from);
+		// Any film is a long one now.
+		equal((await room(0)).length, 0, "files before");
+		await page.press("Export again", "#export");
+		await tab.locator('#export select[aria-label="Size"]').selectOption("540");
+		await page.until(() => /^About/.test(document.querySelector("#export footer .line")?.textContent), "the plan", 40000);
+		const download = tab.waitForEvent("download", { timeout: 120000 });
+		await tab.locator("#export .go").click();
+		const codecs = plays(await (await download).path());
+		await page.until(() => /^Done: .+\.mp4, .+, in your downloads/.test(document.querySelector("#export footer .line").textContent), "where it is", 10000);
+		const there = await room(150e6);
+		equal(there.length === 1 && there[0][1] > 10000, true, `${JSON.stringify(there)}: the file on the disk`);
+		return codecs;
+	});
 	await check("where the browser asks for a place, the file goes there and the page says so", async () => {
 		// The window of the browser itself can't be pressed by a check: a place in the browser's own files stands for it.
 		await tab.evaluate(() => (window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle("trip.mp4", { create: true })));
