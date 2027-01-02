@@ -5,7 +5,7 @@
 //   CORE_WASM=core.wasm node check/random/run.mjs old [MINUTES] the same on the projects of old.mjs, 200 messages on each
 //   CORE_WASM=core.wasm node check/random/run.mjs old NAME TURN one of them again
 // After each message nothing is broken (whole.mjs), a refusal changed nothing, and all copies are the same. At
-// the end the steps go back one by one, each by whom made it, and every project before is there again.
+// the end the steps go back one by one, by the person or each by whom made it, and every project before is there again.
 import { readFileSync } from "node:fs";
 import { makeHost } from "../../web/host/tests/setup.mjs";
 import { filesOf, oldProjects } from "./old.mjs";
@@ -109,14 +109,18 @@ function round({ text, isWhole }, next, told) {
 			need(!wrong.length, () => wrong.slice(0, 3).join("; "));
 			const taken = mayTake(message.name) ? [] : takenBetween(JSON.parse(now), JSON.parse(after));
 			need(!taken.length, () => `a clip is gone: "${taken.join('", "')}"`);
-			steps.push([message.writer, now]);
+			steps.push([message.writer, now, answer.seq]);
 			now = after;
 		}
 		const again = open({ as: "writer", writer: "again" }, now);
 		need(textOf(again) === now, "saved, loaded and saved again it is another file");
+		// A person goes back through all that was done, whoever did it, and an agent through its own. In every other round the
+		// person takes all of it back; else each takes back what it did, by its count: undo alone would mean the last of all.
+		const allByPerson = steps.length % 2 === 0;
 		while (steps.length) {
-			const [writer, was] = steps.pop();
-			const answer = writers.get(writer).undo("strict");
+			const [by, was, seq] = steps.pop();
+			const writer = allByPerson ? "person" : by;
+			const answer = writers.get(writer).undo("strict", allByPerson ? undefined : seq);
 			need(answer.ok, () => `undo ${steps.length + 1} is refused: ${answer.why}`);
 			pass(writer, answer);
 			const back = same("after undo");
