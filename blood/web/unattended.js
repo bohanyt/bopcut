@@ -4,7 +4,6 @@
 import { frozenFilm } from "./bridge.js";
 import { media } from "./media.js";
 import { pauseCopies } from "./small.js";
-import { heldWhile } from "./updates.js";
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 /** The preview draws the film, and is loaded after the page. A hot computer, or one without a card, takes long for it. */
@@ -34,9 +33,8 @@ async function roomFor(name) {
 	return file?.createWritable ? { file, clear: () => folder.removeEntry(name).catch(() => {}) } : { file: null, clear: () => {} };
 }
 
-export const makeAsked = (id, player) => heldWhile("export", made(id, player));
-
-async function made(id, player) {
+/** The server knows by itself that this goes on. Its own browser is ended before it could say that it is over. */
+export async function makeAsked(id, player) {
 	let asked;
 	try {
 		asked = await tell(id);

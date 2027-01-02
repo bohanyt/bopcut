@@ -10,7 +10,7 @@ on:
         description: only these jobs, such as "setup newcomer" (linux, windows, window, safe, setup, newcomer, takeover), or nothing for all
         default: ''
   push:
-    branches: ['blood-host', 'blood-host-*', 'blood-gabung', 'blood-w1-window']
+    branches: ['blood-host', 'blood-host-*', 'blood-gabung']
 
 permissions:
   contents: read

@@ -11,10 +11,11 @@ import { panelIn } from "./panel.js";
 import { givenBy, post, sharedSeat } from "./projects.js";
 import { giving, saveAs } from "./save-as.js";
 import { sign } from "./signs.js";
+import { dropEmpty } from "./sources/target.js";
 import { fileList } from "./wants.js";
 import { pauseCopies } from "./small.js";
 import { clearGround, turnGround } from "./still.js";
-import { asksWhere, chooseInWindow } from "./in-window.js";
+import { asksWhere, chooseInWindow, overInWindow } from "./in-window.js";
 import { holdUpdate } from "./updates.js";
 import { say, sizeOf } from "./words.js";
 
@@ -501,17 +502,14 @@ export function exportDialog(surface, view) {
 			line.textContent = why;
 			if (!dialog.open) note(why);
 		}
-		await dropEmpty(was.file);
+		await notWritten(was.file);
 		return was;
 	}
 
 	/** Takes the file away that was chosen for a film that is not written, when it is new. */
-	async function dropEmpty(file) {
-		try {
-			if ((await file?.getFile())?.size === 0) await file.remove?.();
-		} catch {
-			// It stays empty where the person chose it.
-		}
+	async function notWritten(file) {
+		await dropEmpty(file);
+		overInWindow(file, false);
 	}
 
 	async function goOnWhenFull() {
@@ -656,7 +654,7 @@ export function exportDialog(surface, view) {
 			if (!chosen) return;
 			// It waited, and what it waited with is gone from the timeline.
 			if (!dialog.open) note(line.textContent);
-			return dropEmpty(chosen.file);
+			return notWritten(chosen.file);
 		}
 		// The film is the edit at the press, however long the person takes to choose a file.
 		const { scene } = where();
@@ -708,16 +706,20 @@ export function exportDialog(surface, view) {
 				},
 			});
 			console.info(`Export: ${made.frames} pictures, ${made.plainly ?? 0} of them without a shader; milliseconds: ${Object.entries(made.times ?? {}).map(([what, long]) => `${what} ${Math.round(long)}`).join(", ")}`);
-			last = { how: { ...how, file: file ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
+			const { file: kept, stays } = await overInWindow(file, true);
+			last = { how: { ...how, file: kept ?? new Blob([made.bytes], { type: TYPES[mine.as] }) }, scene, name: mine.file, opened, address: "", comesBack: !dialog.open };
 			if (made.bytes) saveAs(new Blob([made.bytes], { type: TYPES[mine.as] }), mine.file);
-			line.textContent = file
-				? say(`Done: ${file.name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${file.name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
+			line.textContent = kept
+				? say(`Done: ${kept.name}, ${sizeOf(made.size)}, in the folder you chose`, `Selesai: ${kept.name}, ${sizeOf(made.size)}, di folder yang kamu pilih`)
 				: say(`Done: ${mine.file}, ${sizeOf(made.size)}, in your downloads`, `Selesai: ${mine.file}, ${sizeOf(made.size)}, di folder unduhan`);
 			showTexts(mine);
 			const problems = made.notes.map(({ name, problem }) => (name ? `${media.get(name)?.info.name ?? name}: ${problem}` : inWords(problem)));
+			if (stays) problems.unshift(say(`${stays} is open in another program, so it stays as it was`, `${stays} sedang dibuka program lain, jadi tetap yang lama`));
 			line.textContent = [line.textContent, ...new Set(problems.map((problem) => problem.replace(/\.$/, "")))].join(". ");
 			if (!dialog.open) note(line.textContent);
 		} catch (error) {
+			// It may not have got as far as the file.
+			await notWritten(file);
 			line.textContent = writing.signal.aborted ? say("Stopped", "Dihentikan") : inWords(error.message);
 			if (!dialog.open) note(line.textContent);
 		}
