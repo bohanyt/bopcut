@@ -82,4 +82,46 @@ green sources show 71s
 green sources letgo 21s
 green sources server 8s
 green sources keeps 74s
+red sources long 77s
+    ---- log
+    | -rw-r--r-- 1 root root     1370 Jan  2 04:10 moving.gif
+    | -rw-r--r-- 1 root root      470 Jan  2 04:10 moving.webp
+    | -rw-r--r-- 1 root root     2432 Jan  2 04:10 side.mp4
+    | -rw-r--r-- 1 root root    13886 Jan  2 04:10 sound.mp4
+    | -rw-r--r-- 1 root root     7249 Jan  2 04:10 steady.mp4
+    | -rw-r--r-- 1 root root     4075 Jan  2 04:10 steady.webm
+    | -rw-r--r-- 1 root root      259 Jan  2 04:10 still.jpg
+    | -rw-r--r-- 1 root root      133 Jan  2 04:10 still.png
+    | -rw-r--r-- 1 root root   384078 Jan  2 04:10 tone.wav
+    | -rw-r--r-- 1 root root   352878 Jan  2 04:10 tone44.wav
+    | -rw-r--r-- 1 root root     4915 Jan  2 04:10 uneven.mp4
+    |        open for long at 0.19: {}
+    |        open for long at 0.39: {}
+    |        open for long at 0.59: {}
+    |        open for long at 0.72: {}
+    |        open for long at 0.85: {}
+    |        open for long at 0.98: {}
+    | ok     a film of 180 s with 29 cuts is written to a file: 5400 frames in 51.2 s, 106 a second, 14.6 MB; This browser cannot make AAC, so the sound is Opus: some players and phones do not play it.
+    |        milliseconds for a frame: asking 0.28, waiting 1.07, drawing 0.28, reading 0.00, pictures 9.32, encoding 0.09; the sound was done after 32.4 s
+    |        share 0.01, textures 2, textureMB 0, buffers 2, frames 12, sounds 0, bitmaps 0, decoders 3, clocks 0, frameMB 1, moduleMB 1.9, heap 4.73, bytes 30.92, page 229, own 100, shared 1, card 305
+    |        share 0.15, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 5.71, bytes 64.22, page 268, own 137, shared 2, card 418
+    |        share 0.26, textures 2, textureMB 0, buffers 2, frames 78, sounds 0, bitmaps 0, decoders 8, clocks 0, frameMB 6.7, moduleMB 1.9, heap 6.12, bytes 64.22, page 280, own 150, shared 2, card 570
+    |        share 0.34, textures 2, textureMB 0, buffers 2, frames 74, sounds 0, bitmaps 0, decoders 8, clocks 0, frameMB 6.4, moduleMB 1.9, heap 6.25, bytes 64.21, page 279, own 148, shared 2, card 531
+    |        share 0.45, textures 2, textureMB 0, buffers 2, frames 78, sounds 0, bitmaps 0, decoders 8, clocks 0, frameMB 6.7, moduleMB 1.9, heap 6.46, bytes 64.21, page 290, own 159, shared 2, card 531
+    |        share 0.54, textures 2, textureMB 0, buffers 2, frames 78, sounds 0, bitmaps 0, decoders 8, clocks 0, frameMB 6.7, moduleMB 1.9, heap 6.59, bytes 64.21, page 342, own 141, shared 72, card 689
+    |        share 0.62, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 6.73, bytes 64.2, page 497, own 296, shared 72, card 844
+    |        share 0.69, textures 2, textureMB 0, buffers 2, frames 34, sounds 0, bitmaps 0, decoders 4, clocks 0, frameMB 2.9, moduleMB 1.9, heap 6.7, bytes 64.19, page 500, own 299, shared 72, card 815
+    |        share 0.75, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 6.93, bytes 52.28, page 509, own 308, shared 72, card 832
+    |        share 0.82, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 7.02, bytes 52.28, page 516, own 315, shared 72, card 847
+    |        share 0.88, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 7.07, bytes 52.27, page 578, own 376, shared 72, card 932
+    |        share 0.95, textures 2, textureMB 0, buffers 2, frames 74, sounds 0, bitmaps 0, decoders 8, clocks 0, frameMB 6.4, moduleMB 1.9, heap 7.16, bytes 52.28, page 609, own 406, shared 72, card 951
+    | FAILS  the memory stays flat while it is written: 48 looks, grown by: textures 0, textureMB 0, buffers 0, frames 0.81, sounds 0, bitmaps 0, decoders 0.13, moduleMB 0, heap 0.36, page 140.13, card 149.13
+    | ok     the frames that wait to be drawn are never more than the queues of the open decoders: at most 78 frames and 8 decoders; at the least 12
+    | ok     and nothing is left of it after: textures 0, textureMB 0, buffers 0, frames 0, sounds 0, bitmaps 0, decoders 0, clocks 0, frameMB 0
+    | ok     no frame is missing, twice or out of its place: 0 wrong  / 0 wrong 
+    | ok     the film above it is the right frame each time: 0 wrong 
+    | ok     the captions come and go on their frame: 0 wrong 
+    | ok     its sound is as long and as loud as the project says: 180.020 s, level 0.0892, 36 clicks
+    | ok     nothing failed unseen
+    | 1 failed
 note not run here, though their files changed: blood-beside, blood-fonts
