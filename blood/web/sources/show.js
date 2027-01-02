@@ -609,15 +609,6 @@ export class Show {
 		const size = { width: Math.max(1, Math.round(film.width * less)), height: Math.max(1, Math.round(film.height * less)) };
 		const exact = device && new Exact(device, film, { ...size, address: this.#address, space: this.#space, photoBytes: this.#photoBytes });
 		const isHeard = as === "wav" || (sound && as !== "gif");
-		// Plain frames lie in another kind of memory, and an encoder takes their colors another way: a film of both would
-		// turn pale at one of them. They go over a canvas like that of the card, and all are the same.
-		let even = null;
-		const alike = (canvas) => {
-			if (exact.isRead && canvas === exact.canvas) return canvas;
-			even ??= new OffscreenCanvas(width, height).getContext("2d", { alpha: false });
-			even.drawImage(canvas, 0, 0);
-			return even.canvas;
-		};
 		const sounds = isHeard ? soundsOf(film) : null;
 		const mix = isHeard ? new Mix({ address: this.#address, sounds }) : null;
 		try {
