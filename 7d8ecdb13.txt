@@ -23,4 +23,5 @@ green subject chrome 12s
 green subject again 17s
 green subject first 17s
 green server on the real module 244s
+green host: contracts, crash, tests of the features 118s
 note not run here, though their files changed: blood-beside, blood-fonts
