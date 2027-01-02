@@ -59,6 +59,9 @@ function keepChosen(choice) {
 	}
 }
 
+/** A second tap on the button so soon after the first, in milliseconds, is no wish to stop. */
+const TWICE = 500;
+
 /** How much of the film is written, in hundredths, or null while none is. */
 let written = null;
 let tellWritten = () => {};
@@ -126,7 +129,7 @@ export function exportDialog(surface, view) {
 	/** Beside it while a film would be made of small copies: waits for the full versions, or waits no longer. */
 	const later = make("button", { type: "button", className: "later", hidden: true });
 	const go = make("button", { type: "button", className: "go" }, make("span", { className: "label" }));
-	const dialog = make("dialog", { id: "export" }, make("header", {}, title, close), make("div", { className: "inside" }, ready, form, looks, texts), make("footer", {}, line, bar, later, go));
+	const dialog = make("dialog", { id: "export", tabIndex: -1 }, make("header", {}, title, close), make("div", { className: "inside" }, ready, form, looks, texts), make("footer", {}, line, bar, later, go));
 	dialog.setAttribute("aria-labelledby", title.id);
 	line.setAttribute("role", "status");
 	document.body.append(dialog);
@@ -136,6 +139,8 @@ export function exportDialog(surface, view) {
 	let plan = null;
 	/** While a film is written: what stops it, and how far it is. */
 	let writing = null;
+	/** When that began. */
+	let begun = 0;
 	/** While a full version is waited for: `{ opened, scene, file, letGo }`, the project, the scene, and the file that was chosen. */
 	let waiting = null;
 	/** The files that clips of the scene play and that are only here as a small copy yet. */
@@ -615,14 +620,15 @@ export function exportDialog(surface, view) {
 		}
 		draw();
 		dialog.showModal();
-		// Enter exports. The first button of the window is the one that shuts it.
-		if (!writing) go.focus({ preventScroll: true });
+		// The first button of the window is the one that shuts it: Enter is for the export, once that is worked out.
+		dialog.focus({ preventScroll: true });
 		if (writing || waiting) return;
 		try {
 			presets = await ask("export.presets", { scene: where().scene });
 			planning = plans();
 			look();
 			await planning;
+			if (document.activeElement === dialog) go.focus({ preventScroll: true });
 		} catch (error) {
 			line.textContent = error.message;
 		}
@@ -678,6 +684,7 @@ export function exportDialog(surface, view) {
 		if (file === undefined) return;
 		await forget();
 		writing = new AbortController();
+		begun = performance.now();
 		setWritten(0);
 		const letGo = holdUpdate("export");
 		const { opened } = report();
@@ -751,7 +758,7 @@ export function exportDialog(surface, view) {
 	}
 
 	close.addEventListener("click", shut);
-	go.addEventListener("click", () => (writing ? writing.abort() : waiting ? waitNoMore("").then(() => plans()) : write()));
+	go.addEventListener("click", () => (writing ? performance.now() - begun > TWICE && writing.abort() : waiting ? waitNoMore("").then(() => plans()) : write()));
 	later.addEventListener("click", async () => (waiting ? write(await waitNoMore()) : wait()));
 	// Escape. What is being written goes on.
 	dialog.addEventListener("cancel", (event) => {

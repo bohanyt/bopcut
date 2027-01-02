@@ -199,6 +199,12 @@ export function passKeys() {
 			if (name === "backspace" && !tools.has(written(event, name))) name = "delete";
 			const key = written(event, name);
 			const tool = tools.get(key);
+			// It is in no list: the editor knows what it is for. On a control it presses that one.
+			if (key === "enter" && !event.repeat && target.matches?.("#surface, body")) {
+				event.preventDefault();
+				inject(EV.key, 0, CODES.enter, 0);
+				return;
+			}
 			if (!tool) return;
 			const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
 			if (typesIn(target) && tool !== "save") return;

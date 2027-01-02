@@ -360,11 +360,12 @@ pub fn Editor.report(s: Editor) -> [f64; 19] {
     ]
 }
 
-/// Where the last picture or text ends, or the last sound where there is nothing else. An export ends there too.
+/// How much of the scene is shown when it opens: all of it, or only to the last picture or text when a song goes on for
+/// longer than that again. An export ends there too.
 fn Editor.film_end(s: Editor) -> i64 {
     let end: i64 = 0
     for r in s.rows { if !(r.place is .Audio(_)) { end = std.num.max(end, r.end()) } }
-    if end > 0 { end } else { s.length }
+    if end > 0 && s.length > 2 * end { end } else { s.length }
 }
 
 /// The largest step at which so much of the scene takes no more than this share of the view.
