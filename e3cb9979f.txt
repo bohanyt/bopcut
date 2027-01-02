@@ -1,4 +1,4 @@
-try-wtrash e3cb9979fd35cdd6f3127af3c98898b19b46a578 running 2027-01-02T11:09:51Z -
+try-wtrash e3cb9979fd35cdd6f3127af3c98898b19b46a578 red 2027-01-02T11:09:51Z 2027-01-02T11:21:55Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 19s
 green packages beside the page 0s
@@ -18,3 +18,54 @@ green subject menu 11s
 green scripts 57s
 green subject daily-film 92s
 green subject both 33s
+red subject removed (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shots (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject cameras (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject spoken (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject pace (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject kept-list (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject projects (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject motion (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject newcomer (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject phone-windows (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject texts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject fonts (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject shared (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject older (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject agents (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  its changes play, one after another  (waited too long for the second part)  at agents.mjs:451
+    ! FAIL  it goes with the first edit, and says nothing when nothing was changed  (page.evaluate: Target page, context or browser has been closed)  at agents.mjs:458
+    ! FAIL  the line in both languages and sizes, and the earlier versions behind it  (page.setViewportSize: Target page, context or browser has been closed)  at agents.mjs:477
+    ! 19 checks, 3 failed, 52 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    one clip goes back and the others stay, one is kept, and undo has the AI's again
+    |   ok    a clip that the person changed too asks before it goes back, a kept one stays kept, and the list outlives a reload
+    |   ok    the list of changes in both languages and sizes
+    |   ok    what an AI did while the person was away is one line
+    |   FAIL  its changes play, one after another  (waited too long for the second part)  at agents.mjs:451
+    |   FAIL  it goes with the first edit, and says nothing when nothing was changed  (page.evaluate: Target page, context or browser has been closed)  at agents.mjs:458
+    |   FAIL  the line in both languages and sizes, and the earlier versions behind it  (page.setViewportSize: Target page, context or browser has been closed)  at agents.mjs:477
+    |   ok    no errors in the page
+    |   agents took 51.0 s
+    | 
+    | 19 checks, 3 failed, 52 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject finish (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  a transition is put on the cut at the playhead, another one takes its place, and undo takes it off  (page.waitForTimeout: Target page, context or browser has been closed)  at finish.mjs:137
+    ! FAIL  the selected text is kept as a template, and stands in the list with a name  (page.evaluate: Target page, context or browser has been closed)  at finish.mjs:154
+    ! 9 checks, 2 failed, 14 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+    ---- log
+    |   ok    named notes are jumped to and removed
+    |   ok    in and out mark one second, and Shift+Delete takes it out
+    |   ok    a clip snap stops at the cut beside it
+    |   ok    three undos and three redos restore the same project text
+    |   FAIL  a transition is put on the cut at the playhead, another one takes its place, and undo takes it off  (page.waitForTimeout: Target page, context or browser has been closed)  at finish.mjs:137
+    |   FAIL  the selected text is kept as a template, and stands in the list with a name  (page.evaluate: Target page, context or browser has been closed)  at finish.mjs:154
+    |   ok    no errors in the page
+    |   finish took 13.2 s
+    | 
+    | 9 checks, 2 failed, 14 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+not run (time): subject tracks, subject again, subject phone, subject phone-panels, space model, subject many, sources cutout, space letters, subject together-film, subject phone-film, subject lines, subject kept, subject new-voice, subject captions, subject start, subject stored, space film3d, subject film, space building, sources export, space joints, sources process, subject moments, sound, as nodes, subject like, subject waves, subject files, subject rests, sources formats, sources colours, subject panels, sources sound, subject speed, subject graphics, space acted, subject times, space answer, subject marks, subject text, sources server, subject editing, subject sounds, sources text, subject styles, space film, subject dropped, subject clips, subject preview, subject long, sources shapes, sources keeps, space space, space characters, subject chrome, space still, sources hour, subject scenes, sources video, subject words, subject keys, sources look, subject together, subject voices, sources letgo, sound, subject heard-words, subject scrub, subject first, subject stills, subject notes, sources light, sources show, sources pictures, subject cards, space smooth, subject shapes, subject pictures, subject box, sources long, subject away, subject parts
