@@ -484,6 +484,8 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 		Object.assign(out, { text, damaged: whole.at, changed: whole.at });
 	}
 	out.name = String(project?.metadata?.name ?? id);
+	// That editor writes it anew when it opens it.
+	if (project?.version < OPENS[0]) return { ...out, refused: "it was last opened long ago. Open it once in the older editor, and bring it here then" };
 	out.created = project?.metadata?.createdAt;
 	out.rest = await restIn(folder, script, brief);
 	const host = makeHost();

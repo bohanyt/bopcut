@@ -337,6 +337,9 @@ test("a damaged project says why it stays, and a folder is a way to name one", T
 	await writeFile(`${data}/projects/odd/project.json`, '{"metadata":{"name":"Odd"},"scenes":3}');
 	assert.deepEqual(names(await older.look()).sort(), ['A day: "one"', "Odd"]);
 	await assert.rejects(older.take("odd"), { name: "Refusal", message: /^"Odd" can't come over: / });
+	// One that nobody opened there for long: that editor writes it anew when it does.
+	await writeFile(`${data}/projects/odd/project.json`, '{"metadata":{"name":"Odd"},"version":30,"scenes":[]}');
+	await assert.rejects(older.take("odd"), { name: "Refusal", message: /^"Odd" can't come over: it was last opened long ago\. Open it once in the older editor/ });
 	assert.deepEqual((await readdir(root)).filter((name) => !name.startsWith(".")), []);
 	assert.equal((await older.take(`${data}/projects/${id}`)).made, "new", "by its folder");
 	await assert.rejects(older.take(`${await tempRoot()}/projects/${id}x`), /There is no project/, "no folder that the person did not name");

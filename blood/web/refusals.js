@@ -224,6 +224,8 @@ const LINES = {
 	"There are {1} projects \"{2}\" in the older editor. Name one by its folder: {3}.": "Ada {1} proyek \"{2}\" di editor lama. Sebut foldernya: {3}.",
 	"There is no project \"{1}\" in the older editor.": "Proyek itu sudah tidak ada di editor lama.",
 	"The folder of the older editor is not known. The person chooses it under Setup, on the first page.": "Folder editor lama belum ketemu. Pilih di Persiapan, di halaman pertama.",
+	"it was last opened long ago. Open it once in the older editor, and bring it here then": "proyek ini terakhir dibuka lama sekali. Buka sekali di editor lama, lalu bawa ke sini",
+	"its file is damaged there, and there is no earlier version of it": "filenya rusak di sana, dan tidak ada versi sebelumnya",
 	"\"{1}\" can't come over: {2}": "\"{1}\" tidak bisa dibawa ke sini: {2}",
 	"its file is damaged": "filenya rusak",
 	"There is no project in this folder.": "Tidak ada proyek di folder ini.",
