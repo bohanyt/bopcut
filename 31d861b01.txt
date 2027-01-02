@@ -64,3 +64,4 @@ green subject visitor 44s
 green subject files 12s
 green subject graphics 7s
 green subject cards 49s
+green subject heard-words 28s  (second try; the first: FAIL  words come into the open window as they are heard, and the rest can be asked for until all is heard  (the words then: " ", expected "first second")  at heard-words.mjs:211; 11 checks, 1 failed, 15 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz)
