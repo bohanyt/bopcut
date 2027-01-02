@@ -36,7 +36,7 @@ A case may have its own number, with the reason beside it in `cases.mjs`.
 
 ## Other on purpose
 
-- A caption with a word or a line that runs out of the frame gets smaller until it is in. The older editor cuts it off.
+- A caption with a word or a line that runs out of the frame gets other rows, and is smaller where that is not enough, until it is in, also at the largest size its keyframes give it. The older editor cuts it off.
 - A text with a fixed width that is too long at half its size gets more rows. There it runs out of its room.
 - The head `triangle` of an arrow is filled. There one of its sides is missing.
 - The export holds what goes over the top with a limiter that begins 5 ms before a peak; the older one begins 50 ms before.
@@ -45,4 +45,6 @@ A case may have its own number, with the reason beside it in `cases.mjs`.
 
 ## Open
 
+- The line of a mask is mixed with what lies below by the blend mode of its clip. In the older editor only the clip is, and the line lies on top in its own colour. Seen with a mask that has a line, on a clip with a blend mode (`SEED=2`, 10 and 12).
+- Poppins, Montserrat and the other families of this editor that come in one weight stay bold in a plain text when the project was taken over without a network. Nothing asks for the plain one later: adding its file to the project brings it.
 - The box behind a line whose letters or words come in one by one: its right edge is up to 50 pixels elsewhere for half a second, once the first word is there and two others are on their way. With a leaving text it is so at its left edge.
