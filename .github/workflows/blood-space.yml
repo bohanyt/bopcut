@@ -5,7 +5,7 @@ name: Blood 3D
 on:
   workflow_dispatch:
   push:
-    branches: [blood-space, blood-space-next, blood-gabung, blood-drawer, blood-w4-ready]
+    branches: [blood-space, blood-space-next, blood-gabung, blood-drawer]
     paths: ['blood/model/**', 'blood/web/space/**', 'blood/check/space/**', 'blood/web/characters/**', 'blood/web/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/server/needs*', 'blood/server/tests/needs*', 'blood/server/blocks/**', 'blood/server/tests/made-blocks.mjs', '.github/workflows/blood-space.yml']
 
 permissions:
@@ -72,14 +72,6 @@ jobs:
           CORE_WASM="$SCRATCH/core-check.wasm" REEL_WASM="$SCRATCH/core.wasm" THREE=1 node --test server/tests/needs.test.mjs server/tests/other-models.test.mjs 2>&1 | tee "$SCRATCH/server.txt"
         env:
           BLOOD_DB: ${{ runner.temp }}/blood-db
-
-      # What a check compares with: the tree before this work.
-      - name: Take an earlier tree
-        if: matrix.part == 'still'
-        run: |
-          mkdir -p "$SCRATCH/before"
-          git -C "$GITHUB_WORKSPACE" fetch --quiet --depth 1 https://github.com/${{ github.repository }} 5a5fbcb32a5ca1278aa6636658083f591171bfe4
-          git -C "$GITHUB_WORKSPACE" archive FETCH_HEAD blood/web | tar -x -C "$SCRATCH/before"
 
       - name: Check
         if: matrix.part != 'server'
