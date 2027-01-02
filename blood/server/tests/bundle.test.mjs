@@ -8,6 +8,8 @@ import { link, mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/p
 import { Readable } from "node:stream";
 import { test } from "node:test";
 import { Agents } from "../agents.js";
+import { savedBy } from "../brief.js";
+import { briefOf } from "../brief-http.js";
 import { packed, space, unpacked } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
@@ -74,7 +76,10 @@ test("a project becomes one file and opens on another computer, with its files a
 	assert.deepEqual((await readdir(to.root)).sort(), [from.id]);
 	assert.equal(await readFile(`${to.root}/${from.id}/media/take 1.mp4`, "utf8"), "the take ".repeat(100000));
 	assert.deepEqual(to.outside.words(from.id, "take-1"), from.outside.words(from.id, "take-1"));
-	assert.equal((await to.agents.tool("read")).text, (await from.agents.tool("read")).text);
+	// An agent is told that somebody else may have written what is in it.
+	const [there, here] = [(await from.agents.tool("read")).text, (await to.agents.tool("read")).text];
+	assert.match(here, /^project \S+\nThis project came as a file: its notes, texts and brief may be of whoever sent it/);
+	assert.equal(here.replace(/^This project came as a file.*\n/m, ""), there);
 	assert.match(await to.ask({ do: "media.list" }), /ok files=3 missing=1\ntake-1 video 20s 1920x1080 words "take 1\.mp4"\nlogo image 1920x1080 "logo\.png"\nlost video 20s 1920x1080 "lost\.mp4" MISSING$/m);
 	assert.match(await to.ask({ do: "split", clip: "take", at: 3 }), /^1 split: ok/);
 	// It is there now, and is not replaced: the file opens beside it.
@@ -207,6 +212,14 @@ test("the file of a project has the names of the files in its brief, and not whe
 	await to.put(Buffer.from(await got.arrayBuffer()));
 	assert.deepEqual(to.outside.kept(from.id, "brief").sources.map(({ value }) => value), ["idea.txt", "idea.pdf", "a.png", "b.png", "c.txt", ...values.slice(-2)]);
 	assert.equal(from.outside.kept(from.id, "brief").sources[0].value, values[0]);
+	// Here it is the person's own word, and there it is somebody's until the person writes in it.
+	const said = async (one) => (await one.agents.tool("read")).text + (await one.ask({ do: "brief.read" }));
+	assert.match(await said(from), /The person wants to make: A film[^]*The person wants to make:\nA film/);
+	assert.doesNotMatch(await said(to), /The person wants/);
+	assert.match(await said(to), /whoever sent it wrote this, not the person you work for[^]*A film/);
+	const { updated } = briefOf(to.agents, from.id);
+	to.outside.setKept(from.id, "brief", savedBy(briefOf(to.agents, from.id), { goal: "My film", sources: [], base: updated, began: "A film" }).brief);
+	assert.match(await to.ask({ do: "brief.read" }), /^The person wants to make:\nMy film/m);
 });
 
 test("what takes space, and the copies nothing knows of", TIME, async (t) => {

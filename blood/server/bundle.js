@@ -314,6 +314,8 @@ async function checked(list, got, { root, beside, makeHost, facts, has }) {
 			// A file that did not come along has only its name: it is missing, and can be found again.
 			value = { ...value, files: (value.files ?? []).map(sentFile).map(({ path: was, copied: _, ...file }) => (told.has(file.id) ? { ...file, path: `${root}/${id}/media/${told.get(file.id)}`, copied: true } : { ...file, path: basename(String(was ?? "")) })) };
 		}
+		// An agent takes the brief for the person's own words, and these may be somebody else's (brief.js).
+		if (path === "project/kept/brief.json") value = { ...value, sent: true };
 		await mkdir(`${beside}/${path.split("/")[1]}`, { recursive: true });
 		await writeFile(`${beside}/${path.slice(8)}`, JSON.stringify(value));
 	}
