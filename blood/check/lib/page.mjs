@@ -298,6 +298,21 @@ export class EditorPage {
 		}
 	}
 
+	/**
+	 * Milliseconds that the page's own thread had the processor while `run` ran, and its answer: `[ms, answer]`. Other
+	 * programs that run beside the page make the clock go on, and not this.
+	 */
+	async worked(run) {
+		const wire = await this.tab.context().newCDPSession(this.tab);
+		await wire.send("Performance.enable", { timeDomain: "threadTicks" });
+		const now = async () => (await wire.send("Performance.getMetrics")).metrics.find(({ name }) => name === "TaskDuration").value;
+		const before = await now();
+		const answer = await run();
+		const ms = 1000 * ((await now()) - before);
+		await wire.detach();
+		return [ms, answer];
+	}
+
 	/** What the interface tells the page, see `report` in web/bridge.js. */
 	report() {
 		return this.tab.evaluate(() => editor.report());

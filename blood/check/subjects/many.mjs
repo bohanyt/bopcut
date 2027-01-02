@@ -2,6 +2,8 @@ import { equal, sameColor } from "../lib/checks.mjs";
 import { FILM, SIDE } from "../lib/page.mjs";
 import { big, clip, FILES, simple, sound, track } from "../lib/project.mjs";
 
+/** So often `scroll` turns the wheel. */
+export const TURNS = 180;
 /** Turns the wheel once per frame, and measures the work per turn and the time between frames. */
 export async function scroll([x, y]) {
 	const surface = document.getElementById("surface");

@@ -2,7 +2,7 @@
 import { equal } from "../lib/checks.mjs";
 import { FILM, FLOOR, SIDE, SOUND, TITLES } from "../lib/page.mjs";
 import { big, clip, manyTracks, NESTED, SAMPLE, simple, track, video } from "../lib/project.mjs";
-import { scroll } from "./many.mjs";
+import { scroll, TURNS } from "./many.mjs";
 
 export const seconds = 150;
 
@@ -236,7 +236,7 @@ export default async function (page, check) {
 		await tab.mouse.move(...from);
 		await tab.mouse.down();
 		await tab.evaluate(watchFrames);
-		await tab.evaluate(async ([from, to]) => {
+		const [worked] = await page.worked(() => tab.evaluate(async ([from, to]) => {
 			const surface = document.getElementById("surface");
 			for (let i = 1; i <= 120; i++) {
 				await new Promise(requestAnimationFrame);
@@ -246,11 +246,11 @@ export default async function (page, check) {
 				surface.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, isPrimary: true, pointerId: 1, buttons: 1, clientX, clientY }));
 			}
 			await new Promise(requestAnimationFrame);
-		}, [from, to]);
+		}, [from, to]));
 		const seen = await tab.evaluate(() => framesSeen());
 		await tab.mouse.move(...to);
 		await page.wait();
-		return seen;
+		return { ...seen, worked: worked / seen.count };
 	};
 	/** What one picture of it is made of: the message, the frame of the interface, drawing it, and what the page does then. */
 	const parts = (to) =>
@@ -277,7 +277,7 @@ export default async function (page, check) {
 			}
 			return ["message", "frame", "drawing", "page"].map((name, k) => `${name} ${(spent[k] / 20).toFixed(1)}`).join(", ");
 		}, to);
-	const line = (many, { count, work, between }) => `${many} clips, ${count} pictures: work ${told(work)} ms, between them ${told(between)} ms (middle / 95% / worst)`;
+	const line = (many, { count, work, between, worked }) => `${many} clips, ${count} pictures: the processor ${worked.toFixed(1)} ms for each, work ${told(work)} ms, between them ${told(between)} ms (middle / 95% / worst)`;
 
 	await check("pulled over 500 of 600 clips it stays as fast as the screen", async () => {
 		await page.openProject(big(600));
@@ -290,7 +290,8 @@ export default async function (page, check) {
 		if (many < 500) throw Error(`only ${many} clips`);
 		const text = `${line(many, pulled)}; ${made}`;
 		console.log(`  ${text}`);
-		if (pulled.work[0] > 16.7) throw Error(text);
+		// What the processor did for it: the clock also counts the other programs of a busy computer.
+		if (pulled.worked > 16.7) throw Error(text);
 		return text;
 	});
 	await check("with 3,000 clips in view it works too, and what comes after is quick", async () => {
@@ -339,10 +340,10 @@ export default async function (page, check) {
 		await page.wait(300);
 		const text = `${line(many, pulled)}; ${made}; let go ${release.toFixed(0)} ms, a move of the playhead ${going.toFixed(0)}, Delete ${deleted.toFixed(0)}, a move of all of them ${held.toFixed(0)}`;
 		// The same view while it scrolls, with the same clips to draw.
-		const scrolls = await tab.evaluate(scroll, [600, FILM]);
-		console.log(`  ${text}; scrolling there: ${scrolls}`);
-		const usual = Number(/work ([\d.]+)/.exec(scrolls)[1]);
-		if (pulled.work[0] > 2 * usual + 10) throw Error(`${text}; scrolling there: ${scrolls}`);
+		const [worked, scrolls] = await page.worked(() => tab.evaluate(scroll, [600, FILM]));
+		const usual = worked / TURNS;
+		console.log(`  ${text}; scrolling there: the processor ${usual.toFixed(1)} ms for each, ${scrolls}`);
+		if (pulled.worked > 2 * usual + 10) throw Error(`${text}; scrolling there: ${scrolls}`);
 		return text;
 	});
 	await check("no errors in the tab", () => page.noErrors());
