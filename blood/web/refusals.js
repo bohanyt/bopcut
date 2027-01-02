@@ -14,6 +14,8 @@ const LINES = {
 	"The project's folder is gone.": "Folder proyek sudah tidak ada.",
 	"The project could not be written: {1}": "Proyek tidak bisa disimpan: {1}",
 	"{1} Your changes stay in this window and are written as soon as that works again.": "{1} Perubahanmu tetap ada di jendela ini dan disimpan begitu bisa lagi.",
+	"{1} Your changes stay in this window.": "{1} Perubahanmu tetap ada di jendela ini.",
+	"The connection to the server was lost.": "Sambungan ke server terputus.",
 	"Your changes stay in this window and are written as soon as that works again.": "Perubahanmu tetap ada di jendela ini dan disimpan begitu bisa lagi.",
 	"{1} The project can't be loaded until that works again.": "{1} Proyek baru bisa dibuka setelah itu beres.",
 	"Only the version of the editor that wrote this project changes it.": "Proyek ini hanya bisa diubah oleh versi editor yang menulisnya.",

@@ -36,6 +36,7 @@ import { keep, putBack, withoutThose } from "./keep.js";
 import { toBytes, toText } from "./message.js";
 
 const AWAY = "The server refused this step while this window could not hear it.";
+const LOST = "The connection to the server was lost. Your changes stay in this window.";
 const BACK = "The server is heard again. Nothing is lost.";
 
 export class Seat {
@@ -63,6 +64,8 @@ export class Seat {
 	#notLet = null;
 	/** How often in a row it could not listen. Hearing the server ends the row. */
 	#failures = 0;
+	/** Why it is away, as it was told last. */
+	#said = "";
 	/** Whether "offline" was told and "online" not yet. */
 	#away = false;
 	/** What a page before this one kept, until the project is loaded. */
@@ -175,13 +178,15 @@ export class Seat {
 				why = await this.#listen();
 				if (this.#needLoad) why = "load";
 				this.#failures = why === "closed" || why === "failed" ? this.#failures + 1 : 0;
-				if (this.#failures === 1 && !this.stopped) this.#offline(this.#notLet ?? "The connection to the server was lost. Your changes stay in this window.");
+				if (this.#failures === 1 && !this.stopped) this.#offline(this.#notLet ?? LOST);
 				this.#notLet = null;
 			} catch (error) {
 				if (error.kind === "build") return this.#stop("build", error.message);
 				if (["damage", "gone", "notOurs", "call"].includes(error.kind)) return this.#stop(error.kind, error.message);
 				this.#failures += 1;
-				if (this.#failures === 1) this.#offline(error.message);
+				// The server may be there again and the project still not, for another reason.
+				const why = error.kind === "offline" ? LOST : `${error.message} Your changes stay in this window.`;
+				if (this.#failures === 1 || (error.kind !== "offline" && why !== this.#said)) this.#offline(why);
 			}
 			this.online = false;
 			if (this.stopped) break;
@@ -192,6 +197,7 @@ export class Seat {
 
 	#offline(why) {
 		this.#away = true;
+		this.#said = why;
 		this.#tell({ kind: "offline", why });
 	}
 

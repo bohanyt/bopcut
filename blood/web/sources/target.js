@@ -13,6 +13,11 @@ export async function openTarget({ file = null, writable = null } = {}) {
 				throw e;
 			})
 		: writable;
+	/** Does it, and says in plain words when the disk takes no more. */
+	const onDisk = (work) =>
+		Promise.resolve(work).catch((error) => {
+			throw error?.name === "QuotaExceededError" ? Error("The disk is full.", { cause: error }) : error;
+		});
 	const writer = stream?.getWriter ? stream.getWriter() : null;
 	const parts = [];
 	return {
@@ -23,12 +28,12 @@ export async function openTarget({ file = null, writable = null } = {}) {
 			this.size = Math.max(this.size, position + data.byteLength);
 			if (!stream) return void parts.push([position, data.slice()]);
 			const chunk = { type: "write", position, data };
-			await (writer ? writer.write(chunk) : stream.write(chunk));
+			await onDisk(writer ? writer.write(chunk) : stream.write(chunk));
 		},
 		/** The export is whole: the file is closed. What was kept in memory comes back, else null. */
 		async close() {
 			if (stream) {
-				await (writer ? writer.close() : stream.close?.());
+				await onDisk(writer ? writer.close() : stream.close?.());
 				return null;
 			}
 			const bytes = new Uint8Array(this.size);

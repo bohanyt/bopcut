@@ -36,7 +36,7 @@ async function record(page) {
 }
 const endRecord = (page) => page.evaluate(() => void import("/web/recording.js").then(({ recordKey }) => recordKey()));
 const recorderOf = (page) => page.evaluate(() => import("/web/recording.js").then((one) => one.recordingNow()));
-const voiceSays = (page) => page.evaluate(() => [...document.querySelectorAll("#voice-before, #voice-during, #voice-after, #note")].filter((one) => one.offsetParent).map((one) => one.textContent).join(" | "));
+const voiceSays = (page) => page.evaluate(() => [...document.querySelectorAll("#voice-before, #voice-during, #voice-after, #note")].filter((one) => one.checkVisibility()).map((one) => one.textContent).join(" | "));
 
 /** Opens the export of a film for a file in the browser's own folder, and presses it. */
 async function beginExport(page, name = "film.mp4") {
@@ -164,7 +164,7 @@ const PARTS = {
 	async broken(editor) {
 		const id = await editor.make("Whole");
 		const scene = sceneOf(await editor.project(id));
-		const sent = await sendFile(editor, id, "tone.wav", tone(2));
+		const sent = await sendFile(editor, id, "tone.wav", tone(2), "&duration=2");
 		assert.ok(sent.ok, JSON.stringify(sent));
 		// An AI's list: the project is kept as it was before it.
 		await editor.agent("do", { project: id, ops: [{ do: "text.title", text: "Edit 01", start: 1, duration: 0.9 }] });
@@ -288,10 +288,11 @@ const PARTS = {
 			});
 			await says("a file is brought to a nearly full disk", async () => {
 				fill(filler, free(), 60e6);
-				const sent = await sendFile(editor, id, "tone.wav", tone(4));
+				const sent = await sendFile(editor, id, "tone.wav", tone(4), "&duration=4");
 				assert.equal(sent.ok, false);
 				assert.match(sent.why, /disk/);
-				const left = readdirSync(join(editor.folder(id), "media"), { recursive: true });
+				const folder = join(editor.folder(id), "media");
+				const left = existsSync(folder) ? readdirSync(folder) : [];
 				assert.deepEqual(left, [], "something of it stays");
 				return sent.why;
 			});
@@ -308,6 +309,7 @@ const PARTS = {
 				return `"${said}", then ${voices(await editor.project(id))[0].toFixed(1)} s of it`;
 			});
 			await says("an AI's export on a full disk", async () => {
+				room();
 				fill(filler, free(), 60e6);
 				const said = await editor.agent("do", { project: id, ops: [{ do: "export.video" }] }).catch((error) => error.message);
 				assert.match(said, /room on the disk|disk is full/i, said);
@@ -375,7 +377,15 @@ const PARTS = {
 						}
 					}),
 					(async () => {
-						for (const [i, text] of named("AI", 8).entries()) await editor.agent("do", { project: id, ops: [{ do: "text.title", text, start: 500 + i, duration: 0.9 }] });
+						// It is told when somebody was first, and sends the same again.
+						for (const [i, text] of named("AI", 8).entries())
+							for (let tries = 0; ; tries += 1)
+								try {
+									await editor.agent("do", { project: id, ops: [{ do: "text.title", text, start: 500 + i, duration: 0.9 }] });
+									break;
+								} catch (error) {
+									if (tries > 20 || !/send it again/.test(error.message)) throw error;
+								}
 					})(),
 				]);
 				await Promise.all(Object.values(pages).map((page) => page.evaluate(() => Promise.race([window.editor.seat().settled(), new Promise((done) => setTimeout(done, 8000))]))));
@@ -390,7 +400,7 @@ const PARTS = {
 			});
 			await says("one of two deletes what the other changes: it is told, or both hold", async () => {
 				const scene = await one.evaluate(() => window.editor.where().scene);
-				const clip = await one.evaluate(() => JSON.parse(window.editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements).find(({ params }) => params.content === "One 001").id);
+				const clip = await one.evaluate(() => JSON.parse(window.editor.projectText()).scenes[0].tracks.overlay.flatMap(({ elements }) => elements).find(({ params }) => params.content?.startsWith("One ")).id);
 				await Promise.all([
 					one.evaluate(([scene, clip]) => window.editor.seat().run("Delete", [{ do: "removeClip", scene, id: clip }]), [scene, clip]),
 					two.evaluate(([scene, clip]) => window.editor.seat().run("Rename", [{ do: "setClip", scene, id: clip, set: "name", to: "Another name" }]), [scene, clip]),
@@ -589,16 +599,22 @@ const PARTS = {
 			const { id: first } = await state();
 			site.now = "second";
 			const names = [];
+			const versions = join(editor.home, "versions");
 			await says("ended hard 8 times while it fetches and unpacks a version: it starts each time, with the project", async () => {
 				for (let round = 0; round < 8; round += 1) {
 					void say({ look: true }).catch(() => {});
-					await sleep(between(100, 2500));
+					// As soon as something of it is there, and a moment of chance later.
+					await until(() => readdirSync(versions).some((name) => name.startsWith(".")) || readdirSync(versions).length > 2, "the fetching to begin");
+					await sleep(between(0, 250));
 					await editor.kill();
-					names.push(readdirSync(join(editor.home, "versions")).filter((name) => name.startsWith(".")).length);
+					names.push(readdirSync(versions).filter((name) => name.startsWith(".")).length);
+					// One that came all the same goes, for the next round.
+					for (const name of readdirSync(versions)) if (/^900002-/.test(name)) rmSync(join(versions, name), { recursive: true });
 					await editor.start();
 					assert.deepEqual(textsOf(await editor.project(id)), ["Before"]);
 					assert.equal((await state()).id, first);
 				}
+				assert.ok(names.filter(Boolean).length > 2, `something was under way only ${names.filter(Boolean).length} times`);
 				return `something was under way ${names.filter(Boolean).length} times`;
 			});
 			await says("a recording that is not in the project yet lives through the change", async () => {
