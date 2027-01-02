@@ -28,6 +28,7 @@ import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
 import { Refusal } from "./refusal.js";
 import { isDevice } from "./names.js";
+import { read } from "./outside.js";
 import { isNewer, isSent, makeProject } from "./store.js";
 import { examine, shortOf, takeOver } from "./takeover.js";
 import { Versions } from "./versions.js";
@@ -555,11 +556,13 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 			await link(was, is).catch(() => copyFile(was, is));
 		}
 		for (const folder of ["kept", "words"]) {
-			for (const one of await readdir(`${root}/${id}/${folder}`, { withFileTypes: true }).catch(() => [])) {
-				if (!one.isFile() || !one.name.endsWith(".json")) continue;
-				let body = await readFile(`${root}/${id}/${folder}/${one.name}`, "utf8");
-				if (folder === "kept" && one.name === "media.json") {
-					const said = JSON.parse(body);
+			// One that is spoilt or gone may have a copy, which counts then (outside.js).
+			const names = new Set((await readdir(`${root}/${id}/${folder}`).catch(() => [])).map((name) => name.replace(/\.copy$/, "")).filter((name) => name.endsWith(".json")));
+			for (const name of names) {
+				const said = read(`${root}/${id}/${folder}/${name}`);
+				if (!said) continue;
+				let body = JSON.stringify(said);
+				if (folder === "kept" && name === "media.json") {
 					const own = `${root}/${id}/media/`;
 					// Its own files are known by their names: the folder may be written in another way there, or have been moved.
 					const files = (Array.isArray(said.files) ? said.files : []).map((file) => {
@@ -570,7 +573,7 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 					body = JSON.stringify({ ...said, files });
 				}
 				await mkdir(`${beside}/${folder}`, { recursive: true });
-				await writeFile(`${beside}/${folder}/${one.name}`, body);
+				await writeFile(`${beside}/${folder}/${name}`, body);
 			}
 		}
 		// A copy of what somebody else sent is theirs as well.

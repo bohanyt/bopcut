@@ -225,6 +225,19 @@ test("the file of a project has the names of the files in its brief, and not whe
 	assert.match((await to.agents.tool("read", { project: copy })).text, /This project came as a file/);
 });
 
+test("a project whose list of files is spoilt or gone is duplicated with its files", TIME, async (t) => {
+	const from = await film(t);
+	const list = `${from.root}/${from.id}/kept/media.json`;
+	const text = Buffer.from(await fileText(from.root, from.id));
+	const spoils = [() => writeFile(list, '{"files":[{"id"'), () => rm(list)];
+	for (const spoil of spoils) {
+		await spoil();
+		const copy = await duplicate(from.root, from.id, text, []);
+		assert.deepEqual(from.outside.kept(copy, "media").files.map(({ id }) => id).sort(), ["logo", "lost", "take-1"]);
+		assert.ok(from.outside.kept(copy, "media").files.find(({ id }) => id === "logo").path.startsWith(`${from.root}/${copy}/media/`));
+	}
+});
+
 test("what takes space, and the copies nothing knows of", TIME, async (t) => {
 	const from = await film(t);
 	const folder = `${from.root}/${from.id}/media`;
