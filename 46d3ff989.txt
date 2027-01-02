@@ -67,3 +67,4 @@ green sources show 65s
 green sources shapes 19s
 green sources letgo 14s
 green sources server 4s
+green sources cutout 194s  (second try; the first: FAILS  playing, 60 a second: the cutout goes with its picture: 217 of 242 pictures, 211 different ones, at most 0.033 s apart and 0.016 s late, 27 frames open; 1 failed)
