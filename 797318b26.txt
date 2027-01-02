@@ -158,5 +158,6 @@ red subject newcomer 10s
     | 
     | 1 checks, 1 failed, 10 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green subject scenes 20s
+green host: contracts, crash, tests of the features 111s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-beside, blood-fonts, blood-voice
