@@ -107,9 +107,24 @@ priv fn any_action(mut t: std.Tape, s: project.Scene, mut ids: Ids) -> Vec<proje
     }
 }
 
+/// The preview keeps what it knows of the clips from one step to the next; an export opens the saved file. Both show and
+/// play the same.
+priv fn check_shown(mut kept: picture.Picture, p: project.Project, mut t: std.Tape) -> () needs { std.test.Asserts } fails { project.Damage } {
+    let media = picture.Media {}
+    let opened = project.open(project.save(p))?
+    let scene = p.scenes[0].id.clone()
+    for _ in 0..4 {
+        let at = any_time(mut t, 15)
+        assert kept.frame(p, scene, at, media) == picture.frame_at(opened, scene, at, media)
+        let to = at.add(sec(0.25))
+        assert kept.sounds(p, scene, at, to, media) == picture.sounds_in(opened, scene, at, to, media)
+    }
+}
+
 test "any actions leave the timeline in order, and undo gives the first file" (seed: u64, mut t: std.Tape) {
     let p = project_of(busy())
     let first = project.save(p)
+    let shown = picture.Picture.new()
     check_whole(p.scenes[0])
     let writer = project.Client.alone(move p)
     let ids = Ids.new("n")
@@ -120,12 +135,13 @@ test "any actions leave the timeline in order, and undo gives the first file" (s
         let _ = writer.run("step", move edits, .Strict)?
         check_whole(writer.project.scenes[0])
         check_main(was, writer.project.scenes[0])
+        check_shown(mut shown, writer.project, mut t)?
         done += 1
     }
     assert done > 0
     let last = project.save(writer.project)
     assert project.save(project.open(last)?) == last
-    while writer.undo(.Strict)?.is_some() {}
+    while writer.undo(.Strict)?.is_some() { check_shown(mut shown, writer.project, mut t)? }
     assert project.save(writer.project) == first
 }
 
@@ -152,6 +168,7 @@ priv fn any_deep_action(mut t: std.Tape, p: project.Project, mut ids: Ids) -> Ve
 test "any actions with compound clips leave every timeline in order, and undo gives the first file" (seed: u64, mut t: std.Tape) {
     let p = project_of(busy())
     let first = project.save(p)
+    let shown = picture.Picture.new()
     let writer = project.Client.alone(move p)
     let ids = Ids.new("n")
     for _ in 0..8 {
@@ -159,6 +176,7 @@ test "any actions with compound clips leave every timeline in order, and undo gi
         let .Ok(edits) = move (try any_deep_action(mut t, writer.project, mut ids)) else { continue }
         let _ = writer.run("step", move edits, .Strict)?
         check_main(was, writer.project.scenes[0])
+        check_shown(mut shown, writer.project, mut t)?
         for s in writer.project.scenes {
             check_whole(s)
             for place in s.track_places() {
@@ -169,7 +187,7 @@ test "any actions with compound clips leave every timeline in order, and undo gi
     }
     let last = project.save(writer.project)
     assert project.save(project.open(last)?) == last
-    while writer.undo(.Strict)?.is_some() {}
+    while writer.undo(.Strict)?.is_some() { check_shown(mut shown, writer.project, mut t)? }
     assert project.save(writer.project) == first
 }
 
