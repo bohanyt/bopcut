@@ -38,3 +38,20 @@ green sources server 4s
 green sources letgo 15s
 green sources show 69s
 green sources keeps 72s
+red sources long 175s
+    ! FAILS  the memory stays flat while it is written: 56 looks, grown by: textures 0, textureMB 0, buffers 0, frames -0.89, sounds 0, bitmaps 0, decoders 0, moduleMB 0, heap 0.55, page 10.78, card 332.56
+    ! 1 failed
+    ---- log
+    |        share 0.78, minute 3, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 6.96, bytes 52.28, page 575, own 379, shared 76, card 1350
+    |        share 0.85, minute 3, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 7.04, bytes 52.26, page 575, own 379, shared 76, card 1319
+    |        share 0.93, minute 3, textures 2, textureMB 0, buffers 2, frames 56, sounds 0, bitmaps 0, decoders 6, clocks 0, frameMB 4.8, moduleMB 1.9, heap 7.09, bytes 52.28, page 452, own 255, shared 77, card 1349
+    |        share 1, minute 3, textures 2, textureMB 0, buffers 2, frames 34, sounds 0, bitmaps 0, decoders 4, clocks 0, frameMB 2.9, moduleMB 1.9, heap 7.09, bytes 52.26, page 453, own 255, shared 77, card 1350
+    | FAILS  the memory stays flat while it is written: 56 looks, grown by: textures 0, textureMB 0, buffers 0, frames -0.89, sounds 0, bitmaps 0, decoders 0, moduleMB 0, heap 0.55, page 10.78, card 332.56
+    | ok     the frames that wait to be drawn are never more than the queues of the open decoders: at most 78 frames and 8 decoders; at the least 12
+    | ok     and nothing is left of it after: textures 0, textureMB 0, buffers 0, frames 0, sounds 0, bitmaps 0, decoders 0, clocks 0, frameMB 0
+    | ok     no frame is missing, twice or out of its place: 0 wrong  / 0 wrong 
+    | ok     the film above it is the right frame each time: 0 wrong 
+    | ok     the captions come and go on their frame: 0 wrong 
+    | ok     its sound is as long and as loud as the project says: 180.020 s, level 0.0892, 36 clicks
+    | ok     nothing failed unseen
+    | 1 failed
