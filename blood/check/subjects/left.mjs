@@ -157,4 +157,32 @@ export default async function (page, check, { steps }) {
 		await second.tab.waitForFunction((clips) => editor.report().clips === clips, after + 1, { timeout: 4000 });
 		await Promise.all(both.map((one) => one.tab.close()));
 	});
+
+	await check("a page that is loaded again before the project is there still has its history the time after", async () => {
+		const id = await project();
+		const first = await next();
+		await first.openShared(id);
+		const { x, y } = await first.clip("Opening");
+		await first.click(x + 20, y + 30);
+		await first.key("Delete");
+		await first.settled();
+		const after = await countOf(first);
+		const writer = await first.tab.evaluate(() => editor.host().writer);
+		const address = page.tab.url();
+		const elsewhere = new URL("/web/words.js", address).href;
+		await first.tab.goto(elsewhere);
+		// The name of the page is not free yet, as when the one before it takes its time to go.
+		await page.tab.evaluate((name) => new Promise((has) => navigator.locks.request(name, () => (has(), new Promise((done) => (window.letGo = done))))), `editor.writer ${id} ${writer}`);
+		await first.open(address, null);
+		await first.tab.evaluate((id) => void editor.openShared(id), id);
+		await page.wait(700);
+		await first.tab.goto(elsewhere);
+		await page.tab.evaluate(() => window.letGo());
+		await first.open(address, null);
+		await first.openShared(id);
+		await first.key("Control+z");
+		await first.settled();
+		equal(await countOf(first), after + 1, "clips after undo");
+		await first.tab.close();
+	});
 }

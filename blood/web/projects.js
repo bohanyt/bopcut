@@ -17,7 +17,7 @@ import {
 } from "./bridge.js";
 import { readAgain } from "./back.js";
 import { holdClose } from "./before-close.js";
-import { take } from "./host/keep.js";
+import { putBack, take } from "./host/keep.js";
 import { leftBy, Waiting } from "./left.js";
 import { media } from "./media.js";
 import { asKnown, isForServer, openFile, openOrRemake, remaking } from "./open-file.js";
@@ -127,6 +127,8 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 	const host = await newHost();
 	// What the page before this one had not sent yet, when the editor changed to another version.
 	const own = take(storage, id);
+	// The page may be loaded once more before anybody has it.
+	coming = own && { seat: { keep: () => putBack(storage, id, own) }, id };
 	// Or what a tab that is gone could not send any more: that counts more than the history of a page that owes nothing.
 	const left = own?.steps.length ? null : await leftBy(id, (writer) => !!navigator.locks && holdName(`${id} ${writer}`));
 	const found = left ?? own;
