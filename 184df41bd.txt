@@ -13,3 +13,4 @@ green exports 0s
 green frames without a page 1s
 green native agent animation core cutout habits handover looks media model moments picture place project review scenes shapes sound story text timeline 229s
 green page test 2s
+green subject daily 28s
