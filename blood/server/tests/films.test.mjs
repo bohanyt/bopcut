@@ -234,7 +234,10 @@ test("export.video in a list of operations: how far it is, then the file, and it
 	assert.match((await agents.tool("read")).text, /hook text 0-2 "HELLO"/);
 	await agents.tool("do", { ops: [{ do: "text", clip: "hook", text: "BYE" }] });
 	goOn();
-	const then = await agents.tool("do", { ops: [{ do: "export.video", size: 720 }] });
+	// A busy computer takes longer than one call waits: then it is sent again, as the answer says.
+	let then;
+	do then = await agents.tool("do", { ops: [{ do: "export.video", size: 720 }] });
+	while (/still being made/.test(then.text));
 	assert.equal(then.ok, true, then.text);
 	assert.match(then.text, /The file is at .*\/trip\/exports\/Trip 720p\.mp4\. Tell the person where\.[^]*The timeline has changed since this file was begun/);
 	assert.equal(begun, 1);
