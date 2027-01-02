@@ -1,5 +1,13 @@
 try-wencoder 31d861b0121b78000715bcc95358401024d504e4 running 2027-01-02T12:10:36Z -
+not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
 green packages beside the page 0s
 green native shell editor 70s
 green build page module 143s
+green build server modules 5s
+green media of sources 10s
+green pack for a website 1s
+green layout 0s
+green exports 0s
+green wants 0s
+green frames without a page 0s
