@@ -122,6 +122,17 @@ export async function editByTouch(page, check, as, isDrawn = false) {
 		// Its last button is not beyond the edge.
 		const [x, y] = await hand.where("#trimmer footer button.go");
 		if (x > size[0] - 20 || y > card[3]) throw Error(`the button that adds it is at ${x}, ${y}`);
+		// The words of the file have their room under it, over the sheet.
+		const over = await tab.evaluate(() => {
+			const words = document.getElementById("trimmer-words");
+			const was = words.hidden;
+			words.hidden = false;
+			const { left, top, width, height } = words.getBoundingClientRect();
+			const there = document.elementFromPoint(left + width / 2, top + height / 2);
+			words.hidden = was;
+			return words.contains(there) ? "" : `${there?.id || there?.className || there?.localName}, ${width}×${height}`;
+		});
+		equal(over, "", "what lies over the words of the file");
 		await hand.press("#trimmer header button.signed");
 		await page.wait(200);
 		equal((await at("#trimmer"))["#trimmer"], null, "the opened file, after its button");
