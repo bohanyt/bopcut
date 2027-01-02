@@ -181,7 +181,7 @@ export class Room {
 			const isAll = !isVersion && pair.isNow && pair.isWhole;
 			const at = isVersion ? version.at : new Date(pair.at).toISOString();
 			const back = isAll ? "Everything in it is back." : !isVersion && pair.isNow ? "It is back as it was saved last." : `This is the version of ${at.slice(0, 16).replace("T", " ")} (UTC).`;
-			const { aside, log } = await store.replace(damaged, isVersion ? version.text : pair.text, { isAll });
+			const { aside, log } = await store.replace(damaged, isVersion ? version.text : pair.text, { isAll, isOurs: !isVersion });
 			if (aside) return `The project's file was damaged. ${back} The damaged file is kept as ${aside}${log && `, the changes since then as ${log}`}.`;
 			return `The project's file was gone. ${back}${log && ` The changes since then are kept as ${log}.`}`;
 		} catch (error) {

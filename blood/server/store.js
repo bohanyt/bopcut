@@ -385,9 +385,10 @@ export class Store {
 	/**
 	 * Puts `text` in the place of a file that can't be read, and keeps that one beside it, and the log too unless the text
 	 * has all of its steps (`isAll`). Answers `{ aside, log }`, their names, "" for one that had nothing in it. `open` then
-	 * reads the new text, on a new line of steps.
+	 * reads the new text, on a new line of steps. A bad disk does it again: the text lies there twice from here on, and is
+	 * what `before` begins with. `isOurs`: this version wrote it.
 	 */
-	async replace(damaged, text, { isAll = false } = {}) {
+	async replace(damaged, text, { isAll = false, isOurs = false } = {}) {
 		const { disk } = this;
 		const aside = damaged.length ? `project.damaged-${Date.now()}.json` : "";
 		if (aside) await disk.write(this.#path(aside), damaged);
@@ -395,7 +396,14 @@ export class Store {
 		await disk.rename(this.#path(PROJECT + NEW), this.#path(PROJECT));
 		const log = !isAll && (await disk.read(this.#path(LOG)))?.length ? `steps.aside-${Date.now()}.log` : "";
 		if (log) await disk.rename(this.#path(LOG), this.#path(log));
-		else await disk.remove(this.#path(LOG));
+		if (isOurs) {
+			const start = { k: "start", v: LOG_FORMAT, format: this.format, line: newLine(), last: 0, answered: [], text: hashOf(text) };
+			await disk.write(this.#path(LOG + NEW), writeRecords([start]));
+			await disk.rename(this.#path(LOG + NEW), this.#path(LOG));
+		} else if (!log) await disk.remove(this.#path(LOG));
+		await disk.write(this.#path(BEFORE.project + NEW), text);
+		await disk.rename(this.#path(BEFORE.project + NEW), this.#path(BEFORE.project));
+		await disk.remove(this.#path(BEFORE.log));
 		await disk.syncFolder(this.folder);
 		return { aside, log };
 	}

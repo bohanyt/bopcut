@@ -1009,6 +1009,41 @@ test("a file that can't be read is made again from what it was made of, with eve
 	await rooms.close();
 });
 
+test("a file that can't be read once more, before the text was stored again, loses nothing either", TIME, async (t) => {
+	const root = await tempRoot(t);
+	await newProject(root, "p", makeProject(3));
+	let rooms = makeRooms(root);
+	t.after(() => rooms.close());
+	let room = await rooms.open("p");
+	const edit = async (writer, label, id) => {
+		const seat = makeSeat(rooms, "p", writer);
+		await joinAll([seat]);
+		seat.run(label, [rename(id, label)]);
+		await allSettled(room, [seat]);
+		leaveAll([seat]);
+	};
+	for (const [i, label] of ["one", "two", "three"].entries()) {
+		await edit("tab-1", label, `c${i}`);
+		if (i < 2) assert.equal((await room.flush()).ok, true);
+	}
+	const spoilt = async () => {
+		await rooms.close();
+		await writeFile(`${root}/p/project.json`, "{");
+		rooms = makeRooms(root);
+		room = await rooms.open("p");
+		return textOf(room.host);
+	};
+	const want = textOf(room.host);
+	// The second time nothing was changed in between, and the third time one step is in the log only.
+	for (let n = 0; n < 2; n += 1) assert.equal(await spoilt(), want, `time ${n + 1}`);
+	await edit("tab-2", "four", "c0");
+	const four = textOf(room.host);
+	// A server that closes stores the text: one that is ended does not.
+	await cp(`${root}/p`, `${root}/q`, { recursive: true, filter: (name) => !/lock-\d+$/.test(name) });
+	await writeFile(`${root}/q/project.json`, "{");
+	assert.equal(textOf((await rooms.open("q")).host), four);
+});
+
 test("a version that knows of no pair saved since: the newest there is counts, and nobody is told that all of it is back", TIME, async (t) => {
 	const root = await tempRoot(t);
 	await newProject(root, "p", makeProject(3));
