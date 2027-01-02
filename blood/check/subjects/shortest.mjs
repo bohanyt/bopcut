@@ -9,7 +9,7 @@ import { equal } from "../lib/checks.mjs";
 
 export const seconds = 240;
 
-/** What an agent may need up to the first look: calls, and bytes of text. It was 41 calls and 27 KB once. */
+/** What an agent may need up to the first look: calls, and bytes of text. */
 const [MOST_CALLS, MOST_READ] = [4, 5500];
 /** The face of the recording, a red box in its corner: left, top, width, height as shares. */
 const FACE = [0.02, 0.65, 0.25, 0.32];
@@ -108,7 +108,10 @@ export default async function (first, check, { steps }) {
 		await words.fill("TWO MINUTES EARLIER");
 		await words.press("Tab");
 		await page.settled();
+		// "This" and "here" of a person who talks to the AI: the page says it once nothing moves.
+		await page.wait(1200);
 		const { text } = await ask("read", { project });
+		if (!/\nThe person is at [\d.]+ s and has selected label: that is "here" and "this"\.$/.test(text)) throw Error(`read does not say what the person selected: ${text.slice(-300)}`);
 		if (!/\nThe person changed: text of label\. Leave that as it is\./.test(text)) throw Error(`read does not say what the person changed: ${text.slice(-300)}`);
 		const no = await call("do", { project, ops: [{ do: "text.fix", clip: "label", text: "BEFORE" }] });
 		if (!no.isError || !/Leave it as it is and go on with the rest\. Only when the person asks/.test(no.text)) throw Error(`the AI is told: ${no.text}`);

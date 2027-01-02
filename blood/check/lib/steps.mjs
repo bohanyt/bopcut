@@ -147,6 +147,7 @@ export async function startSteps(wasm) {
 			if (other >= 0 && take) return others[other](request, response);
 			if (pathname === "/agent/mcp" && take) return programs(request, response);
 			// The header of the page hears of no program with an AI.
+			if (pathname === "/agent/at" && take) return programs(request, response);
 			if (pathname === "/agent/now") {
 				response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, ai: null, work: null, now: Date.now() }));
 				return true;

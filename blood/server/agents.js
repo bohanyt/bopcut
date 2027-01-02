@@ -1230,13 +1230,30 @@ export class Agents {
 			// A cut that was opened hides the others from who reads only this.
 			const [open, ...others] = (args.scene === undefined && this.#otherCuts(seat, id)) || [];
 			const cuts = open ? `\nThis is the open cut, "${open[1]}". There are also: ${others.map(([scene, name]) => `${scene} "${name}"`).join(", ")}. scenes.open opens one.` : "";
-			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${mentioned(briefOf(this, id))}${this.#habits(place, id)}${said}${cuts}` };
+			return { ok: true, project: id, ...answer.got, text: `project ${id}\n${mentioned(briefOf(this, id))}${this.#habits(place, id)}${said}${this.#person(id, answer.got.scene, said)}${cuts}` };
 		});
 	}
 
 	/** The cuts of the project with clips, as `[id, name]`, when there are several: the open one first. */
 	#otherCuts(seat, project) {
 		const read = this.#send(seat, project, { do: "scenes.read" }, false);
+	/** A page tells where the person is: `{ project, scene, at, clips }` (web/pointed.js). */
+	pointed({ project, scene, at, clips } = {}) {
+		if (typeof project !== "string" || typeof scene !== "string" || !(at >= 0) || !Array.isArray(clips)) return;
+		this.#pointed.delete(project);
+		this.#pointed.set(project, { scene, at, clips: clips.filter((one) => typeof one === "string").slice(0, 50), when: Date.now() });
+		if (this.#pointed.size > MOST_POINTED) this.#pointed.delete(this.#pointed.keys().next().value);
+	}
+
+	/** The line of `read` that says where the person is in `scene`, or nothing when that is long ago. `text` names the clips there are. */
+	#person(project, scene, text) {
+		const one = this.#pointed.get(project);
+		if (!one || one.scene !== scene || Date.now() - one.when > POINTED_FOR) return "";
+		const there = one.clips.filter((id) => text.includes(` ${id} `));
+		const named = there.length > 6 ? `${there.slice(0, 6).join(", ")} and ${there.length - 6} more` : there.join(", ");
+		return `\nThe person is at ${Math.round(one.at * 100) / 100} s${named ? ` and has selected ${named}` : ", with nothing selected"}: that is "here" and "this".`;
+	}
+
 		if (!read.ok) return null;
 		const cuts = (read.text ?? "")
 			.split("\n")
@@ -2556,6 +2573,7 @@ export class Agents {
 	#jobs = new Map();
 
 	/**
+	#pointed = new Map();
 	 * What `work({ signal, told })` answers, when it is there before the moment `until`. Otherwise it goes on,
 	 * and this throws how far it is; the same `key` again waits for the same work. `holds`: how long
 	 * the answer is given again, in milliseconds; without it the first one to hear it is the last.

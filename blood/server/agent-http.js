@@ -7,6 +7,8 @@
 //   GET  {prefix}/check?project=        what is wrong
 //   POST {prefix}/do                    {"ops":[{"do":"split","clip":"a1","at":3}],"one":false,"project":…}
 //   GET  {prefix}/look/3.png            the picture an answer of media.look names, one of the last few
+//   POST {prefix}/at                    {"project","scene","at":12.5,"clips":["a1"]}: where the person is, from a page of
+//                                       this editor. `read` ends with it
 //   GET  {prefix}/now?project=          who works here and what was done last (present.js), for the page
 //   POST {prefix}/mcp                   the same four as tools of the Model Context Protocol (mcp.js)
 //
@@ -147,6 +149,12 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			if (notLocal(request)) send(response, 403, { ok: false, why: "Only programs on this computer may ask for this." });
 			else if (foreign(request)) send(response, 403, { ok: false, why: "Only this editor's own pages may ask for this." });
 			else if (what === "mcp") await speak(request, response);
+			else if (what === "at") {
+				// Only a page knows it, and a browser puts on every POST of a page where it comes from.
+				if (request.method !== "POST" || !request.headers.origin) return send(response, 403, { ok: false, why: "Only this editor's own pages may say where the person is. read tells it." }), true;
+				agents.pointed(await json(request, response));
+				send(response, 200, { ok: true });
+			}
 			else if (what === "now") send(response, 200, { ok: true, now: Date.now(), ...present.of(url.searchParams.get("project")) });
 			else if (what.startsWith("look/")) {
 				const picture = looks.get(what.slice(5));
