@@ -34,3 +34,4 @@ green subject cameras 58s
 green subject phone-panels 57s
 green subject both 30s
 green subject phone 68s
+green subject titles 57s
