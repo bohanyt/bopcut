@@ -6,6 +6,8 @@ namespace picture
 pub struct Picture {
     /// The most pictures one layer with motion blur is drawn of. Fewer are faster and show bands.
     pub most_moments: u64 = 64
+    /// The text of the scene that somebody types in on the picture now, or "": it is shown whole, see `whole_text`.
+    pub typed_in: str = ""
     priv scenes: Vec<SceneIndex> = []
 }
 
@@ -78,6 +80,11 @@ priv fn scene_frame(work: Work, s: project.Scene, angle: Option<str>, time: temp
             return
         }
         let lift: Option<Place> = if lifts { lifted(stage, shown, zooms, c, height_on(s, place), time.ticks.to_f64()) } else { .None }
+        if above.is_empty() && !work.pic.typed_in.is_empty() && c.id == work.pic.typed_in {
+            let whole = whole_text(c)
+            if layer_of(work, stage, whole, time, above, lift) is .Some(layer) { add_layer(mut out.items, whole, layer, time, frame_ticks(work.p.settings)) }
+            return
+        }
         if layer_of(work, stage, c, time, above, lift) is .Some(layer) { add_layer(mut out.items, c, layer, time, frame_ticks(work.p.settings)) }
     }
     out

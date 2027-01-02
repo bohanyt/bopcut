@@ -1,0 +1,44 @@
+/// A text that somebody types in on the picture is whole, and everything else is as it was.
+namespace picture
+
+/// Whether the text "t" is all there at `ticks`: solid, in its own size, and with every letter.
+priv fn is_whole(mut pic: Picture, p: project.Project, ticks: i64) -> bool {
+    if pic.frame(p, "s", tempo.Time { ticks }, Media {}) is .Some(frame) {
+        for item in frame.items { if item is .Layer(layer) && layer.clip == "t" { return layer.look.opacity == 1.0 && layer.look.place.scale_x == 1.0 && layer.reveal.is_none() } }
+    }
+    false
+}
+
+priv fn with_text(more: str) -> project.Project fails { project.Damage } {
+    let text = clip_of("t", "text", 0, 240000, more)
+    project_of(scene_of("s", "", track_of("over", text, false), ""))?
+}
+
+test "a text that comes in is whole while somebody types in it, and comes in again afterwards" {
+    for name in ["letters-pop", "typewriter", "fade", "pop"] {
+        let p = with_text(",\"params\":{\"content\":\"Hi\",\"animation.in\":\"$name\",\"animation.inDuration\":1}")?
+        let pic = Picture.new()
+        for (who, whole) in [("", false), ("t", true), ("another", false), ("", false)] {
+            pic.typed_in = who.clone()
+            assert is_whole(mut pic, p, 12000) == whole
+        }
+    }
+}
+
+test "one that fades by its keyframes is in sight while somebody types in it" {
+    let p = with_text(",\"params\":{\"content\":\"Hi\",\"opacity\":0.5},\"animations\":{\"opacity\":{\"keys\":[{\"id\":\"k1\",\"time\":0,\"value\":0,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"},{\"id\":\"k2\",\"time\":120000,\"value\":1,\"segmentToNext\":\"linear\",\"tangentMode\":\"flat\"}]}}")?
+    let pic = Picture.new()
+    assert !is_whole(mut pic, p, 0)
+    pic.typed_in = "t"
+    assert is_whole(mut pic, p, 0)
+}
+
+test "the words of a caption are all there while somebody types in it" {
+    let p = with_text(",\"params\":{\"content\":\"one two\",\"caption.reveal\":true},\"caption\":{\"words\":[{\"text\":\"one\",\"start\":0,\"end\":1},{\"text\":\"two\",\"start\":1,\"end\":2}]}")?
+    let pic = Picture.new()
+    for (who, wanted) in [("", 0.0), ("t", 1.0)] {
+        pic.typed_in = who.clone()
+        let .Some(frame) = pic.frame(p, "s", tempo.Time.ZERO, Media {}) else { assert false; return }
+        for item in frame.items { if item is .Layer(layer) { assert layer.words[1].shown == wanted } }
+    }
+}

@@ -81,6 +81,7 @@ export class Sources {
 		this.#blocks.clear();
 		this.firsts.length = 0;
 		this.stood = 0;
+		this.texts.begin();
 		this.videos.begin();
 		this.pictures.begin();
 		this.cutouts.begin();

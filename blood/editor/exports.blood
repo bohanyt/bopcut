@@ -229,6 +229,7 @@ pub fn root(keep: u32) -> u32 {
         let _ = waves(h, mut no_cells)
         let no_insides: Vec<u8> = []
         let _ = insides(h, mut no_insides)
+        typed_in(h, [])
         again(h)
         close(h)
     }

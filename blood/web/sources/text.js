@@ -9,6 +9,7 @@
 import { fonts, PLAIN } from "../fonts/fonts.js";
 import { gradientFor } from "../gpu/gradient.js";
 import { Early } from "./early.js";
+import { RIGHT_TO_LEFT, rowsOf } from "./rows-of.js";
 
 /** A text of `fontSize` 1 is this share of the canvas height: docs/agent/captions.md. */
 export const SIZE_STEPS = 90;
@@ -57,7 +58,6 @@ const BOX_SIZE = 15;
 /** What `scramble` puts in the place of a letter of these scripts until its turn has come. */
 const POOLS = [[/^[a-z]$/, "abcdefghijklmnopqrstuvwxyz"], [/^[A-Z]$/, "ABCDEFGHIJKLMNOPQRSTUVWXYZ"], [/^\d$/, "0123456789"]];
 
-const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
 /** Scripts whose letters change shape with their neighbours: a word of them is drawn in one piece. */
 const JOINED = /[\u0590-\u08FF\u0900-\u0DFF\u0E00-\u0EFF\u0F00-\u0FFF\u1000-\u109F\u1780-\u17FF\u1A00-\u1AFF\u1B00-\u1B7F\uA980-\uA9DF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
 const STRONG = /\p{L}/u;
@@ -203,6 +203,10 @@ export class Texts {
 	painted = 0;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
+	/** The text somebody types in on the picture: `{ clip, words }`. `words` is what it says where the project still has others, as nothing at all, or null. */
+	typedIn = null;
+	/** That text as it was asked for last: see `written`. */
+	#seen = null;
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	/** Goes up with each font that came, or could not come: the letters of a mask may look different now. */
@@ -324,14 +328,47 @@ export class Texts {
 	 * clip had before, or null when it had none.
 	 */
 	source(layer, frame, scale = 1) {
-		let entry = this.#of.get(layer);
-		if (!entry) this.#of.set(layer, (entry = newEntry()));
+		if (layer.clip !== this.typedIn?.clip) return this.#source(layer, layer, frame, scale);
+		const { words } = this.typedIn;
+		const source = this.#source(layer, words === null ? layer : saying(layer, words), frame, scale);
+		const { x, y, turn, turnX, turnY, scaleX, scaleY } = layer.look;
+		const entry = this.#of.get(layer);
+		if (source && entry.made && !turnX && !turnY) this.#seen = { entry, frame: [frame.width, frame.height], look: { x, y, turn, scaleX, scaleY } };
+		return source;
+	}
+
+	/** A new frame is asked for. */
+	begin() {
+		this.#seen = null;
+	}
+
+	/**
+	 * Where the letters of the text that somebody types in stood in the last frame: `{ says, rows, space, block, look, frame, version }`, or
+	 * null when it was not in it, or runs along the frame. `rows` and `space` are those of rows-of.js and count, as `block`, from
+	 * the place of the clip before its scale and its turn, which are in `look`. `version` is another one after each painting.
+	 */
+	get written() {
+		const { entry, frame, look } = this.#seen ?? {};
+		if (!entry || entry.style["ticker.at"] > STILL) return null;
+		const { made, source } = entry;
+		if (!made.rows) {
+			this.#use(made.font, made.spacing, made.kerning);
+			made.rows = rowsOf(made, (text) => this.#width(text), lettersOf);
+			made.space = this.#width(" ");
+		}
+		return { says: made.says, rows: made.rows, space: made.space, block: source.block, look, frame, version: source.version };
+	}
+
+	/** `kept` is the layer whose picture it is, `layer` what it shows: the same one but while it is typed in. */
+	#source(kept, layer, frame, scale) {
+		let entry = this.#of.get(kept);
+		if (!entry) this.#of.set(kept, (entry = newEntry()));
 		const sharp = sharpOf(layer, scale);
 		const { a, b } = this.#signOf(layer, frame, sharp);
 		if (a === entry.a && b === entry.b && entry.canvas) return entry.source;
 		const ready = this.#early.take(`${a} ${b}`, entry);
 		if (ready) {
-			this.#of.set(layer, ready);
+			this.#of.set(kept, ready);
 			return ready.source;
 		}
 		const style = this.#styleOf(entry, layer);
@@ -512,20 +549,33 @@ export class Texts {
 		const keyScale = Math.max(1, style["caption.highlightScale"] || 1);
 		// Paragraphs of words. A caption brings its words; a plain text is cut at its spaces.
 		const paragraphs = [];
-		const content = cased(String(style.content ?? ""), style.textCase);
+		const says = String(style.content ?? "");
 		if (isCaption) {
 			let next = 0;
-			const rows = content.split("\n");
+			const rows = says.split("\n");
+			// Where each of its words begins in all it says: only who types in it asks.
+			const spots = this.typedIn?.clip === layer.clip ? [...says.matchAll(/\S+/g)] : [];
 			for (let r = 0; r < rows.length; r++) {
 				const count = r === rows.length - 1 ? layer.words.length - next : rows[r].split(/\s+/).filter(Boolean).length;
 				const words = [];
 				for (let i = 0; i < count && next < layer.words.length; i++, next++) {
 					const w = layer.words[next];
-					words.push({ text: cased(w.text ?? "", style.textCase), isKey: w.isKey, isSpoken: w.isSpoken, shown: w.shown, isCut: w.isCut, scale: w.isKey ? keyScale : 1 });
+					const { 0: raw = w.text ?? "", index: from = says.length } = spots[next] ?? [];
+					words.push({ text: cased(w.text ?? "", style.textCase), raw, from, isKey: w.isKey, isSpoken: w.isSpoken, shown: w.shown, isCut: w.isCut, scale: w.isKey ? keyScale : 1 });
 				}
 				paragraphs.push(words);
 			}
-		} else for (const row of content.split("\n")) paragraphs.push(row.split(" ").map((text) => ({ text, isKey: false, isSpoken: false, shown: 1, isCut: false, scale: 1 })));
+		} else {
+			let from = 0;
+			for (const row of says.split("\n"))
+				paragraphs.push(
+					row.split(" ").map((raw) => {
+						const word = { text: cased(raw, style.textCase), raw, from, isKey: false, isSpoken: false, shown: 1, isCut: false, scale: 1 };
+						from += raw.length + 1;
+						return word;
+					}),
+				);
+		}
 
 		const fitWidth = !isCaption && style["fit.width"] > 0 ? style["fit.width"] : 0;
 		const { rows, share: fitted } = fitWidth > 0 ? this.#inside(style, base, paragraphs, frame) : { rows: paragraphs, share: 1 };
@@ -613,7 +663,8 @@ export class Texts {
 		// The other edge, that of the box too, stays where one line in the full size has it.
 		const taller = height / 2 + box.padY - ((style.lineHeight * base) / 2 + boxOf(style, 1).padY);
 		const shift = fitWidth > 0 && grow === "up" ? -taller : fitWidth > 0 && grow === "down" ? taller : 0;
-		return { lines: made.lines, px, spacing, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
+		const inked = { says, font: fontOf(style, px), kerning: style.fontKerning, caseOf: (text) => cased(text, style.textCase), bump: style["caption.activeScale"] || 1 };
+		return { ...inked, lines: made.lines, px, spacing, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
@@ -1011,6 +1062,12 @@ export class Texts {
 		);
 		for (const r of rects) if (r[4] < 1) draw([r], r[4]);
 	}
+}
+
+/** A layer with other words, which are no caption's. */
+function saying(layer, words) {
+	const { settings } = layer;
+	return { __proto__: layer, words: [], settings: { get: (name, rest) => (name === "content" ? words : settings.get(name, rest)) } };
 }
 
 function newEntry() {
