@@ -1,4 +1,4 @@
-next bf1e7a2f17aac972da8d6421f97fc9809bb373eb running 2027-01-02T02:30:21Z -
+next bf1e7a2f17aac972da8d6421f97fc9809bb373eb red 2027-01-02T02:30:21Z 2027-01-02T03:43:07Z
 green check 0s
 green fetch packages 2s
 green build server modules 7s
@@ -156,6 +156,4 @@ green subject kept-list 25s
 green subject lanes 19s
 green subject keys 20s
 green subject kept 88s
-note firefox was not run: Firefox can't be fetched here
-note app: only the start on Linux was run; its Windows jobs, removing and updating were not
-note paused for a branch that waits
+note not finished: the branch moved on; the parts above are all that ran
