@@ -61,18 +61,19 @@ function tellPacks() {
 	const fonts = Object.entries(packs.fonts ?? {}).filter(([family]) => !taken.has(family.toLowerCase()));
 	keepFor("packs", { ...packs, fonts: Object.fromEntries(fonts) });
 }
-/** Without a server this browser keeps the saved styles itself. */
-const HERE = "editor.library.text";
-function stylesHere() {
+/** Without a server this browser keeps the saved styles and curves itself, by their package. */
+const HERE = ["text", "animation"];
+const hereOf = (pack) => `editor.library.${pack}`;
+function libraryHere(pack) {
 	try {
-		return JSON.parse(localStorage.getItem(HERE)) ?? {};
+		return JSON.parse(localStorage.getItem(hereOf(pack))) ?? {};
 	} catch {
 		return {};
 	}
 }
-function keepStylesHere(library) {
+function keepHere(pack, library) {
 	try {
-		localStorage.setItem(HERE, JSON.stringify(library));
+		localStorage.setItem(hereOf(pack), JSON.stringify(library));
 	} catch {
 		// No room or no storage: they last as long as the page.
 	}
@@ -80,17 +81,24 @@ function keepStylesHere(library) {
 /** How often it was asked, and the question whose answer counts now: an older answer that comes late has an older list. */
 let asks = 0;
 let counts = 0;
+/** Tells what a package keeps for the person: as the server has it, or this browser. */
+function tellLibrary(pack, given) {
+	const library = given ?? (isShared() ? null : (keeping.get(`library.${pack}`) ?? libraryHere(pack)));
+	if (library) keepFor(`library.${pack}`, library);
+}
 async function askKept() {
 	const mine = ++asks;
 	const { fields } = await givenBy("text.panel");
 	if (mine < counts) return;
 	counts = mine;
-	const styles = fields.library ?? (isShared() ? null : (keeping.get("library.text") ?? stylesHere()));
-	if (styles) keepFor("library.text", styles);
+	tellLibrary("text", fields.library);
 	// The styles of packs. When the last one is gone, that is said too.
 	if (fields.packs || packs) packs = fields.packs ?? {};
 	tellPacks();
 	if (fields.templates) keepFor("templates", fields.templates);
+	// The curves the person kept.
+	const { fields: moving } = await givenBy("animation.kinds");
+	if (mine === counts) tellLibrary("animation", moving.library);
 	const { fields: more } = await givenBy("cutout.panel");
 	if (more.tools && mine === counts) keepFor("tools", more.tools);
 }
@@ -101,9 +109,10 @@ export const askAgain = () => askKept().catch((error) => console.info(`Nothing k
 onMade(({ ok, name, got }) => {
 	if (!ok || (got?.library === undefined && got?.keep_template === undefined)) return;
 	const there = giveBack(name, got);
-	if (!isShared() && got.library !== undefined && name.startsWith("text.")) keepStylesHere(got.library);
+	const pack = name.split(".")[0];
+	if (!isShared() && got.library !== undefined && HERE.includes(pack)) keepHere(pack, got.library);
 	// The answer comes in the middle of a frame.
-	if (got.library !== undefined) setTimeout(() => keepFor(`library.${name.split(".")[0]}`, got.library));
+	if (got.library !== undefined) setTimeout(() => keepFor(`library.${pack}`, got.library));
 	// What the list says of a template is the server's to read.
 	if (got.keep_template !== undefined) there.then(askAgain);
 });

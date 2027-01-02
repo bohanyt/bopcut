@@ -5,10 +5,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { equal, sameColor } from "../lib/checks.mjs";
+import { FILM } from "../lib/page.mjs";
 import { project, scene, track } from "../lib/project.mjs";
 import { knocks, talk, wav } from "../lib/sounds.mjs";
 
-export const seconds = 240;
+export const seconds = 360;
 
 const S = 120_000;
 const video = (id, name, mediaId) => ({ id, name, type: "video", mediaId, startTime: 0, duration: 6 * S, sourceDuration: 6 * S, trimStart: 0, trimEnd: 0, params: {} });
@@ -323,7 +324,7 @@ export default async function (first, check, { steps }) {
 		await page.wait(500);
 		await page.press("Media", "#tabs");
 		const tile = (name) => tab.locator(`#bin button.tile[aria-label^="${name}"]`);
-		await tile("host.mp4").click({ modifiers: ["Control"] });
+		await tile("host.mp4").click();
 		await tile("guest.mp4").click({ modifiers: ["Control"] });
 		equal(await tab.locator('#bin button.tile[aria-pressed="true"]').count(), 2, "the chosen files");
 		await page.look("chosen");
@@ -349,6 +350,150 @@ export default async function (first, check, { steps }) {
 		// It goes a moment after it shut.
 		for (let i = 0; i < 40 && (await tab.locator("#cameras").count()); i++) await page.wait(50);
 		equal(await tab.locator("#cameras").count(), 0, "the window after Escape");
+	});
+
+	const tiles = tab.locator("#bin button.tile[data-many]");
+	const names = () => tab.evaluate(() => [...document.querySelectorAll("#bin button.tile[data-many]")].map((one) => one.querySelector(".label").textContent));
+	const chosen = () => tab.evaluate(() => [...document.querySelectorAll('#bin button.tile[data-many][aria-pressed="true"]')].map((one) => one.querySelector(".label").textContent).join());
+	const face = (i) => tiles.nth(i).locator(".face");
+	/** What stands in the open scene: the name, the kind, and the start and the end in seconds. */
+	const placed = () => tab.evaluate(() => {
+		const { overlay, main, audio } = JSON.parse(editor.projectText()).scenes.find(({ name }) => name === "From Media").tracks;
+		return [...overlay, main, ...audio].flatMap(({ elements }) => elements).map(({ name, type, startTime, duration }) => ({ name, type, from: startTime / 120000, to: (startTime + duration) / 120000 })).sort((one, other) => one.from - other.from);
+	});
+	const fills = async (count, what) => {
+		for (let i = 0; i < 200 && (await placed()).length !== count; i++) await page.wait(100);
+		equal((await placed()).length, count, `clips ${what} (${await note()})`);
+	};
+
+	await check("files of Media are chosen with Shift, with a box, and by keys", async () => {
+		const all = await names();
+		equal(all.length, 4, "files");
+		await face(0).click();
+		equal(await chosen(), all[0], "after a press");
+		await face(2).click({ modifiers: ["Shift"] });
+		equal(await chosen(), all.slice(0, 3).join(), "up to the one pressed with Shift");
+		await face(1).click({ modifiers: ["Control"] });
+		equal(await chosen(), [all[0], all[2]].join(), "without the one pressed with Ctrl");
+		await face(3).click();
+		await page.key("Control+a");
+		equal(await chosen(), all.join(), "after Ctrl+A");
+		await page.look("all-chosen");
+		await page.key("Escape");
+		equal(await chosen(), "", "after Escape");
+		await face(0).click();
+		await page.key("Shift+ArrowRight");
+		await page.key("Shift+ArrowRight");
+		equal(await chosen(), all.slice(0, 3).join(), "after two times Shift with an arrow");
+		await page.key("Shift+ArrowLeft");
+		equal(await chosen(), all.slice(0, 2).join(), "one back");
+		// After a plain press the arrows are still the timeline's, and the file stays the one that is chosen.
+		await face(1).click();
+		await page.key("ArrowRight");
+		equal(await chosen(), all[1], "after an arrow alone");
+		// From the empty ground to the middle of the first file.
+		const ground = await tab.evaluate(() => {
+			const panel = document.querySelector("#bin .panel");
+			const { left, top, right, bottom } = panel.getBoundingClientRect();
+			for (let y = bottom - 4; y > top; y -= 4)
+				for (let x = right - 20; x > left; x -= 4) {
+					const there = document.elementFromPoint(x, y);
+					if (panel.contains(there) && !there.closest("button, input, select, textarea, label, a")) return [x, y];
+				}
+			return null;
+		});
+		if (!ground) throw Error("no empty ground beside the files");
+		await page.click(...ground);
+		equal(await chosen(), "", "after a press on the ground");
+		const to = await face(0).boundingBox();
+		await tab.mouse.move(...ground);
+		await tab.mouse.down();
+		await tab.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+		await page.wait(200);
+		equal((await chosen()).includes(all[0]), true, "the first file is in the box");
+		equal(await tab.locator("#pulled").count(), 1, "the box");
+		await page.look("box");
+		await page.key("Escape");
+		equal(`${await chosen()}, ${await tab.locator("#pulled").count()}`, ", 0", "after Escape");
+		await tab.mouse.up();
+	});
+
+	/** Takes hold of this file and lets go over the start of the timeline. Answers how many the picture beside the pointer says. */
+	const drop = (i) => tab.evaluate(([i, x, y]) => {
+		const tile = document.querySelectorAll("#bin button.tile[data-many]")[i];
+		const how = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() };
+		tile.dispatchEvent(new DragEvent("dragstart", how));
+		const count = tile.querySelector(".count")?.textContent ?? "";
+		document.querySelector("#surface").dispatchEvent(new DragEvent("drop", { ...how, clientX: x, clientY: y }));
+		tile.dispatchEvent(new DragEvent("dragend", how));
+		return count;
+	}, [i, page.x(0), FILM]);
+
+	await check("chosen files are dragged to the timeline together, one after another, as one step", async () => {
+		const all = await names();
+		await fills(0, "before");
+		await face(0).click();
+		await page.key("Control+a");
+		equal(await drop(1), "4", "how many the picture says");
+		await fills(4, "after the drop");
+		await page.settle();
+		const there = await placed();
+		const films = there.filter(({ type }) => type === "video");
+		const sounds = there.filter(({ type }) => type === "audio");
+		equal(films.map(({ name }) => name).join(), all.filter((name) => name.endsWith(".mp4")).join(), "the videos, in the order of the bin");
+		for (const [i, { from }] of films.entries()) if (Math.abs(from - (films[i - 1]?.to ?? 0)) > 0.05) throw Error(`video ${i + 1} starts at ${from} s`);
+		equal(sounds.map(({ name, from }) => `${name} ${from}`).join(), "knocks.wav 0", "the sound");
+		await page.look("dropped");
+		await page.key("Control+z");
+		await fills(0, "after one undo");
+		// One that is not among the chosen goes alone.
+		await face(0).click();
+		equal(await drop(1), "", "no number on one file");
+		await fills(1, "after one file");
+		await page.key("Control+z");
+		await fills(0, "after its undo");
+	});
+
+	await check("the menu of several files adds them all, and removes those that no clip uses", async () => {
+		const lines = () => tab.evaluate(() => [...document.querySelectorAll("#tile-menu button")].map((one) => one.textContent));
+		await face(0).click();
+		await page.key("Control+a");
+		await face(2).click({ button: "right" });
+		const said = await lines();
+		await page.look("menu-of-many");
+		for (const line of ["Add 4 to the timeline", "Make a multicam clip", "Remove 4 from the project"]) if (!said.includes(line)) throw Error(`no "${line}" in ${said.join(", ")}`);
+		if (said.some((line) => line.startsWith("Rename"))) throw Error("a new name for four files");
+		await tab.locator("#tile-menu button", { hasText: "Add 4" }).click();
+		await fills(4, "after the menu");
+		await page.key("Control+z");
+		await fills(0, "after one undo");
+		await face(0).click();
+		await page.key("Control+a");
+		await face(2).click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Remove 4" }).click();
+		await page.until(() => /^1 file removed\. \d+ clips still use 3 files\./.test(document.querySelector("#note")?.textContent), "what it says", 10000);
+		await page.until(() => document.querySelectorAll("#bin button.tile[data-many]").length === 3, "the sound to be gone");
+		return note();
+	});
+
+	await check("files of an opened folder go on the timeline together too", async () => {
+		steps.footage("More sounds", { "one.wav": wav(2, knocks), "two.wav": wav(3, knocks) });
+		await page.press("Open folder", "#bin");
+		const inFolder = (name) => tab.locator(`#bin button.tile[data-key^="at:"][data-key$="${name}"]`);
+		await inFolder("two.wav").waitFor();
+		await inFolder("one.wav").locator(".face").click();
+		await inFolder("two.wav").locator(".face").click({ modifiers: ["Shift"] });
+		equal(await chosen(), "one.wav,two.wav", "the chosen files");
+		equal(await drop((await names()).lastIndexOf("one.wav")), "2", "how many the picture says");
+		await fills(2, "after the drop");
+		equal((await placed()).map(({ name, from }) => `${name} ${from}`).sort().join(), "one.wav 0,two.wav 0", "the sounds");
+		await page.key("Control+z");
+		await fills(0, "after one undo");
+		// Folders are open for every project: the other subjects want none.
+		const folder = tab.locator("#bin .more", { hasText: "More sounds" });
+		await folder.click({ button: "right" });
+		await tab.locator("#tile-menu button", { hasText: "Close folder" }).click();
+		await folder.waitFor({ state: "detached" });
 	});
 
 	await check("no errors in the tab", () => page.noErrors());

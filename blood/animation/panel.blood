@@ -60,7 +60,7 @@ priv fn panel(ask: std.json.DocNode, p: project.Project) -> feature.Reply fails 
         shake_parts(mut sheet, s, ids)
         held_parts(mut sheet, ask, p, s, ids)
     }
-    more_keys(mut sheet, p, s, ids, at)
+    more_keys(mut sheet, ask, p, s, ids, at)
     if all_shown { follow_parts(mut sheet, p, s, ids) }
     sheet.fold_ends()
     sheet.reply()
@@ -223,13 +223,22 @@ priv fn more_names(s: project.Scene, ids: Vec<str>) -> Vec<str> {
     out
 }
 
-priv fn more_keys(mut sheet: Sheet, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
+priv fn more_keys(mut sheet: Sheet, ask: std.json.DocNode, p: project.Project, s: project.Scene, ids: Vec<str>, at: tempo.Time) {
     let has_keys = !key_times(s, ids).is_empty()
     let names = more_names(s, ids)
     if names.is_empty() && !has_keys { return }
     sheet.fold("keysMore", "More keyframes", "Keyframe lainnya", false)
     if has_keys {
-        if curve_now(p, s, ids, at) is .Some(ease) { sheet.easing("curve", "Easing", "Easing", ease_key(ease), handles_text(ease), items_of(CURVES)) }
+        if curve_now(p, s, ids, at) is .Some(ease) {
+            let own = kept_curves(ask)
+            let now = ease_key(ease)
+            let items = items_of(CURVES)
+            for i in 0..own.len() {
+                if now.is_empty() && is_kept_as(ease, own[i]) { now = own[i].clone() }
+                items.push(item(own[i], "Yours ${i + 1}", "Punyamu ${i + 1}"))
+            }
+            sheet.easing("curve", "Easing", "Easing", now, handles_text(ease), items, ask.get("library").is_some())
+        }
         if ids.any({ id => if s.clip(id) is .Some(c) { !loopable(s, c).is_empty() } else { false } }) {
             sheet.choice("repeat", "Repeat keyframes", "Ulang keyframe", same_of(s, ids) { c => repeat_now(s, c) }, items_of(REPEATS))
         }
@@ -285,8 +294,12 @@ priv fn handles_text(ease: Ease) -> str {
 /// Whether the curve is the one of this name. Handles lie on whole ticks, so they are a little off.
 pub fn is_ease(ease: Ease, name: str) -> bool {
     let .Some(named) = ease_named(name) else { return false }
-    let .Curve { x1: a, y1: b, x2: c, y2: d } = ease else { return ease == named }
-    let .Curve { x1, y1, x2, y2 } = named else { return false }
+    same_ease(ease, named)
+}
+
+priv fn same_ease(ease: Ease, other: Ease) -> bool {
+    let .Curve { x1: a, y1: b, x2: c, y2: d } = ease else { return ease == other }
+    let .Curve { x1, y1, x2, y2 } = other else { return false }
     std.f64.abs(a - x1) < 0.005 && std.f64.abs(b - y1) < 0.005 && std.f64.abs(c - x2) < 0.005 && std.f64.abs(d - y2) < 0.005
 }
 

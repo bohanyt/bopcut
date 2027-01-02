@@ -1,6 +1,7 @@
 // The panel of the project's files. The page fills it by itself: the files are the page's and the
 // server's, not the project's. It is drawn like every panel (panel.js).
 import { ready, send, wake } from "./bridge.js";
+import { isChosen } from "./chosen.js";
 import { bringFromFolder, canOpenFolders, folderParts, goInto, isInFolder, openFolderHere } from "./folders.js";
 import { media, SECOND } from "./media.js";
 import { howMany, missingFiles, RELINK } from "./missing.js";
@@ -12,7 +13,6 @@ import { cannotOpen, isProjectFile, bring, isShared, openProjectFile, sameIn } f
 import { isSubtitles, SUBTITLES, takeSubtitles } from "./subtitle-file.js";
 import { findAgain, relink } from "./again.js";
 import { elsewhereParts, pressedElsewhere } from "./elsewhere-bin.js";
-import { anyChosen, choose, isChosen } from "./recordings.js";
 import { arranged, hasHead, isFiltered } from "./bin-head.js";
 import { isLong, openTrimmer } from "./trimmer.js";
 import { say } from "./words.js";
@@ -28,9 +28,6 @@ export const newDrop = () => nextDrop++;
 
 /** Before the key of a file that is opened to pick a part of it. */
 const OPEN = "open ";
-
-/** Before the key of a file that is chosen beside others, and without one: none is any more. */
-const CHOOSE = "choose ";
 
 /** The key of the button that leaves only 3D models in the bin, and whether it is pressed. */
 const ONLY_3D = "only 3d";
@@ -65,13 +62,12 @@ export function binParts([bring, , hint, missing]) {
 		media: info.id,
 		// A font has no place on the timeline.
 		drag: what !== "font",
-		// With Ctrl or Shift several recordings are chosen (recordings.js).
-		...(["video", "sound"].includes(what) && { chooses: CHOOSE, chosen: isChosen(info.id) }),
+		many: isChosen,
 		...(["video", "sound", "model"].includes(what) && { twice: `${OPEN}${info.id}` }),
 	}));
 	// What is missing stands before the rest, with how to get it back.
 	const gone = only3d || (hasOwnHead && isFiltered()) ? [] : missingFiles();
-	tiles.unshift(...gone.map(({ id, name, kind }) => ({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, draws: { video: "film", image: "image", model: "model" }[kind] })));
+	tiles.unshift(...gone.map(({ id, name, kind }) => ({ kind: "tile", key: id, label: name, side: missing, media: id, opens: true, many: isChosen, draws: { video: "film", image: "image", model: "model" }[kind] })));
 	const lacks = gone.length ? [{ kind: "text", key: "missing", label: howMany(gone.length) }, { kind: "button", key: "relink", label: say(...RELINK), sign: "link" }] : [];
 	if (!only3d && !(hasOwnHead && isFiltered())) lacks.push(...elsewhereParts());
 	if (hasOwnHead) {
@@ -107,7 +103,6 @@ export async function binDid({ does, key, text }) {
 	}
 	if (does !== "press") return;
 	const gone = missingFiles().find(({ id }) => id === key);
-	if (key.startsWith(CHOOSE)) return key !== CHOOSE || anyChosen() ? choose(key.slice(CHOOSE.length)) : undefined;
 	if (pressedElsewhere(key)) return;
 	if (key === "relink") relink();
 	else if (key === "import") chooseFiles();
@@ -198,6 +193,41 @@ export async function placeFile(id, x, y, drop = 0, part = null, seen = null) {
 	}
 	const ticket = takeTicket();
 	send({ kind: "dropped", ticket, name: file.info.name, x, y, drop });
+	await openAs(ticket, id, file, part, seen);
+}
+
+/** Whether a file of the bin, by its key, has a place on the timeline of its own. A table of colors and a font go on what is there. */
+export const goesOnTimeline = (key) => isInFolder(key) || !["lut", "font", undefined].includes(media.get(key)?.what);
+
+/**
+ * Puts these files of the bin on the timeline as one step: at this point of the window every sound, and from there the
+ * videos and pictures one after another in this order; or with 0, 0 as `add` does. Those of a folder come into the
+ * project first, because what is open already would not wait for them.
+ */
+export async function placeFiles(keys, x, y) {
+	if (keys.length === 1) return placeFile(keys[0], x, y);
+	const files = [];
+	for (const key of keys) {
+		try {
+			const id = isInFolder(key) ? await bringFromFolder(key) : key;
+			if (media.get(id) && goesOnTimeline(id)) files.push([id, media.get(id)]);
+		} catch (error) {
+			note(error.message);
+		}
+	}
+	// Another project was opened meanwhile.
+	if (!ready() || files.some(([id, file]) => media.get(id) !== file)) return;
+	const drop = files.length > 1 ? newDrop() : 0;
+	const tickets = files.map(([, { info }]) => {
+		const ticket = takeTicket();
+		send({ kind: "dropped", ticket, name: info.name, x, y, drop });
+		return ticket;
+	});
+	await Promise.all(files.map(([id, file], i) => openAs(tickets[i], id, file)));
+}
+
+/** Gives a file to the clip that waits for it under this number. `part` and `seen` as for `placeFile`. */
+async function openAs(ticket, id, file, part = null, seen = null) {
 	if (part) send({ kind: "part", ticket, from: Math.round(part[0] * SECOND), to: Math.round(part[1] * SECOND) });
 	if (seen) send({ kind: "seen", ticket, ...seen });
 	if (file.what === "model") {
