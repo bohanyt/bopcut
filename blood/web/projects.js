@@ -37,6 +37,22 @@ const ABOUT_STEP = {
 	openLost: ["could not go on", "tidak bisa dilanjutkan"],
 };
 
+/** The step of somebody else that came last, `{ writer, body }`: what it says of the person's own steps is told right after it. */
+let lastStep = null;
+/** Who deleted the clip a step of the person was about, in a line, or "" when that is not why it can't be done. */
+function deletedBy(english) {
+	const id = /^there is no clip "(.+)"$/i.exec(english)?.[1];
+	if (!id || !lastStep) return "";
+	const { writer, by, back } = JSON.parse(new TextDecoder().decode(lastStep.body));
+	const clip = back?.find(({ do: does, clip, value }) => does === "insertClip" && (clip ?? value)?.id === id);
+	if (!clip) return "";
+	const { name, params } = clip.clip ?? clip.value;
+	const called = String(params?.content || name || say("This clip", "Klip ini")).replace(/\s+/g, " ").slice(0, 40);
+	if (!writer.startsWith("agent")) return say(`"${called}" was deleted in another window`, `"${called}" dihapus di jendela lain`);
+	const who = by || "AI";
+	return say(`${who} deleted "${called}". Undo brings it back`, `${who} menghapus "${called}". Urungkan untuk mengembalikannya`);
+}
+
 /** What a seat tells when a step of the person is not in the project any more, and how often it did. */
 const TAKEN_BACK = new Set(["refused", "setAside", "dropped"]);
 let takenBack = 0;
@@ -132,6 +148,7 @@ export async function openShared(id, base = new URL("../steps", location.href).p
 		mode: "forced",
 		onTell: (told) => hear(joining, told),
 		onStep: (step) => {
+			lastStep = step;
 			if (joining === seat) for (const listener of stepListeners) listener(step);
 		},
 	});
@@ -661,6 +678,8 @@ function hear(from, { kind, why: english, label, got }) {
 	// It stopped for good: another version, a project that is gone.
 	if (from.stopped) setTrouble(why);
 	const about = ABOUT_STEP[kind];
+	const deleted = about && deletedBy(english);
+	if (deleted) return void send({ kind: "note", text: deleted });
 	send({ kind: "note", text: about ? `"${label}" ${say(...about)}. ${why}` : why });
 }
 

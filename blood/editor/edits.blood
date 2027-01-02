@@ -502,13 +502,38 @@ fn Editor.grab(mut s: Editor, id: str, grip: Grip, x: f32, y: f32) {
     let ids: Vec<str> = [id.clone()]
     for other in s.picked.items_view() { if other != id { ids.push(other.clone()) } }
     let row = if s.scene().find_clip(id) is .Some(at) { s.rows.find_index({ r => r.place == at.track }) ?? 0 } else { 0 }
-    s.drag = .Some(Drag { id: id.clone(), grip, x, y, ids, row })
+    let was: Option<(i64, i64)> = if grip == .Body { .None } else if s.scene().clip(id) is .Some(c) { .Some(part_of(c)) } else { .None }
+    s.drag = .Some(Drag { id: id.clone(), grip, x, y, ids, row, was })
+}
+
+/// Which part of its file a clip plays: where that begins, and how long it is on the timeline.
+priv fn part_of(c: project.Clip) -> (i64, i64) { (c.trim_start.ticks, c.duration.ticks) }
+
+/// Whether the edge that is held is another one now: somebody else cut or trimmed the clip meanwhile, and the way of the
+/// pointer would be counted from there.
+fn Editor.edge_lost(s: Editor) -> bool {
+    let .Some(d) = s.drag else { return false }
+    let .Some(was) = d.was else { return false }
+    if !d.open || d.lost || d.fine.is_some() || d.pull.is_some() { return false }
+    if s.work.before_open() is .Some(before) {
+        let scene = before.scene(s.scene().id) ?? return false
+        let c = scene.clip(d.id) ?? return false
+        return part_of(c) != was
+    }
+    let c = s.scene().clip(d.id) ?? return false
+    part_of(c) != was
 }
 
 /// Takes the held clips to where the pointer is, worked out from where they were at the start. When a
 /// rule refuses that place, they stay where the last move brought them.
 fn Editor.drag_to(mut s: Editor, x: f32, y: f32, free: bool) {
     let d = std.mem.take(mut s.drag) ?? return
+    // Told already: the clip stays as the other one left it.
+    if d.lost {
+        s.drag = .Some(move d)
+        s.cancel_drag()
+        return
+    }
     if d.fine is .Some(fine) {
         s.drag_fine(move d, fine, x, free)
         return
@@ -617,6 +642,7 @@ priv fn Editor.dragged(mut s: Editor, d: Drag, x: f32, y: f32, free: bool) -> Ve
 fn Editor.on_frame(s: Editor, at: i64) -> i64 { s.work.project.settings.fps.grid().nearest(time(at)).ticks }
 
 fn Editor.drop_drag(mut s: Editor) {
+    if s.drag is .Some(held) && held.lost { s.cancel_drag(); return }
     let d = std.mem.take(mut s.drag) ?? return
     s.snap = .None
     s.fine_seen = .None
