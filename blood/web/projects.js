@@ -207,7 +207,7 @@ function comeBack(id) {
 	}
 }
 
-onUpdate(() => {}, { leave: leaveForUpdate, line: (line) => setTrouble(line), note: (text) => send({ kind: "note", text }) });
+onUpdate(() => {}, { leave: leaveForUpdate, line: (line) => setTrouble(line), again: () => seat?.settled({ quiet: false }), note: (text) => send({ kind: "note", text }) });
 lookForUpdate();
 
 /** Who wants to hear what the server's list of the files says: `listener(files, project)`. */

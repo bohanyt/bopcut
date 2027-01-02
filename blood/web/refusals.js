@@ -322,6 +322,17 @@ const LINES = {
 	"The files of this template are {1} MB together, and {2} is the most. Leave out the clips that play long videos.": "File di template ini {1} MB, paling banyak {2}. Lepas klip dari video yang panjang.",
 	"\"{1}\", which this template plays, is gone from {2}. Save the template again where the file is.": "\"{1}\" yang dipakai template ini sudah tidak ada. Simpan lagi templatenya dari proyek yang punya filenya.",
 
+	// Newer versions of the editor (app/updates.js)
+	"The place with the newer versions does not answer now. Try again later.": "Tempat versi barunya sedang tidak menjawab. Coba lagi nanti.",
+	"What came is no whole version of this editor. It was thrown away, and nothing changed.": "Yang datang bukan versi editor ini yang utuh. Sudah dibuang, dan tidak ada yang berubah.",
+	"The folder of the editor can't be written to.": "Folder editornya tidak bisa ditulisi.",
+	"There is a newer version, but it does not come by itself. Get its installer and open it.": "Ada versi yang lebih baru, tapi tidak bisa datang sendiri. Ambil file pemasangnya, lalu buka.",
+	"A newer version is on this computer already. It starts the next time you open the editor.": "Versi yang lebih baru sudah ada di komputer ini. Dipakai waktu editornya dibuka lagi.",
+	"There is nothing newer than the version you went back from.": "Belum ada yang lebih baru dari versi yang kamu tinggalkan.",
+	"The newest version did not start on this computer. The next one is offered again.": "Versi terbaru tidak mau jalan di komputer ini. Versi berikutnya nanti ditawarkan lagi.",
+	"Another editor on this computer is fetching it. Try again in a while.": "Editor lain di komputer ini sedang mengambilnya. Coba lagi sebentar lagi.",
+	"The newer version needs {1} MB of free room on the disk.": "Versi barunya butuh ruang kosong {1} MB di disk.",
+
 	// Tools of others (app/tools.js)
 	"What {1} sent is not the file it should be": "Yang dikirim {1} bukan file yang seharusnya",
 	"{1} answered {2}": "{1} menjawab {2}",
