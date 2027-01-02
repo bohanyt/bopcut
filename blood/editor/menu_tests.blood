@@ -104,3 +104,22 @@ test "a text is kept as a template from its menu, and the page asks what it is c
     p.right_click(clip(1, 1))
     assert !p.app.lay_out().menu.any({ one => one.key == "template" })
 }
+
+test "undo selects the clip that came back, and the whole one where a split is undone" {
+    let p = open()
+    p.press(clip(1, 2))
+    p.key(DELETE, 0)
+    assert p.picked() == "" && !p.shows(clip(1, 2))
+    p.letter('z', CTRL)
+    assert p.picked() == "c2"
+    p.seek(4000)
+    p.letter('w', 0)
+    assert p.picked() != "c2" && p.picked() != ""
+    p.letter('z', CTRL)
+    assert p.picked() == "c2"
+    // What was selected and is still there stays selected.
+    p.key(DELETE, 0)
+    p.press(clip(1, 3))
+    p.letter('z', CTRL)
+    assert p.picked() == "c3"
+}
