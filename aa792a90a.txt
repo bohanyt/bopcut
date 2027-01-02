@@ -1,4 +1,4 @@
-try-wgates aa792a90a056080ee96416b2b3dc51cffd5a0ce1 running 2027-01-02T12:59:08Z -
+try-wgates aa792a90a056080ee96416b2b3dc51cffd5a0ce1 red 2027-01-02T12:59:08Z 2027-01-02T13:11:12Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 2s
 green packages beside the page 0s
@@ -39,4 +39,17 @@ red subject texts (not finished in the 12 minutes of the bench: did not begin; n
 red subject phone (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
 red subject cameras (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject newcomer (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+    ! FAIL  the strip of a large video is made beside the page, and not while the film plays  (waited too long for the film strips)  at weak.mjs:171
+    ---- log
+    | 
+    | weak
+    |   ok    without a graphics card what plays goes to the one that stands in for it by its bytes  (playing {"quick canvas":1}, at rest {"frame":2,"canvas":1}; playing {"quick canvas":1}, at rest {"frame":2,"canvas":1}; playing {"quick canvas":1}, at rest {"frame":2,"canvas":1})
+    |   ok    a film that is behind has the timeline move seldom, and a press still counts where the film is  (20 pictures, 5 moves, cut at 4.06 s with the film at 3.99 s)
+    |   FAIL  the strip of a large video is made beside the page, and not while the film plays  (waited too long for the film strips)  at weak.mjs:171
+    |   ok    no errors in the page
+    |   ok    no errors in the page
+    |   weak took 22.2 s
+red subject pace (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
 not run (time): gpu draw, subject phone-film, subject together, subject first, subject words, subject copies, subject editing, subject captions, subject moments, sources keeps, sources light, space space, subject many, space joints, subject text, subject parts, sources show, subject long, subject upright, subject styles, sources look, sources process, subject stored, subject sounds, sound, as nodes, space smooth, sources letgo, subject start, space still, subject box, space film3d, subject cards, subject shapes, subject keys, subject heard-words, subject film, subject files, subject new-voice, subject chrome, sources long, sources server, sources colours, subject marks, subject dropped, subject again, space model, sources video, subject stills, sources shapes, space letters, sources export, space acted, space film, sources pictures, subject away, subject like, subject speed, sources cutout, subject times, space building, subject scenes, subject notes, subject clips, subject tracks, subject rests, sources hour, subject from-link, subject waves, sound, subject preview, subject together-film, subject needs, sources formats, subject pictures, gpu player, subject lines, subject voices, sources sound, space answer, space characters, subject links, subject panels, subject scrub, sources text, subject graphics
