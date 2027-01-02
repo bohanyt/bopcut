@@ -363,7 +363,8 @@ export function recordVoices(view) {
 			return MAKES.has(phase) || !!target.closest?.("#script, #voice-before, #voice-during");
 		}
 		// It opens the words of a selected text (keys.js), which stops the film, and that would end the take.
-		if (key === "Enter" && MAKES.has(phase) && (target === document.body || target.id === "surface")) return true;
+		// A clip that was pressed has the keys itself, and lies in the surface.
+		if (key === "Enter" && MAKES.has(phase) && (target === document.body || target.closest?.("#surface"))) return true;
 		const tool = MAKES.has(phase) ? toolOf(event) : null;
 		if (!tool || LOOKS.test(tool)) return false;
 		if (!repeat) send({ kind: "note", text: say("A take is being made. Finish it first.", "Masih merekam. Selesaikan dulu.") });

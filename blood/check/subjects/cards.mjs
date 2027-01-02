@@ -472,6 +472,7 @@ async function voices(first, check, steps) {
 		// Enter opens the words of a selected text, but not while a take is made: the film would stop, and the take with it.
 		const text = await page.clip("Words");
 		await page.click(text.x + text.width / 2, text.y + text.height / 2);
+		equal((await page.report()).playing, true, "whether the film plays once the text is selected");
 		await tab.keyboard.press("Enter");
 		await page.wait(1500);
 		equal([(await page.report()).playing, await tab.locator("#typed-in").count()].join(), "true,0", "whether the film plays, and fields for typing");
