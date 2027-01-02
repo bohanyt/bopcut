@@ -9,7 +9,7 @@ on:
         description: Names of films or groups, such as "effect- sounds", or all; else the 27 that tell most
         default: ''
   push:
-    branches: [gpu-drawer, blood-gabung, blood-joined, blood-drawer]
+    branches: [cloud/wframes-look]
     paths: ['blood/web/sources/**', 'blood/web/player/**', 'blood/web/gpu/**', 'blood/web/space/**', 'blood/web/sound/**', 'blood/check/frames/**', '.github/workflows/blood-frames.yml']
 
 permissions:
@@ -28,6 +28,10 @@ jobs:
     name: the preview beside the file
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        names: ['', 'effect-outline text-lines text-thin captions-come text-small lens small']
     env:
       CHROME_ARGS: --enable-features=Vulkan --use-angle=swiftshader --use-webgpu-adapter=swiftshader --use-vulkan=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist
     steps:
@@ -65,10 +69,10 @@ jobs:
           set -o pipefail
           node check/frames/run.mjs $NAMES 2>&1 | tee "$SCRATCH/frames.txt"
         env:
-          NAMES: ${{ inputs.names }}
+          NAMES: ${{ matrix.names }}
 
       - name: Build the page and its server
-        if: inputs.names == ''
+        if: matrix.names == ''
         run: |
           export PATH="$PATH:$(tr '\n' ':' < "$GITHUB_PATH")"
           blood build editor.wasm.root --cdylib --target wasm32-unknown-unknown -o web/editor.wasm
@@ -80,7 +84,7 @@ jobs:
           cp "$PACKAGES"/@lottiefiles/dotlottie-web/dist/index.js "$PACKAGES"/@lottiefiles/dotlottie-web/dist/dotlottie-player.wasm web/vendor/dotlottie/
 
       - name: Compare the window with the file
-        if: inputs.names == ''
+        if: matrix.names == ''
         run: node check/run.mjs seen
         env:
           CORE_WASM: ${{ runner.temp }}/steps.wasm
@@ -89,7 +93,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: blood-frames
+          name: blood-frames-${{ strategy.job-index }}
           path: |
             ${{ runner.temp }}/frames/frames.txt
             blood/check/pictures
