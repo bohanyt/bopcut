@@ -70,3 +70,5 @@ green sources server 4s
 green sources cutout 194s  (second try; the first: FAILS  playing, 60 a second: the cutout goes with its picture: 217 of 242 pictures, 211 different ones, at most 0.033 s apart and 0.016 s late, 27 frames open; 1 failed)
 green sources keeps 71s
 green sources long 178s  (second try; the first: FAILS  the memory stays flat while it is written: 54 looks, grown by: textures 0, textureMB 0, buffers 0, frames 3.11, sounds 0, bitmaps 0, decoders 0.33, moduleMB 0, heap 0.48, page 292.61, card 507.5; 1 failed)
+green sources hour 151s
+not run (time): space film3d, space space, subject pictures, space model, space still, subject files, space film, subject clips, space joints, subject words, space building, subject captions, space smooth, space acted, subject fonts, subject phone-windows, space characters, subject keys, space letters, space answer
