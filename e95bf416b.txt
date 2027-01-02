@@ -1,4 +1,4 @@
-try-w1-arrive e95bf416bae301b57b9209d937152d5a84286903 running 2027-01-02T04:26:11Z -
+try-w1-arrive e95bf416bae301b57b9209d937152d5a84286903 red 2027-01-02T04:26:11Z 2027-01-02T04:33:15Z
 green check 7s
 green fetch packages 2s
 green build server modules 12s
@@ -14,26 +14,6 @@ green native interface 54s
 green subject menu 10s
 green host modules 62s
 green native rules 92s
-red subject daily-film 75s
-    ! FAIL  no errors in the page  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4140/elsewhere?project=day-mydx85pr, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-bi)  at daily-film.mjs:370
-    ---- log
-    |   ok    it goes on the cut at the playhead, from there on all cuts, and Delete takes it away
-    |   ok    a text types itself, and the sound of it is made where its animation is chosen
-    |   ok    a clip is held by hand, and made as large as it takes for no edge to show  (1.140 times as large)
-    |   ok    a text is kept as a template, and put into another project
-    |   ok    60 frames a second and what the project is for are pressed in the tab of the scenes, and one undo each takes them back
-    |   ok    a cover is made of the picture at the playhead, and is open then  (Day 00-01-15.png)
-    |   ok    what lies between In and Out is exported, and only its sound
-    |   ok    an agent exports without a person: a browser nobody sees makes the file, and it is looked through
-    |   ok    a film waits for graphics that start slowly
-    |   warning: Scripts may close only the windows that were opened by them.
-    |   ok    the page of a film goes when nobody waits for it, and when the server stays away
-    |   ok    in Indonesian a project without a name says so, and a 3D model shows itself in the bin
-    |   FAIL  no errors in the page  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4140/elsewhere?project=day-mydx85pr, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-bi)  at daily-film.mjs:370
-    |   ok    no errors in the page
-    |   daily-film took 74.7 s
-    | 
-    | 14 checks, 1 failed, 75 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 green host 41s
 green subject older 13s
 green subject files 13s
@@ -62,4 +42,24 @@ red subject daily 24s  (red twice, the second time alone)
     |   daily took 23.5 s
     | 
     | 10 checks, 1 failed, 24 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+red subject daily-film 52s  (red twice, the second time alone)
+    ! FAIL  no errors in the page  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4100/elsewhere?project=day-mydxdwpx, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-bi)  at daily-film.mjs:370
+    ---- log
+    |   ok    it goes on the cut at the playhead, from there on all cuts, and Delete takes it away
+    |   ok    a text types itself, and the sound of it is made where its animation is chosen
+    |   ok    a clip is held by hand, and made as large as it takes for no edge to show  (1.140 times as large)
+    |   ok    a text is kept as a template, and put into another project
+    |   ok    60 frames a second and what the project is for are pressed in the tab of the scenes, and one undo each takes them back
+    |   ok    a cover is made of the picture at the playhead, and is open then  (Day 00-01-15.png)
+    |   ok    what lies between In and Out is exported, and only its sound
+    |   ok    an agent exports without a person: a browser nobody sees makes the file, and it is looked through
+    |   ok    a film waits for graphics that start slowly
+    |   warning: Scripts may close only the windows that were opened by them.
+    |   ok    the page of a film goes when nobody waits for it, and when the server stays away
+    |   ok    in Indonesian a project without a name says so, and a 3D model shows itself in the bin
+    |   FAIL  no errors in the page  (Failed to load resource: the server responded with a status of 404 (Not Found) http://127.0.0.1:4100/elsewhere?project=day-mydxdwpx, asked for by a Fetch of elsewhere.js:10 askElsewhere < elsewhere-bi)  at daily-film.mjs:370
+    |   ok    no errors in the page
+    |   daily-film took 51.2 s
+    | 
+    | 14 checks, 1 failed, 52 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
