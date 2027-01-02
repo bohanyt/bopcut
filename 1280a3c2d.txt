@@ -30,3 +30,23 @@ green subject waves 34s
 green sources text 3s
 green sources pictures 3s
 green sound 40s
+green sources video 50s
+green sources colours 1s
+red sources sound 0s
+    ---- log
+    | file://slot1/tree/blood/check/sources/sound-run.mjs:121
+    | 	const long = await read("long.wav");
+    | 	      ^
+    | 
+    | SyntaxError: Identifier 'long' has already been declared
+    |     at compileSourceTextModule (node:internal/modules/esm/utils:346:16)
+    |     at ModuleLoader.moduleStrategy (node:internal/modules/esm/translators:110:18)
+    |     at #translate (node:internal/modules/esm/loader:559:20)
+    |     at afterLoad (node:internal/modules/esm/loader:612:29)
+    |     at ModuleLoader.loadAndTranslate (node:internal/modules/esm/loader:617:12)
+    |     at #createModuleJob (node:internal/modules/esm/loader:640:36)
+    |     at #getJobFromResolveResult (node:internal/modules/esm/loader:353:34)
+    |     at ModuleLoader.getModuleJobForImport (node:internal/modules/esm/loader:321:41)
+    |     at async onImport.tracePromise.__proto__ (node:internal/modules/esm/loader:680:25)
+    | 
+    | Node.js v22.24.0
