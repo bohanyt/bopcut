@@ -82,4 +82,6 @@ console.log(`\nthe same pictures at rest: ${JSON.stringify(sums["web-before"]) =
 await browser.close();
 await steps.close();
 server.close();
-process.exit(0);
+// Only the log of a red job is kept where it can be read: this one measures, and judges nothing.
+console.log("RED ON PURPOSE: everything was measured, nothing is wrong");
+process.exit(1);
