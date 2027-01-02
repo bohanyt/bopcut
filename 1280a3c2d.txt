@@ -1,4 +1,4 @@
-try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 running 2027-01-02T03:36:02Z -
+try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 green 2027-01-02T03:36:02Z 2027-01-02T03:48:06Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 13s
 green packages beside the page 0s
@@ -26,4 +26,5 @@ green subject sounds 17s
 green subject needs 26s
 green subject again 18s
 green subject voices 23s
-not run (time): space acted, sources video, subject words, sources text, sources shapes, space joints, sources show, subject film, sources sound, sources process, space smooth, subject notes, space space, subject copies, subject texts, subject start, sources pictures, sources cutout, subject heard-words, sources formats, space building, space still, sources light, space film3d, space answer, subject cameras, subject projects, subject keys, subject lines, sources keeps, space model, sources hour, space letters, sources server, sources letgo, subject stills, sources long, subject cards, sound, subject long, sources export, sources colours, subject times, space film, subject text, sound, as nodes, sources look, subject models, space characters
+green subject waves 33s
+not run (time): space acted, sources video, subject words, sources text, sources shapes, space joints, sources show, subject film, sources sound, sources process, space smooth, subject notes, space space, subject copies, subject texts, subject start, sources pictures, sources cutout, subject heard-words, sources formats, space building, space still, sources light, space film3d, space answer, subject cameras, subject projects, subject keys, subject lines, sources keeps, space model, sources hour, space letters, sources server, sources letgo, subject stills, sources long, subject cards, sound, subject long, sources export, sources colours, subject times, space film, subject text, sound, as nodes, sources look, subject models, space characters, host and server (cut off)
