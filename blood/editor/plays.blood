@@ -22,7 +22,7 @@ const AHEAD: i64 = 144_000
 
 pub fn Editor.plays(s: Editor) -> Vec<Play> {
     let out: Vec<Play> = []
-    s.gather(mut out, Listen { scene: s.scene().id.clone(), at: s.playhead, gain: 1.0, inside: "", only: .None, depth: 0 })
+    s.gather(mut out, Listen { scene: s.scene().id.clone(), at: s.seen_at(), gain: 1.0, inside: "", only: .None, depth: 0 })
     out
 }
 

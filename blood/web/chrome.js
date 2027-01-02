@@ -199,7 +199,7 @@ export function showPageChrome(surface, player, recordKey) {
 	openChanges = changes.open;
 	awayCard(surface, versions, changes.open);
 	const answers = (keep) => (scene, ...note) => answerEdit(keep, scene, note.join(" "));
-	const showOver = showOverlays(surface, { export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, relink: (...id) => findAgain(missingFiles().find((file) => file.id === id.join(" "))), home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
+	const showOver = showOverlays(surface, { space: hands.does, export: exportDialog(surface, player), versions, waiting: waits.open, pack: saveAsOne, keep: answers(true), reject: answers(false), rules: rulesDialog(surface), storage: storageDialog(surface), small: smallCard(surface), like: likeDialog(surface), copied: clipsCopied, face: pickNose, halves: halvesOf, swap: swapDialog(surface), template: keepTemplate, freeze: freezeFrame, relink: (...id) => findAgain(missingFiles().find((file) => file.id === id.join(" "))), home: () => (location.pathname.endsWith("/web/") ? location.assign("../") : send({ kind: "press", part: "header", key: "projects" })), feedback: feedbackDialog(surface, () => player.snapshot()), record: () => recordKey(), box: drawNoteBox, frame: () => player.saveFrame(), copyFrame: () => player.copyFrame(), ground: setGround, quality: (name) => (player.quality = name), effects: showTrackEffects, scenes: sceneCard(surface) });
 
 	const showBar = strip(bar, "bar", surface);
 	const showPath = strip(path, "path", surface);
@@ -744,7 +744,8 @@ function strip(box, part, surface) {
 			// Leaving an answer sends it: Escape takes its words back first.
 			if (key === "Escape" && target.dataset.key === "answer") send({ kind: "typed", key: "answer", text: "" });
 			surface.focus({ preventScroll: true });
-			if (key === "Escape") inject(EV.key, 0, ESCAPE, 0);
+			// The name of a clip and a note are about what is selected, which goes as well. Other fields are left alone.
+			if (key === "Escape" && box.id !== "head" && box.id !== "player") inject(EV.key, 0, ESCAPE, 0);
 			return;
 		}
 		const buttons = [...box.querySelectorAll("button")];

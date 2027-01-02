@@ -332,7 +332,7 @@ fn Editor.ticks(s: Editor, pt: f32) -> i64 { tempo.Time.seconds(pt.to_f64() / s.
 fn Editor.can_zoom_in(s: Editor) -> bool { s.zoom + 1 < ZOOM.len() }
 
 /// What the page reads after every frame, see `web/bridge.js`. Times are in ticks.
-pub fn Editor.report(s: Editor) -> [f64; 18] {
+pub fn Editor.report(s: Editor) -> [f64; 19] {
     let canvas = s.scene().canvas ?? s.work.project.settings.canvas
     let fps = s.work.project.settings.fps
     [
@@ -341,7 +341,7 @@ pub fn Editor.report(s: Editor) -> [f64; 18] {
         s.path.len().to_f64(), s.work.project.revision.to_f64(), s.saves.to_f64(), s.opened.to_f64()
         s.laid_rev.to_f64(), canvas.width, canvas.height, fps.per_second()
         // Which of the scenes is open. To go to another one is no change of the project.
-        s.here.to_f64(), s.pace.to_f64()
+        s.here.to_f64(), s.pace.to_f64(), s.seen_at().to_f64()
     ]
 }
 
@@ -379,6 +379,12 @@ priv fn Editor.zoom_at(mut s: Editor, steps: i64, x: f32) {
     let at = s.scroll + s.ticks(into)
     s.zoom = std.num.clamp(s.zoom.to_i64() + steps, 0, ZOOM.len().to_i64() - 1).to_u64()
     s.scroll_to(at - s.ticks(into))
+}
+
+/// The moment whose picture shows. At the very end of the film its last one stays; further on there is nothing.
+fn Editor.seen_at(s: Editor) -> i64 {
+    if s.length == 0 || s.playhead != s.length { return s.playhead }
+    s.work.project.settings.fps.grid().last_start(time(s.length)).ticks
 }
 
 /// Puts the playhead on the frame closest to `at`.

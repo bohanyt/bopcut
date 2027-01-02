@@ -182,10 +182,11 @@ pub fn Editor.settings_tabs(s: Editor) -> Vec<Part> {
     out
 }
 
-/// The tabs of the settings in their order: for a sound the first is Sound, for a transition the effects, where it is.
+/// The tabs of the settings in their order: for a sound the first is Sound, for a transition the effects, where it is, and
+/// for a camera, a lamp or the ground of a 3D scene what makes it one.
 priv fn Editor.tabs_beside(s: Editor) -> Vec<shell.Tab> {
     let all = shell.tabs_in(s.settings.kind, .Settings)
-    let front = if s.picks_sounds() { "sound" } else if s.picks_transitions() { "looks" } else { return all }
+    let front = if s.picks_sounds() { "sound" } else if s.picks_transitions() { "looks" } else if s.picks_stage() { "model" } else { return all }
     let first = [one.clone() for one in all if one.feature == front]
     first.append_move([one.clone() for one in all if one.feature != front])
     first
@@ -193,6 +194,16 @@ priv fn Editor.tabs_beside(s: Editor) -> Vec<shell.Tab> {
 
 priv fn Editor.picks_transitions(s: Editor) -> bool {
     for id in s.picked.items_view() { if s.scene().clip(id) is .Some(c) { if c.links.transition_of.is_none() { return false } } }
+    !s.picked.is_empty()
+}
+
+/// Cameras, lamps or grounds of a 3D scene, and nothing else.
+priv fn Editor.picks_stage(s: Editor) -> bool {
+    for id in s.picked.items_view() {
+        let c = s.scene().clip(id) ?? continue
+        let .Graphic(kind) = c.content else { return false }
+        if !(kind == "camera3d" || kind == "light3d" || kind == "ground3d") { return false }
+    }
     !s.picked.is_empty()
 }
 

@@ -4,7 +4,7 @@ namespace editor
 
 /// The selected clips a hand can take in the picture now.
 priv fn Editor.holdable(s: Editor) -> Vec<str> {
-    let now = time(s.playhead)
+    let now = time(s.seen_at())
     let out: Vec<str> = []
     for id in s.picked.items() {
         let at = s.scene().find_clip(id) ?? continue
@@ -19,7 +19,7 @@ priv fn Editor.holdable(s: Editor) -> Vec<str> {
 /// What every message about these clips says. Their time is in seconds here.
 priv fn Editor.about_held(s: Editor, ids: Vec<str>, message: str) -> str {
     let at = ""
-    std.text.push_f64_trimmed(mut at, time(s.playhead).to_seconds(), 9)
+    std.text.push_f64_trimmed(mut at, time(s.seen_at()).to_seconds(), 9)
     "\"scene\":${std.json.encode(s.scene().id)},\"clips\":${std.json.encode(ids)},\"at\":$at,\"lang\":\"${s.settings.tongue.key()}\"${s.given(message)}"
 }
 

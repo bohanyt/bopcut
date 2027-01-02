@@ -18,6 +18,15 @@ test "the picture under the playhead follows a scrub" {
     assert p.picture() == ("", 0.0)
 }
 
+test "the last picture stays at the very end of the film, and further on there is nothing" {
+    let p = open_with(project_json("s", [scene_json("s", "", "\"isMain\":true,", [], track_json("m", "", "video", [clip_json(1, "one", video("m1"), 0, 4000)]), [])]))
+    p.tell(FILES)
+    p.seek(4000)
+    assert p.app.playhead == 480000 && p.app.report()[18] == 476000.0 && p.picture().0 == "m1"
+    p.seek(4100)
+    assert p.app.report()[18] == p.app.report()[1] && p.picture() == ("", 0.0)
+}
+
 test "sounds play with their loudness, and not when they are muted or hidden" {
     let p = open()
     p.tell(FILES)
