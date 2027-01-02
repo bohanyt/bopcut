@@ -1,8 +1,8 @@
 /* The own style: dark cards with room between them, which a person can pull elsewhere (dock.js). The interface draws the
    cards and the timeline; here is what the page lays into them. Everything stands under `.cards`, which the body has only
-   in a style with cards. Colours come from the theme as in chrome.css. */
+   in a style with cards. Colours come from the theme as in chrome.css. What the pointer is on in a list is grey, as in the menus. */
 
-.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--header)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--header)); --soft-ink: color-mix(in srgb, var(--accent) 76%, var(--ink)); --border: var(--line); }
+.cards { --soft: color-mix(in srgb, var(--accent) 14%, var(--header)); --soft-line: color-mix(in srgb, var(--accent) 26%, var(--header)); --soft-ink: color-mix(in srgb, var(--accent) 76%, var(--ink)); --border: var(--line); --menu-hover: var(--button); }
 
 /* The header stands on the window itself. */
 .cards #head { gap: 4px; padding: 2px 12px 0; background: none; border: 0; }

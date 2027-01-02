@@ -362,6 +362,21 @@ async function brief(first, check, steps) {
 		await page.look("storage-sizes");
 		const ends = await tab.locator("#storage li .side").evaluateAll((all) => all.filter((one) => one.textContent && one.checkVisibility()).map((one) => Math.round(one.getBoundingClientRect().right)));
 		if (ends.length < 2 || new Set(ends).size > 1) throw Error(`the sizes end at ${ends.join(", ")}`);
+		// The one the pointer is on can be read as well as the others.
+		const row = tab.locator("#storage li", { has: tab.locator(".side:visible") }).first();
+		await row.hover();
+		const contrast = await row.evaluate((one) => {
+			const ink = new OffscreenCanvas(1, 1).getContext("2d");
+			const light = (color) => {
+				ink.fillStyle = color;
+				ink.fillRect(0, 0, 1, 1);
+				const [r, g, b] = [...ink.getImageData(0, 0, 1, 1).data].map((v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+				return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+			};
+			const [low, high] = [getComputedStyle(one).backgroundColor, getComputedStyle(one.querySelector(".side")).color].map(light).sort((a, b) => a - b);
+			return high / low;
+		});
+		if (contrast < 4) throw Error(`the size of the line under the pointer has a contrast of ${contrast.toFixed(1)}`);
 		await page.key("Escape");
 	});
 	await check("the shape in the header has the scenes, the frame and what is behind it", async () => {
