@@ -1,14 +1,16 @@
 // Nobody loses a project: the packed editor as people get it, on Windows, and everything goes wrong that can.
 //   PLAYWRIGHT=…/index.mjs node check/app/safe.mjs PART HOME WORK [RELEASES]
 //   HOME      the folder bopcut-next of the package        WORK   an empty folder for what is made
-//   kill      it is ended hard, again and again, while somebody edits; and how long a step takes to be kept
-//   broken    one file after the other of a project is damaged, as after a power cut
+//   kill      the program is ended hard, again and again, while somebody edits; and how long a step takes to be kept
+//   broken    one file after the other of a project is damaged, as a power cut or a bad disk leaves it
+//   stick     the same on a disk with exFAT, which knows no second names of a file
 //   full      the disk is full: an edit, a file, a recording, an export
 //   together  two tabs, a copy of a tab, the window and an AI edit one project at once
 //   sleep     everything stands still for a while and the clock is ahead then, as after a laptop slept
 //   away      the folder can't be written to, the disk is pulled out, the browser forgets, the clock goes back
 //   update    it is ended hard while it updates itself (HOME and RELEASES of update-make.mjs)
-// Each part stands alone. It changes the clock and the disks of the computer: only for a machine that is thrown away.
+// A program that is ended is no power cut: Windows still writes what it holds in memory. So "kill" and "update" say nothing
+// of files that are not waited for; what a power cut leaves is made by hand in "broken". Each part stands alone. It changes the clock and the disks of the computer: only for a machine that is thrown away.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statfsSync, truncateSync, writeFileSync } from "node:fs";
@@ -18,7 +20,7 @@ import { adds, ask, browser, Editor, failed, familyOf, fill, fillers, idOfBrowse
 
 const [, , part, home, work, releases] = process.argv;
 mkdirSync(work, { recursive: true });
-const PORT = { kill: 4871, broken: 4872, full: 4873, together: 4874, sleep: 4875, away: 4876, update: 4877 }[part];
+const PORT = { kill: 4871, broken: 4872, full: 4873, together: 4874, sleep: 4875, away: 4876, update: 4877, stick: 4878 }[part];
 const between = (from, to) => from + Math.random() * (to - from);
 const middle = (all) => all.toSorted((a, b) => a - b)[all.length >> 1];
 const named = (what, n) => Array.from({ length: n }, (_, i) => `${what} ${String(i + 1).padStart(3, "0")}`);
@@ -81,7 +83,7 @@ const PARTS = {
 		const starts = [];
 		let count = 0;
 		const sure = [];
-		await says("ended hard 25 times while somebody edits: the file is whole each time", async () => {
+		await says("the program is ended hard 25 times (no power cut) while somebody edits: the file is whole each time", async () => {
 			for (let round = 0; round < 25; round += 1) {
 				const seat = await editor.seat(id, `killed-${round}`);
 				const made = [];
@@ -202,13 +204,16 @@ const PARTS = {
 			"project.json is empty": [empty("project.json"), 12],
 			"project.json is gone": [(folder) => rmSync(join(folder, "project.json")), 12],
 			"steps.log is zeros": [zeros("steps.log"), 9],
+			"steps.log is empty": [empty("steps.log"), 9],
 			"half of steps.log": [half("steps.log"), 9],
 			"steps.log is gone": [(folder) => rmSync(join(folder, "steps.log")), 9],
 			"project.json and steps.log are zeros": [both(zeros("project.json"), zeros("steps.log")), 9],
 			"owner.json is zeros": [zeros("owner.json"), 12],
 			"half of the bin": [half("kept/media.json"), 12],
 			"the bin is zeros": [zeros("kept/media.json"), 12],
+			"the bin is gone": [(folder) => rmSync(join(folder, "kept/media.json")), 12],
 			"the list of versions is zeros": [zeros("versions/list.json"), 12],
+			"the list of versions is gone": [(folder) => rmSync(join(folder, "versions/list.json")), 12],
 		};
 		const ids = Object.keys(CASES).map((name) => name.replace(/\W+/g, "-"));
 		for (const [i, [harm]] of Object.values(CASES).entries()) {
@@ -259,6 +264,16 @@ const PARTS = {
 		const filler = join(disk, "filler");
 		const room = () => fillers(disk).forEach((name) => rmSync(join(disk, name)));
 		const chrome = await browser(join(work, "browser"), { mic: true });
+		// So that a check can cut the connection to the server.
+		await chrome.addInitScript(() => {
+			window.sockets = [];
+			window.WebSocket = class extends WebSocket {
+				constructor(...all) {
+					super(...all);
+					window.sockets.push(this);
+				}
+			};
+		});
 		try {
 			const page = await openProject(chrome, editor, id);
 			for (const [i, text] of named("Before", 5).entries()) await adds(page, text, i);
@@ -274,6 +289,15 @@ const PARTS = {
 				assert.match(said.saved, /Not saved/, JSON.stringify(said));
 				assert.match(said.stays, /disk is full/i, JSON.stringify(said));
 				return `${free()} bytes free, "${said.saved}", "${said.stays}"`;
+			});
+			await says("the connection is lost and found while the disk is full: the page still says that it is full", async () => {
+				await page.evaluate(() => window.sockets.forEach((one) => one.close()));
+				await sleep(3000);
+				await page.waitForFunction(() => window.editor.seat().online, null, { timeout: 20000 });
+				await sleep(1000);
+				const said = await told(page);
+				assert.match(said.stays, /disk is full/i, JSON.stringify(said));
+				assert.match(said.saved, /Not saved/, JSON.stringify(said));
 			});
 			await says("a start on a full disk", async () => {
 				await editor.kill();
@@ -610,7 +634,7 @@ const PARTS = {
 			site.now = "second";
 			const names = [];
 			const versions = join(editor.home, "versions");
-			await says("ended hard 8 times while it fetches and unpacks a version: it starts each time, with the project", async () => {
+			await says("the program is ended hard 8 times (no power cut) while it fetches and unpacks a version: it starts each time, with the project", async () => {
 				for (let round = 0; round < 8; round += 1) {
 					void say({ look: true }).catch(() => {});
 					// As soon as something of it is there, and a moment of chance later.
@@ -654,7 +678,7 @@ const PARTS = {
 				}, "the take in the project", 40000);
 				return `it waited for ${held}; then ${voices(await editor.project(id))[0].toFixed(1)} s are in the project`;
 			});
-			await says("ended hard in the moment of the change: one of the two starts, with every edit", async () => {
+			await says("the program is ended hard (no power cut) in the moment of the change: one of the two starts, with every edit", async () => {
 				const { back } = await state();
 				await adds(page, "After", 1);
 				await page.evaluate(() => window.editor.seat().settled());
@@ -677,9 +701,11 @@ const PARTS = {
 	},
 };
 
+PARTS.stick = PARTS.broken;
+
 const image = join(work, "disk.vhdx");
-const needsDisk = part === "full" || part === "away";
-if (needsDisk) ask("-Disk", image, "-Size 1500");
+const needsDisk = ["full", "away", "stick"].includes(part);
+if (needsDisk) ask("-Disk", image, "-Size 1500", part === "stick" ? "-Kind exfat" : "");
 const editor = new Editor(home, needsDisk ? "S:\\data" : join(work, "data"), PORT);
 try {
 	console.log(`it starts in ${await editor.start()} ms`);

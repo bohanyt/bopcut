@@ -76,7 +76,10 @@ export class Editor {
 		return Math.round(now() - from);
 	}
 
-	/** As the power goes, or somebody ends it in the Task Manager. */
+	/**
+	 * As somebody ends it in the Task Manager, or it falls over. It is no power cut: what Windows still holds in memory
+	 * gets to the disk all the same, so a file that nobody waited for is not noticed here.
+	 */
 	async kill() {
 		process.kill(this.process, "SIGKILL");
 		await until(() => this.ended !== undefined, "the editor to be gone");

@@ -646,7 +646,8 @@ function hear(from, { kind, why: english, label, got }) {
 			setTimeout(() =>
 				from.settled({ quiet: false }).then(
 					() => {
-						if (from !== seat || !trouble) return;
+						// Heard again, and the disk may be full all the same.
+						if (from !== seat || !trouble || from.trouble) return;
 						setTrouble(null);
 						send({ kind: "note", text: say("Connected again.", "Tersambung lagi.") });
 					},

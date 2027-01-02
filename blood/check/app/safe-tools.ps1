@@ -2,9 +2,9 @@
 #   safe-tools.ps1 -Freeze 12,34 -Seconds 20 -Ahead 600   these programs stand still, as in a laptop that sleeps, and the
 #                                                         clock is so many seconds further when they wake
 #   safe-tools.ps1 -Ahead -3600                           only the clock
-#   safe-tools.ps1 -Disk C:\small.vhdx -Size 900          a disk S: of so many MB, in a file
+#   safe-tools.ps1 -Disk C:\small.vhdx -Size 900          a disk S: of so many MB, in a file; -Kind exfat as a stick has it
 #   safe-tools.ps1 -Out C:\small.vhdx                     it is pulled out, and with -In it is there again
-param([int[]]$Freeze = @(), [double]$Seconds = 0, [int]$Ahead = 0, [string]$Disk, [int]$Size, [string]$Out, [string]$In)
+param([int[]]$Freeze = @(), [double]$Seconds = 0, [int]$Ahead = 0, [string]$Disk, [int]$Size, [string]$Kind = "ntfs", [string]$Out, [string]$In)
 $ErrorActionPreference = "Stop"
 function Use-Diskpart($lines) {
 	$file = [IO.Path]::GetTempFileName()
@@ -12,7 +12,7 @@ function Use-Diskpart($lines) {
 	$said = diskpart /s $file
 	if ($LASTEXITCODE) { throw ($said -join "`n") }
 }
-if ($Disk) { Use-Diskpart "create vdisk file=$Disk maximum=$Size type=expandable", "select vdisk file=$Disk", "attach vdisk", "create partition primary", "format fs=ntfs quick", "assign letter=S" }
+if ($Disk) { Use-Diskpart "create vdisk file=$Disk maximum=$Size type=expandable", "select vdisk file=$Disk", "attach vdisk", "create partition primary", "format fs=$Kind quick", "assign letter=S" }
 if ($Out) { Use-Diskpart "select vdisk file=$Out", "detach vdisk" }
 if ($In) { Use-Diskpart "select vdisk file=$In", "attach vdisk" }
 if ($Freeze.Count) {
