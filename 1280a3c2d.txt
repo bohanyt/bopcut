@@ -1,4 +1,4 @@
-try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 running 2027-01-02T04:57:48Z -
+try-w4-join 1280a3c2d443b8b2afa5f72dd1a25e5707622898 red 2027-01-02T04:57:48Z 2027-01-02T05:09:53Z
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 7s
 green packages beside the page 0s
@@ -58,4 +58,5 @@ green sources shapes 30s
 green sources cutout 242s  (second try; the first: FAILS  playing, 30 a second: the cutout goes with its picture: 218 of 242 pictures, 119 different ones, at most 0.033 s apart and 0.032 s late, 27 frames open; 1 failed)
 green sources server 5s
 green sources letgo 15s
-not run (time): subject film, sources hour, sources light, subject copies, subject start, subject words, space acted, space building, space joints, subject projects, subject again, sources process, space answer, space characters, subject cameras, space film3d, subject notes, subject keys, subject lines, subject texts, space letters, space film, space still, subject models, space space, space smooth, subject heard-words, subject long, space model, subject stills, subject text, subject times, subject cards
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
+not run (time): subject film, sources hour, sources light, subject copies, subject start, subject words, space acted, space building, space joints, subject projects, subject again, sources process, space answer, space characters, subject cameras, space film3d, subject notes, subject keys, subject lines, subject texts, space letters, space film, space still, subject models, space space, space smooth, subject heard-words, subject long, space model, subject stills, subject text, subject times, subject cards, sources keeps (cut off), sources long (cut off)
