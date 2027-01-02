@@ -117,9 +117,9 @@ for (const kind of ["blur", "pixelate", "grain", "old-film", "glow", "vignette",
 // Dodge and burn divide by a colour: the mean of an edge divides into another one than the mean of both sides does.
 for (const blendMode of BLENDS) add(`blend-${blendMode}`, { main: [base()], over: [image("c", 0, 0.5, { params: { blendMode, opacity: 0.8 } })] }, blendMode.startsWith("color-") ? { limits: { small: 40 } } : {});
 for (const [kind, params] of Object.entries(MASKS)) add(`mask-${kind}`, { main: [base()], over: [image("c", 0, 0.5, { masks: [mask(kind, params)] })] });
-// It shows one point of each block, as the editor before this one: on fine detail that is another one at another size.
 /** The edges of a mosaic fall between the points of a small picture. */
 const MOSAIC = { limits: { small: 45 } };
+// It shows one point of each block, as the editor before this one: on fine detail that is another one at another size.
 const ONE_POINT = { limits: { small: 100 } };
 for (const kind of MIXED) add(`join-${kind}`, join(kind), kind === "pixelize" ? ONE_POINT : {});
 add("join-crossfade", join("crossfade", { animations: { opacity: keys([0, 1], [0.5, 0]) } }));
