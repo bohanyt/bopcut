@@ -33,3 +33,11 @@ green subject projects 17s
 green host and server 661s
 green subject pace 119s  (second try; the first: FAIL  type in a caption: no more work in the long film  (read: 42535 with 200 clips, 85216 with 800)  at pace.mjs:131; 20 checks, 1 failed, 59 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz)
 green subject removed 27s
+red subject titles (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject visitor (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+red subject weak (not finished in the 12 minutes of the bench: did not begin; not a failure by itself)
+green subject shots 40s
+green subject spoken 30s
+green subject texts 34s
+green subject tracks 11s
+not run (time): subject waves, subject words, space joints, subject clips, space letters, subject like, subject files, subject lines, subject together, subject captions, subject stills, subject editing, subject stored, space building, sources video, sound, sources cutout, subject times, subject parts, subject cards, sources letgo, subject dropped, subject phone-panels, subject long, subject panels, sources keeps, subject film, space still, sources formats, subject notes, sources light, subject away, subject moments, subject sounds, subject text, subject shapes, subject phone-film, subject together-film, subject kept, subject voices, sources show, subject pictures, sources pictures, sources shapes, space characters, subject box, subject heard-words, subject preview, sources hour, subject again, space smooth, subject start, subject graphics, space answer, sources export, sources process, subject phone, sound, as nodes, space space, sources look, subject keys, sources text, subject scenes, subject rests, subject first, sources sound, sources long, sources colours, subject scrub, space film, subject styles, subject chrome, subject new-voice, space acted, subject marks, subject many, space model, space film3d, sources server, subject speed
