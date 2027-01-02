@@ -4,7 +4,7 @@
 
 const KINDS = [
 	// Videos and sounds
-	"mov", "matroska", "avi", "mpegts", "mpeg", "mpegvideo", "ogg", "asf", "asf_o", "flv", "live_flv", "mxf", "nut", "rm", "dv", "ivf", "wtv", "swf", "yuv4mpegpipe",
+	"mov", "matroska", "avi", "mpegts", "mpeg", "mpegvideo", "ogg", "asf", "asf_o", "flv", "live_flv", "mxf", "nut", "rm", "dv", "ivf", "gxf", "dhav", "wtv", "swf", "yuv4mpegpipe",
 	"h261", "h263", "h264", "hevc", "vvc", "m4v", "obu", "av1", "vc1", "mjpeg", "cavsvideo", "dirac", "dnxhd",
 	"mp3", "aac", "wav", "w64", "aiff", "flac", "caf", "ac3", "eac3", "dts", "dtshd", "truehd", "mlp", "amr", "ape", "au", "tta", "wv", "tak", "mpc", "mpc8", "dsf", "iff", "voc", "gsm", "loas", "oma", "xwma",
 	// Pictures
