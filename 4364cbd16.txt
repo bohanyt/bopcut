@@ -1,4 +1,4 @@
-try-wtogether 4364cbd16701f1a394a3af01d6404d22cd080108 running 2027-01-02T07:06:01Z -
+try-wtogether 4364cbd16701f1a394a3af01d6404d22cd080108 red 2027-01-02T07:06:01Z 2027-01-02T07:18:05Z
 green check 21s
 green packages beside the page 0s
 green native shell editor 60s
@@ -77,4 +77,6 @@ red subject both 272s
     |   both took 33.7 s
     | 
     | 11 checks, 3 failed, 34 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green subject notes 6s
+red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
 not run (time): subject clips, subject tracks, sound, subject kept-list, subject first, subject words, sound, as nodes, subject projects, subject times, subject kept, subject film
