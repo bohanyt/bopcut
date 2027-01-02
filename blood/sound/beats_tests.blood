@@ -240,6 +240,24 @@ test "sound that was taken out of a video is cut with it" {
     assert project.save(c.project) == before
 }
 
+test "a person keeps about the length there was, on strong beats, and the beats come with it" {
+    let main: Vec<project.Clip> = [picture_from("a", 0.0, 3.0), picture_from("b", 3.0, 3.0), picture_from("c", 6.0, 3.0)]
+    let c = over_song(move main, 0.0, 20.0)
+    let before = project.save(c.project)
+    // A bar is two seconds. Two bars each would be farther from the nine seconds there were.
+    assert send(mut c, "cut_to_beats", r#"{"song":"song","person":true}"#).starts_with("ok ")
+    assert spans(c.project, "main") == "a 0-1.267, b 1.267-3.267, c 3.267-5.267"
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == before
+    // Beats that were found just now are kept in the same step.
+    assert send(mut c, "beats", r#"{"clip":"song","off":true}"#).starts_with("ok ")
+    let bare = project.save(c.project)
+    assert send(mut c, "cut_to_beats", r#"{"song":"song","at":[0,1,2,3,4,5,6,7,8,9,10,11,12],"bar":0,"person":true}"#).starts_with("ok ")
+    assert spans(c.project, "main") == "a 0-2, b 2-4, c 4-6" && marks(c) != ""
+    let _ = try c.undo(.Strict)
+    assert project.save(c.project) == bare
+}
+
 test "which clips can be cut to beats" {
     assert cut_to(three(), r#"{"clips":["a","song"]}"#) == "These clips are not on one track. Send some that are, from \"main\": a, b, c."
     // One alone ends on a beat, and the others stay as long as they are.

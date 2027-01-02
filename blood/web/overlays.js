@@ -314,6 +314,7 @@ export function showOverlays(surface, does) {
 				does[what]?.(...how);
 			}
 		}
+		does.begun(acted === null || laid.acted < acted);
 		acted = laid.acted;
 	};
 }

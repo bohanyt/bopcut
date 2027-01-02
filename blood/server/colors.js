@@ -4,6 +4,7 @@
 
 import { rm } from "node:fs/promises";
 import { pictureIn, ran } from "./look.js";
+import { ONLY_MEDIA } from "./only-media.js";
 import { Refusal } from "./refusal.js";
 
 /** The text of a picture: red, green and blue of each point. What shows nothing is black, as a page has it. */
@@ -23,7 +24,7 @@ export async function colorsOf(path, { kind, time = 0, size = 64 }, { still, par
 	const looks = `scale=w='max(1,round(iw*${share}))':h='max(1,round(ih*${share}))':flags=area,format=rgba`;
 	try {
 		if (kind === "video" && !(await still(path, time, part))) throw none();
-		const args = ["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-i", kind === "video" ? part : path, "-map", "0:v:0", "-frames:v", "1", "-vf", looks, "-c:v", "pam", "-f", "image2pipe", "-"];
+		const args = ["-v", "error", "-nostdin", ...ONLY_MEDIA, "-i", kind === "video" ? part : path, "-map", "0:v:0", "-frames:v", "1", "-vf", looks, "-c:v", "pam", "-f", "image2pipe", "-"];
 		const pam = await ran(ffmpeg, args).catch(() => {
 			throw new Refusal("call", "This file can't be read as a picture.");
 		});

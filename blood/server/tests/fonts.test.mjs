@@ -13,6 +13,7 @@ import { familiesIn, OwnFonts, shelfOf } from "../fonts.js";
 import { serve } from "../http.js";
 import { mediaHandler } from "../media-http.js";
 import { projectsHandler } from "../projects-http.js";
+import { makeProject } from "../store.js";
 import { fakeGoogle, fontNamed, fontOfSizes } from "./fake-google-fonts.mjs";
 import { savedBefore } from "./old-file.mjs";
 import { makeHost, makeRooms, newProject, REAL, tempRoot } from "./setup.mjs";
@@ -237,9 +238,9 @@ const film = (id, ...texts) => {
 };
 
 test("a project that comes over has its fonts, and says which one nobody has", TIME, async (t) => {
-	const { root: data, google } = await start(t, { "Market Pen": single("Market Pen", "MarketPen"), Roboto: single("Roboto", "Roboto") });
+	const { root: data, google } = await start(t, { "Market Pen": single("Market Pen", "MarketPen"), Roboto: single("Roboto", "Roboto"), Poppins: single("Poppins", "Poppins") });
 	const from = await tempRoot();
-	for (const [id, ...texts] of [["one", text("a", "Market Pen", { fontWeight: "bold" }), text("b", "Lost Pen"), text("c", "Roboto"), text("d", "Georgia"), text("e", "Anton"), text("f", "../Up")], ["two", text("a", "market pen")]]) {
+	for (const [id, ...texts] of [["one", text("a", "Market Pen", { fontWeight: "bold" }), text("b", "Lost Pen"), text("c", "Roboto"), text("d", "Georgia"), text("e", "Anton", { fontWeight: "bold" }), text("f", "../Up"), text("g", "Poppins", { fontWeight: "normal" }), text("h", "Montserrat", { fontWeight: "bold" })], ["two", text("a", "market pen")]]) {
 		await mkdir(`${from}/projects/${id}`, { recursive: true });
 		await writeFile(`${from}/projects/${id}/project.json`, JSON.stringify(film(id, ...texts)));
 	}
@@ -257,11 +258,27 @@ test("a project that comes over has its fonts, and says which one nobody has", T
 	assert.deepEqual([count.done, count.failed], [2, 0], said);
 	assert.match(said, /FONT: "Market Pen" came from Google Fonts\n/i);
 	assert.match(said, /FONT: "Roboto" came from Google Fonts\n/);
+	assert.match(said, /FONT: "Poppins" came from Google Fonts/, "only its bold comes with the editor");
 	assert.match(said, /FONT NOT HERE: "Lost Pen"\. Google Fonts has no "Lost Pen"\. Its texts are drawn in another one/);
 	assert.match(said, /FONT NOT HERE: "\.\.\/Up"/);
-	assert.deepEqual(google.asked.filter((one) => one.startsWith("/download")).sort(), ["Lost Pen", "Market Pen", "Roboto"].map((family) => `/download/list?family=${family}`), "each family once");
-	assert.deepEqual(own.fonts().map(({ family, weight }) => [family, weight]), [["Market Pen", 400], ["Market Pen", 700], ["Roboto", 400], ["Roboto", 700]]);
+	assert.deepEqual(google.asked.filter((one) => one.startsWith("/download")).sort(), ["Lost Pen", "Market Pen", "Poppins", "Roboto"].map((family) => `/download/list?family=${family}`), "each family once");
+	assert.deepEqual(own.fonts().map(({ family, weight }) => [family, weight]), [["Market Pen", 400], ["Market Pen", 700], ["Poppins", 400], ["Poppins", 700], ["Roboto", 400], ["Roboto", 700]]);
 	assert.deepEqual((await readdir(root)).filter((one) => !one.startsWith(".")).sort(), ["one", "two"]);
+	// The thin Poppins is for the project that had it, and for none that was bold here all the time.
+	const bin = async (id) => JSON.parse(await readFile(`${root}/${id}/kept/media.json`, "utf8").catch(() => "{}"));
+	assert.deepEqual([(await bin("one")).weights, (await bin("two")).weights], [true, undefined]);
+	await mkdir(`${root}/bold`);
+	await makeProject(`${root}/bold`, Buffer.from(JSON.stringify(film("bold", text("a", "Poppins")))));
+	const rooms = makeRooms(root);
+	const agents = new Agents({ rooms, makeHost, idleAfter: 0, fonts: own });
+	const web = await serve(rooms, { also: [mediaHandler(agents)] });
+	t.after(async () => {
+		await web.close();
+		await agents.close();
+		await rooms.close();
+	});
+	const familiesOf = async (id) => new Set((await (await fetch(`${web.at}/media/${id}`)).json()).fonts.map(({ family }) => family));
+	assert.deepEqual([(await familiesOf("one")).has("Poppins"), (await familiesOf("two")).has("Poppins"), (await familiesOf("bold")).has("Poppins")], [true, false, false]);
 	// Another one later needs no network; without one a project comes over all the same.
 	google.close();
 	await mkdir(`${from}/projects/three`);

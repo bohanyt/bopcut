@@ -166,10 +166,10 @@ async function* slices(piece) {
 
 /**
  * A mix like `mix` that is `loudness` LUFS loud (null: as it is) with no peak above `ceiling` decibels, for `seconds` from its start.
- * `level` says what became of it once it was rendered: `{ was, gain, lufs, peak }`, or null for silence. `notes`: a
+ * `level` says what became of it once it was rendered: `{ was, gain, lufs, peak }`, or null for silence and where nobody wants it (`tells`). `notes`: a
  * list that is told in plain words when it could not get as loud as it should.
  */
-export async function leveled(mix, { seconds, loudness = null, ceiling = -1, signal = null, progress = null, notes = [] }) {
+export async function leveled(mix, { seconds, loudness = null, ceiling = -1, signal = null, progress = null, notes = [], tells = true }) {
 	if (loudness !== null && (!Number.isFinite(loudness) || loudness > 0 || loudness < -70)) throw Error("How loud a film is to be is a number of LUFS from -70 to 0, such as -14.");
 	if (!Number.isFinite(ceiling) || ceiling > 0 || ceiling < -40) throw Error("The highest peak is a number of decibels from -40 to 0, such as -1.");
 	let was = null;
@@ -182,10 +182,10 @@ export async function leveled(mix, { seconds, loudness = null, ceiling = -1, sig
 	const out = { rate: mix.rate, level: null };
 	const gain = was ? Math.min(MOST, loudness - was.lufs) : 0;
 	out.render = async function* (from, to, more = {}) {
-		const after = new Loudness(mix.rate);
+		const after = tells ? new Loudness(mix.rate) : null;
 		const limiter = new Ceiling(mix.rate, factor(gain), factor(ceiling));
 		const made = ([left, right]) => {
-			after.add(left, right);
+			after?.add(left, right);
 			const piece = new AudioBuffer({ numberOfChannels: 2, length: left.length, sampleRate: mix.rate });
 			piece.copyToChannel(left, 0);
 			piece.copyToChannel(right, 1);
@@ -198,7 +198,7 @@ export async function leveled(mix, { seconds, loudness = null, ceiling = -1, sig
 			}
 		const rest = limiter.end();
 		if (rest[0].length) yield made(rest);
-		const now = after.result();
+		const now = after?.result();
 		out.level = now ? { was: was?.lufs ?? null, gain, lufs: now.lufs, peak: now.peak } : null;
 		if (now && loudness !== null && loudness - now.lufs > 1) notes.push(`The sound is ${said(now.lufs)} LUFS loud, not ${said(loudness)}: its peaks stand so far above the rest that more is not possible under ${said(ceiling)} dB.`);
 	};

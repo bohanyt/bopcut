@@ -217,7 +217,7 @@ test "a click is nothing, several of them may be somebody" {
     assert heard_told([Span { from: 2.0, to: 4.0 }, Span { from: 4.05, to: 4.3 }, Span { from: 4.38, to: 6.0 }]) == "0-2 4-4.05 4.3-4.38 6-10"
 }
 
-test "what is left after the most cuts of one press is told" {
+test "one press cuts every pause, however many, and names the first ones" {
     let c = two_microphones()
     let quiet: Vec<str> = []
     for i in 0..450 { quiet.push("[${i},${i}.6]") }
@@ -226,13 +226,10 @@ test "what is left after the most cuts of one press is told" {
     let places = "[${std.text.join(quiet, ",")}]"
     let loud = ears([("one", places)])
     let tried = send(mut c, "tighten", with(ONE_MICROPHONE, "$loud,\"try\":true"))
-    assert tried.starts_with("{\"cuts\":400,") && tried.contains("\"left\":50,")
-    // What is left is selected, so that the same press goes on there.
-    let done = send(mut c, "tighten", with(ONE_MICROPHONE, loud))
-    let row: Vec<project.Clip> = [x.clone() for x in c.project.scenes[0].tracks.audio[0].clips]
-    row.sort_by({ a, b => a.start.cmp(b.start) })
-    let last = row[row.len() - 1].id.clone()
-    assert row.len() == 400 && done.contains("\"select\":[\"$last\"]")
-    let again = send(mut c, "tighten", with("{\"clips\":[\"$last\"],\"voices\":[\"$last\"],\"person\":true,\"words\":{}}", loud))
-    assert again.starts_with("ok {\"cuts\":50,") && !again.contains("\"select\"")
+    assert tried.starts_with("{\"cuts\":450,") && !tried.contains("left") && tried.contains("\nand 50 more")
+    let before = project.save(c.project)
+    assert send(mut c, "tighten", with(ONE_MICROPHONE, loud)).starts_with("ok {\"cuts\":450,")
+    assert c.project.scenes[0].tracks.audio[0].clips.len() == 450
+    let _ = c.undo(.Strict)?
+    assert project.save(c.project) == before
 }

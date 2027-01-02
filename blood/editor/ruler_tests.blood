@@ -50,3 +50,28 @@ test "every time of one form is as wide as the page says that form is" {
     // The time is in a box of that width, whatever its digits.
     assert p.rect(at(9)).w == 33.0 && p.rect(at(3)).w == 33.0
 }
+
+test "a time on a ruler with marks is not under the grip of the playhead" {
+    let p = open()
+    p.tell(kept("capcut", "en"))
+    let there = root().child("cards").child("at timeline").child("card").child("tl").child("area")
+    let time = p.rect(there.child("rows").child("ruler").child("times").index(0).child("at"))
+    let grip = p.rect(there.child("head grip").child("grip"))
+    assert time.x >= grip.right() && time.x < grip.right() + 4.0
+}
+
+test "no mark of the ruler runs through a time" {
+    let p = open()
+    p.tell(kept("capcut", "en"))
+    let ruler = root().child("cards").child("at timeline").child("card").child("tl").child("area").child("rows").child("ruler")
+    let time = p.rect(ruler.child("times").index(0).child("at"))
+    let seen: i64 = 0
+    for k in 0..12 {
+        let mark = ruler.child("marks").index(k).child("mark")
+        if !p.shows(mark) { continue }
+        seen += 1
+        let x = p.rect(mark).x
+        assert x < time.x || x > time.right()
+    }
+    assert seen > 3 && seen < 12
+}

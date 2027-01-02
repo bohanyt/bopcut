@@ -6,6 +6,17 @@ import { fullClip, makeProject, makeProjectOfSize, rename } from "./made-up.mjs"
 import { makeHost, REAL, startModule, textOf, trapNext } from "./setup.mjs";
 
 const MB = 1024 * 1024;
+/**
+ * Milliseconds since it was made. The time the processor worked counts when the clock says more: other checks that run
+ * beside this one do not make it longer.
+ */
+const clock = () => {
+	const [from, before] = [performance.now(), process.cpuUsage()];
+	return () => {
+		const { user, system } = process.cpuUsage(before);
+		return Math.min(performance.now() - from, (user + system) / 1000);
+	};
+};
 const skip = REAL ? false : "needs the real module: set CORE_WASM";
 
 test("a 16 MB file opens in under 0.5 s", { skip }, () => {
@@ -17,9 +28,9 @@ test("a 16 MB file opens in under 0.5 s", { skip }, () => {
 	for (let i = 0; i < 3 || (i < 6 && Math.min(...times) >= 500); i++) {
 		if (host) host.dispose();
 		host = makeHost();
-		const from = performance.now();
+		const took = clock();
 		const opened = host.open(text, { as: "writer", writer: "tab" });
-		times.push(performance.now() - from);
+		times.push(took());
 		assert.equal(opened.ok, true, opened.why);
 	}
 	const { module } = host;
@@ -59,9 +70,9 @@ test("a trap on a 16 MB project: the journal plays in under two seconds", { skip
 	for (let i = 0; i < 100; i++) host.run(`Step ${i}`, [rename(`c${i}`, `name ${i}`)], "forced");
 	const before = textOf(host);
 	trapNext(host, 1);
-	const from = performance.now();
+	const clocked = clock();
 	const trapped = host.run("Trapped", [rename("c200", "trapped")], "forced");
-	const took = performance.now() - from;
+	const took = clocked();
 	assert.equal(trapped.leftOut, true);
 	assert.equal(textOf(host), before);
 	console.log(`new module and 101 calls played in ${took.toFixed(0)} ms`);

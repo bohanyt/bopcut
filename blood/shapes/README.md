@@ -50,6 +50,7 @@ A graphic of the kind `wave` that goes with a clip by `links.captionOf`, as a ca
 | Part | What it does |
 |---|---|
 | Draw on the picture: Box, Circle, Arrow, Underline | One drag over the preview draws it at the playhead (`web/drawing.js`). It comes as `typed` with `on:box` and `"x y x y"` in shares of the frame, and is one step. It goes with the video, picture or compound clip that is under it, for an arrow under its tip, and ends with that clip |
+| Draw on the picture: Blur | The box blurs what is under it: an `erase` of `looks` with `fill` "blur" on the clip under its middle, so it stays there for all of that clip |
 | Bin: a tile for each shape, emoji, those drawn by hand, hit effects | At the playhead for 3 s, in the middle of the frame. `drop`: where it is let go |
 | Wave of the selected sound: Bars, Wavy line, Dots | On the clip with sound that is selected, or on the only one there is; the page listens to its file first |
 | Another emoji | A word or the sign |

@@ -29,6 +29,8 @@ const SITE = "https://videos.test";
 async function start(t, { patience = 20000, lingers, speaker, ...more } = {}) {
 	const root = await tempRoot(t);
 	process.env.FAKE_CALLS = `${root}/calls.txt`;
+	// A computer whose programs reach its own network without a proxy.
+	process.env.no_proxy = "127.0.0.1,.test";
 	process.env.FAKE_LIVE = `${root}/live.json`;
 	process.env.FAKE_GO = `${root}/go`;
 	const calls = () => (existsSync(process.env.FAKE_CALLS) ? readFileSync(process.env.FAKE_CALLS, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);

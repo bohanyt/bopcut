@@ -19,7 +19,10 @@ const LEAST = 0.002;
 const POINTS = 256;
 /** Each side of an arrow's head stands this far off its line, in degrees. */
 const HEAD_ANGLE = 28;
-/** A line that is as thick as its box says has a width counted in a box of so many, and begins and ends this far inside it. */
+/**
+ * A shape of the editor before this one is drawn in a square box of so many, line, corners and all, and the box is stretched to
+ * the size it is seen in. Its lines stay inside of it, and an open one begins and ends this far inside. Measured from its pictures.
+ */
 const BOX = 512;
 const INSET = 0.02;
 /** A sharp corner of a line reaches at most this many half widths out; a sharper one is cut flat. */
@@ -29,10 +32,10 @@ const CLOSED = { rectangle: 1, ellipse: 1, polygon: 1, star: 1 };
 const OPEN = { line: 1, arrow: 1, path: 1 };
 /** What each kind reads, by the names of `picture/defaults.blood`. */
 const SETTINGS = {
-	rectangle: ["fill", "stroke", "strokeWidth", "strokeAlign", "cornerRadius", "morphTo", "morph"],
-	ellipse: ["fill", "stroke", "strokeWidth", "strokeAlign", "morphTo", "morph"],
-	polygon: ["fill", "stroke", "strokeWidth", "strokeAlign", "sides", "cornerRadius", "morphTo", "morph"],
-	star: ["fill", "stroke", "strokeWidth", "strokeAlign", "points", "depth", "morphTo", "morph"],
+	rectangle: ["fill", "stroke", "strokeWidth", "strokeAlign", "cornerRadius", "morphTo", "morph", "ofBox"],
+	ellipse: ["fill", "stroke", "strokeWidth", "strokeAlign", "morphTo", "morph", "ofBox"],
+	polygon: ["fill", "stroke", "strokeWidth", "strokeAlign", "sides", "cornerRadius", "morphTo", "morph", "ofBox"],
+	star: ["fill", "stroke", "strokeWidth", "strokeAlign", "points", "depth", "morphTo", "morph", "ofBox"],
 	line: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "ofBox"],
 	arrow: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "headSize", "headStyle", "ofBox"],
 	path: ["stroke", "strokeWidth", "lineCap", "lineJoin", "dash", "drawProgress", "d", "viewBox", "ofBox"],
@@ -125,8 +128,35 @@ function outline(kind, s, w, h) {
 	if (kind === "diamond") return corners(4, w, h);
 	if (kind === "pentagon") return corners(5, w, h);
 	if (kind === "hexagon") return corners(6, w, h);
-	if (kind === "star") return corners(clamp(Math.round(s.points), 3, 12), w, h, 1 - clamp(s.depth, 1, 99) / 100);
-	return rounded(corners(clamp(Math.round(s.sides), 3, 12), w, h), radius).flat();
+	if (kind === "star") return corners(clamp(Math.round(s.points), 3, 12), w, h, s.ofBox === true ? clamp(s.depth, 1, 99) / 100 : 1 - clamp(s.depth, 1, 99) / 100);
+	const sides = clamp(Math.round(s.sides), 3, 12);
+	return rounded(corners(sides, w, h), s.ofBox === true ? radius * Math.sin(Math.PI / sides) : radius).flat();
+}
+
+/** How far a closed line is from the middle of its box in the direction `angle`. */
+function farAt(points, w, h, angle) {
+	const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+	let most = 0;
+	for (let i = 0; i < points.length; i++) {
+		const [a, b] = [points[i], points[(i + 1) % points.length]];
+		const [ax, ay, ex, ey] = [a[0] - w / 2, a[1] - h / 2, b[0] - a[0], b[1] - a[1]];
+		const over = dx * ey - dy * ex;
+		if (Math.abs(over) < 1e-9) continue;
+		const along = (ax * dy - ay * dx) / over;
+		if (along < -1e-6 || along > 1 + 1e-6) continue;
+		most = Math.max(most, (ax * ey - ay * ex) / over);
+	}
+	return most;
+}
+
+/** One outline on its way to another: in each direction from the middle so far between the two. */
+function between(from, to, w, h, share) {
+	const way = ([x, y]) => Math.atan2(y - h / 2, x - w / 2);
+	const ways = [...from.map(way), ...to.map(way), ...Array.from({ length: POINTS }, (_, i) => (i / POINTS - 0.5) * 2 * Math.PI)].sort((a, b) => a - b);
+	return ways.map((angle) => {
+		const far = farAt(from, w, h, angle) * (1 - share) + farAt(to, w, h, angle) * share;
+		return [w / 2 + Math.cos(angle) * far, h / 2 + Math.sin(angle) * far];
+	});
 }
 
 /** The outline of a plain shape by its name, without settings: as `outline`. */
@@ -165,8 +195,8 @@ export function flattened(d) {
 	const next = () => Number(tokens[i++]);
 	const curve = (x1, y1, x2, y2, x3, y3) => {
 		const [x0, y0] = [x, y];
-		for (let k = 1; k <= 20; k++) {
-			const t = k / 20;
+		for (let k = 1; k <= 64; k++) {
+			const t = k / 64;
 			const u = 1 - t;
 			now.push([u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3]);
 		}
@@ -392,11 +422,13 @@ export class Graphics {
 
 	#paint(entry, kind, s, w, h, sharp, layer, sx, sy) {
 		const moving = MOVING[kind];
-		const wide = Math.max(0, Number(s.strokeWidth) || 0) * (s.ofBox === true ? Math.min(w, h) / BOX : 1);
-		const head = kind === "arrow" ? (clamp(s.headSize, 1, 48) / 100) * w : 0;
+		const isOfBox = !moving && s.ofBox === true;
+		const wide = Math.max(0, Number(s.strokeWidth) || 0);
+		const head = kind === "arrow" ? (clamp(s.headSize, 1, 48) / 100) * (isOfBox ? BOX : w) : 0;
 		// How far a line can reach out of the box: its width, a sharp corner, the head of an arrow.
-		const reach = moving ? moving.reach(s, w, h) : kind === "icon" ? 0 : Math.ceil((CLOSED[kind] ? (s.strokeAlign === "inside" ? 0 : s.strokeAlign === "outside" ? wide * SHARPEST : (wide / 2) * SHARPEST) : wide * (s.lineJoin === "miter" ? SHARPEST : 1) + head * Math.sin((HEAD_ANGLE * Math.PI) / 180)) + 2);
+		const reach = isOfBox ? 0 : moving ? moving.reach(s, w, h) : kind === "icon" ? 0 : Math.ceil((CLOSED[kind] ? (s.strokeAlign === "inside" ? 0 : s.strokeAlign === "outside" ? wide * SHARPEST : (wide / 2) * SHARPEST) : wide * (s.lineJoin === "miter" ? SHARPEST : 1) + head * Math.sin((HEAD_ANGLE * Math.PI) / 180)) + 2);
 		const [fullW, fullH] = [w + 2 * reach, h + 2 * reach];
+		const [seenW, seenH] = [fullW / sx, fullH / sy];
 		const q = Math.min(sharp, MOST / fullW, MOST / fullH);
 		const [cw, ch] = [Math.max(1, Math.ceil(fullW * q)), Math.max(1, Math.ceil(fullH * q))];
 		if (!entry.canvas) entry.canvas = makeCanvas(cw, ch);
@@ -410,7 +442,11 @@ export class Graphics {
 		ink.clearRect(0, 0, cw, ch);
 		// Pixels of the frame, from the top left of the layer's box.
 		ink.setTransform(cw / fullW, 0, 0, ch / fullH, (reach * cw) / fullW, (reach * ch) / fullH);
-		ink.miterLimit = SHARPEST;
+		ink.miterLimit = isOfBox ? 10 : SHARPEST;
+		if (isOfBox) {
+			ink.scale(w / BOX, h / BOX);
+			[w, h, sx, sy] = [BOX, BOX, 1, 1];
+		}
 		const paintOf = (css) => {
 			if (typeof css !== "string" || !css.includes("gradient(")) return css;
 			const picture = gradientFor(css, w, h, MOST);
@@ -429,18 +465,25 @@ export class Graphics {
 		entry.source.image = canvas;
 		entry.source.version++;
 		// The drawer brings in the scale once more.
-		entry.source.size[0] = fullW / sx;
-		entry.source.size[1] = fullH / sy;
+		entry.source.size[0] = seenW;
+		entry.source.size[1] = seenH;
 		this.painted++;
 	}
 
 	#closed(ink, kind, s, w, h, wide, paintOf) {
+		// Its line keeps inside of the box: the shape is so much smaller.
+		const inset = s.ofBox === true ? Math.min(wide * ({ inside: 0, outside: 1 }[s.strokeAlign] ?? 0.5), w / 2 - 1) : 0;
+		if (inset > 0) {
+			ink.translate(inset, inset);
+			[w, h] = [w - 2 * inset, h - 2 * inset];
+		}
 		let points = outline(kind, s, w, h);
 		const to = String(s.morphTo);
 		const share = clamp(Number(s.morph), 0, 1);
 		if (to !== "none" && to !== kind && share > 0) {
-			const target = outline(to, { ...REST, cornerRadius: 0 }, w, h);
+			const target = outline(to, { ...REST, cornerRadius: 0, ofBox: s.ofBox }, w, h);
 			if (share >= 1) points = target;
+			else if (s.ofBox === true) points = between(points, target, w, h, share);
 			else {
 				const [from, goal] = [spread(points, POINTS), spread(target, POINTS)];
 				points = from.map((p, i) => [p[0] + (goal[i][0] - p[0]) * share, p[1] + (goal[i][1] - p[1]) * share]);
@@ -490,7 +533,13 @@ export class Graphics {
 				box = [x0, y0, x1 - x0, y1 - y0];
 			}
 			const k = Math.min(box[2] > 0 ? bw / box[2] : Infinity, box[3] > 0 ? bh / box[3] : Infinity);
-			const scale = Number.isFinite(k) ? k : 1;
+			if (s.ofBox === true) {
+				// The older editor stretches it over all of the box.
+				const [kx, ky] = [box[2] > 0 ? bw / box[2] : 1, box[3] > 0 ? bh / box[3] : 1];
+				strokes = strokes.map((stroke) => stroke.map(([x, y]) => [(x - box[0]) * kx, (y - box[1]) * ky]));
+				[box, sx, sy] = [[0, 0, bw, bh], 1, 1];
+			}
+			const scale = s.ofBox === true ? 1 : Number.isFinite(k) ? k : 1;
 			const [dx, dy] = [(bw - box[2] * scale) / 2 - box[0] * scale, (bh - box[3] * scale) / 2 - box[1] * scale];
 			strokes = strokes.map((stroke) => stroke.map(([x, y]) => [(x * scale + dx) * sx, (y * scale + dy) * sy]));
 		} else {
@@ -501,7 +550,13 @@ export class Graphics {
 		let whole = 0;
 		for (const stroke of strokes) for (let i = 1; i < stroke.length; i++) whole += Math.hypot(stroke[i][0] - stroke[i - 1][0], stroke[i][1] - stroke[i - 1][1]);
 		// Only so much of its length is drawn; where it ends now is where an arrow's head stands.
-		let left = whole * share;
+		// The head of the older editor's arrow comes after its line, in the time of a line as long as what the pen does there
+		// (measured). An open one: one side, back to the tip, the other side. A filled one: a side, and the way across.
+		const side = kind === "arrow" && s.ofBox === true ? head * Math.hypot(1, 0.5) : 0;
+		const isOpen = s.headStyle === "open";
+		const after = side > 0 ? (isOpen ? 3 * side : side + head) : 0;
+		let left = (whole + after) * share;
+		const rest = left - whole;
 		const path = new Path2D();
 		let tip = null;
 		for (const stroke of strokes) {
@@ -522,14 +577,31 @@ export class Graphics {
 		ink.lineWidth = wide;
 		ink.lineCap = ["butt", "round", "square"].includes(s.lineCap) ? s.lineCap : "round";
 		ink.lineJoin = ["miter", "round", "bevel"].includes(s.lineJoin) ? s.lineJoin : "round";
-		const dash = (Number(s.dash) || 0) * (s.ofBox === true ? Math.min(w, h) / BOX : 1);
+		const dash = Number(s.dash) || 0;
 		ink.setLineDash(dash > 0 ? [dash, dash] : []);
 		ink.stroke(path);
 		ink.setLineDash([]);
 		if (kind !== "arrow" || !tip || !(head > 0)) return;
+		if (side > 0) {
+			if (!(rest > 0)) return;
+			const [x, y] = tip.at;
+			const shares = isOpen ? [Math.min(1, rest / side), clamp(rest / side - 2, 0, 1)] : [rest / after, rest / after];
+			const [up, down] = shares.map((part, i) => [x - head * part, y + ((i ? 1 : -1) * head * part) / 2]);
+			const both = new Path2D();
+			both.moveTo(up[0], up[1]);
+			both.lineTo(x, y);
+			if (shares[1] > 0) both.lineTo(down[0], down[1]);
+			if (!isOpen) {
+				both.closePath();
+				ink.fillStyle = ink.strokeStyle;
+				ink.fill(both);
+			}
+			ink.stroke(both);
+			return;
+		}
 		const spreadBy = (HEAD_ANGLE * Math.PI) / 180;
-		const side = (sign) => [tip.at[0] - Math.cos(tip.way + sign * spreadBy) * head, tip.at[1] - Math.sin(tip.way + sign * spreadBy) * head];
-		const [one, other] = [side(1), side(-1)];
+		const end = (sign) => [tip.at[0] - Math.cos(tip.way + sign * spreadBy) * head, tip.at[1] - Math.sin(tip.way + sign * spreadBy) * head];
+		const [one, other] = [end(1), end(-1)];
 		const point = new Path2D();
 		point.moveTo(one[0], one[1]);
 		point.lineTo(tip.at[0], tip.at[1]);

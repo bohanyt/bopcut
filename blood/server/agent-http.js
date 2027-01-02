@@ -7,6 +7,8 @@
 //   GET  {prefix}/check?project=        what is wrong
 //   POST {prefix}/do                    {"ops":[{"do":"split","clip":"a1","at":3}],"one":false,"project":…}
 //   GET  {prefix}/look/3.png            the picture an answer of media.look names, one of the last few
+//   POST {prefix}/at                    {"project","scene","at":12.5,"clips":["a1"]}: where the person is, from a page of
+//                                       this editor. `read` ends with it
 //   GET  {prefix}/now?project=          who works here and what was done last (present.js), for the page
 //   POST {prefix}/mcp                   the same four as tools of the Model Context Protocol (mcp.js)
 //
@@ -19,28 +21,18 @@
 // by a name that points here. And a request a browser sends for another site is refused.
 
 import { randomUUID } from "node:crypto";
-import { bodyOf, foreign } from "./http.js";
+import { bodyOf, foreign, notLocal } from "./http.js";
 import { mcp } from "./mcp.js";
 import { Present } from "./present.js";
 
+export { notLocal };
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const HERE = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
-const HERE_NAMES = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const LARGEST = 1024 * 1024;
 const MOST_SESSIONS = 64;
 const MOST_LOOKS = 12;
 const TOOLS = ["read", "do", "check", "guide"];
-
-/** Whether the request does not come from this computer, to this computer by its own name. */
-export function notLocal(request) {
-	if (!HERE.has(request.socket?.remoteAddress ?? "")) return true;
-	try {
-		return !HERE_NAMES.has(new URL(`http://${request.headers.host}`).hostname);
-	} catch {
-		return true;
-	}
-}
 
 function send(response, status, value, headers) {
 	const body = value === null ? null : encoder.encode(JSON.stringify(value));
@@ -147,6 +139,12 @@ export function agentHandler(agents, { prefix = "/agent", largest = LARGEST } = 
 			if (notLocal(request)) send(response, 403, { ok: false, why: "Only programs on this computer may ask for this." });
 			else if (foreign(request)) send(response, 403, { ok: false, why: "Only this editor's own pages may ask for this." });
 			else if (what === "mcp") await speak(request, response);
+			else if (what === "at") {
+				// Only a page knows it, and a browser puts on every POST of a page where it comes from.
+				if (request.method !== "POST" || !request.headers.origin) return send(response, 403, { ok: false, why: "Only this editor's own pages may say where the person is. read tells it." }), true;
+				agents.pointed(await json(request, response));
+				send(response, 200, { ok: true });
+			}
 			else if (what === "now") send(response, 200, { ok: true, now: Date.now(), ...present.of(url.searchParams.get("project")) });
 			else if (what.startsWith("look/")) {
 				const picture = looks.get(what.slice(5));

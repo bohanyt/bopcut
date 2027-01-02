@@ -2,7 +2,7 @@ import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
 import { SAMPLE } from "../lib/project.mjs";
 
-export const seconds = 120;
+export const seconds = 180;
 
 const key = (row, name) => `#${row} [data-key="${name}"]`;
 
@@ -155,6 +155,70 @@ export default async function (computer, check, { steps }) {
 		await gone("#tile-menu");
 		await gone("#trimmer");
 		equal((await page.report()).clips, clips, "clips");
+		await hand.press(key("sheet", "close"));
+	});
+
+	await check("several files that are gone have a menu that looks for them", async () => {
+		await tab.evaluate(async () => (await import("./projects.js")).lookAgain());
+		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
+		await page.wait(250);
+		await hand.hold(...(await hand.where("#bin .tile[data-many] .face")), 650);
+		await page.wait(300);
+		await hand.press("#tile-menu button");
+		await hand.press("#bin .tile[data-many]:not([aria-pressed]) .face");
+		await hand.press(key("chosen", "chosen menu"));
+		await fits("#tile-menu");
+		await tab.locator("#tile-menu button", { hasText: "Sambungkan lagi" }).waitFor({ timeout: 3000 });
+		await page.look("menu-of-gone-files");
+		await tab.keyboard.press("Escape");
+		await hand.press(key("chosen", "chosen none"));
+		await gone("#chosen");
+	});
+
+	await check("after a long press each tap chooses one more file, and they go on the timeline as one step", async () => {
+		await page.haveFiles();
+		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
+		await page.wait(250);
+		const files = await tab.evaluate(() => [...document.querySelectorAll("#bin .tile[data-many]")].map((one) => one.dataset.key));
+		const tile = (i) => `#bin .tile[data-key="${files[i]}"] .face`;
+		const said = () => tab.evaluate(() => document.querySelector("#chosen span").textContent);
+		const { clips } = await page.report();
+		await hand.hold(...(await hand.where(tile(0))), 650);
+		await page.wait(300);
+		await tab.locator("#tile-menu button", { hasText: "Pilih beberapa" }).waitFor({ timeout: 3000 });
+		await hand.press("#tile-menu button");
+		await fits("#chosen");
+		equal(await said(), "1 dipilih", "the row after the menu");
+		await hand.press(tile(1));
+		await hand.press(tile(2));
+		equal(await said(), "3 dipilih", "after two taps");
+		await hand.press(tile(2));
+		equal(await said(), "2 dipilih", "after a tap on a chosen one");
+		await gone("#trimmer");
+		// A finger that goes over the files scrolls, and chooses nothing.
+		const [x, y] = await hand.where(tile(0));
+		await hand.drag([x, y], [x, y - 60]);
+		equal(await said(), "2 dipilih", "after scrolling");
+		await page.look("files-chosen");
+		await hand.press(key("chosen", "chosen menu"));
+		await fits("#tile-menu");
+		await page.look("menu-of-files");
+		await tab.keyboard.press("Escape");
+		await gone("#tile-menu");
+		await hand.press(key("chosen", "chosen add"));
+		await page.until((count) => editor.report().clips === count, "the clips", 10000, clips + 2);
+		await gone("#chosen");
+		if (await box("#sheet")) await hand.press(key("sheet", "close"));
+		await hand.press(key("player", "undo"));
+		equal((await page.report()).clips, clips, "clips after one undo");
+		// The way out without doing anything.
+		await hand.press(key("bar", "open media"));
+		await page.wait(250);
+		await hand.hold(...(await hand.where(tile(0))), 650);
+		await page.wait(300);
+		await hand.press("#tile-menu button");
+		await hand.press(key("chosen", "chosen none"));
+		await gone("#chosen");
 		await hand.press(key("sheet", "close"));
 	});
 

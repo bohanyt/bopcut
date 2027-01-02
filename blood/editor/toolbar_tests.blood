@@ -47,7 +47,12 @@ test "zoom keeps the playhead in place, and is off at both ends" {
     let most = p.app.pps()
     assert !p.app.can_zoom_in() && most > 1000.0
     for _ in 0..14u64 { p.tool("out") }
-    assert p.app.zoom == 0 && p.app.pps() < 0.5
+    assert !p.app.can_zoom_out() && p.app.pps() > 0.19 && p.app.pps() < 0.5
+    // A stream of hours goes further out, until all of it is in view.
+    p.app.length = 5 * 3600 * 120_000
+    assert p.app.can_zoom_out() && p.app.x_of(p.app.scroll + p.app.length) > 1000.0
+    for _ in 0..14u64 { p.tool("out") }
+    assert !p.app.can_zoom_out() && p.app.x_of(p.app.scroll + p.app.length) < 1000.0
 }
 
 test "the wheel with Ctrl held zooms around the time under the pointer" {
@@ -64,7 +69,7 @@ test "the wheel with Ctrl held zooms around the time under the pointer" {
     p.tool("in")
     assert p.app.pps() == was * 2.0
     p.tell("{\"kind\":\"zoom\",\"steps\":-900,\"x\":$x}")
-    assert p.app.zoom == 0
+    assert !p.app.can_zoom_out() && p.app.pps() < 0.5
 }
 
 test "a switch lets dragged clips go free, and Shift does it for one drag" {

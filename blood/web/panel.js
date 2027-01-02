@@ -183,7 +183,9 @@ export function panelIn(box, surface, act) {
 	);
 	box.addEventListener("click", ({ target, detail }) => {
 		// A press with the pointer leaves the keys with the timeline.
-		if (detail > 0 && target.closest("button")) hands.back();
+		const button = detail > 0 && target.closest("button");
+		// A file that can be chosen with others keeps them, for Shift with the arrows (choosing.js). Its plus gives them back.
+		if (button && (button.dataset.many === undefined || inHand().fingers || target.closest(".add"))) hands.back();
 	});
 	box.addEventListener("keydown", (event) => {
 		if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
@@ -873,6 +875,8 @@ const unitOf = (unit) => (unit === "s" ? say("s", "dtk") : unit);
 
 function number(first, hands) {
 	const { key, least, most, unit, byFactor } = first;
+	// What is typed or pulled may go further than the slider, where the setting can.
+	const { lowest = least, highest = most } = first;
 	const { place, value: valueAt } = slid(byFactor);
 	const { hold, settle, isHeld, back } = hands;
 	const input = make("input", { type: "text", inputMode: "decimal", autocomplete: "off", role: "spinbutton" });
@@ -883,11 +887,13 @@ function number(first, hands) {
 	const { element, name } = row("number", ...controls.filter(Boolean));
 	let step = 1;
 	let kept = "";
+	/** Where the clips differ: the value of the first, from which a step or a pull goes on. */
+	let start = "";
 	/** The value that is shown, with all of its digits. */
 	let value = "";
 	const fit = (value) => {
-		const low = Math.max(value, least ?? -Infinity);
-		return String(Number(Math.min(low, most ?? Infinity).toFixed(places(step))));
+		const low = Math.max(value, lowest ?? -Infinity);
+		return String(Number(Math.min(low, highest ?? Infinity).toFixed(places(step))));
 	};
 	/** One step further than a number, or `by` of them. */
 	const further = (from, by, isFast) => fit(Number(from) + by * stepAt(from, step, byFactor) * (isFast ? 10 : 1));
@@ -909,7 +915,7 @@ function number(first, hands) {
 		const at = text === "" ? (low + high) / 2 : place(text);
 		slider.value = at;
 		slider.ariaValueText = written;
-		slider.style.setProperty("--at", `${(100 * (at - low)) / (high - low || 1)}%`);
+		slider.style.setProperty("--at", `${Math.min(100, Math.max(0, (100 * (at - low)) / (high - low || 1)))}%`);
 		slider.classList.toggle("differ", text === "");
 	};
 	const pull = (text) => {
@@ -936,7 +942,7 @@ function number(first, hands) {
 			const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[event.key];
 			if (!by) return;
 			event.preventDefault();
-			pull(further(valueAt(slider.value), by, event.shiftKey));
+			pull(further(value === "" && start ? start : valueAt(slider.value), by, event.shiftKey));
 		});
 		slider.addEventListener("keyup", () => isHeld(key) && settle(key, value));
 	}
@@ -950,7 +956,7 @@ function number(first, hands) {
 		const by = { ArrowUp: 1, ArrowDown: -1 }[event.key];
 		if (by) {
 			event.preventDefault();
-			const from = given() ?? (kept || fit(0));
+			const from = given() ?? (kept || start || fit(0));
 			pull(further(from, by, event.shiftKey));
 			return;
 		}
@@ -967,7 +973,7 @@ function number(first, hands) {
 	input.addEventListener("pointerdown", (event) => {
 		if (event.button || document.activeElement === input || input.disabled) return;
 		event.preventDefault();
-		const from = Number(given() ?? fit(0));
+		const from = Number(given() ?? (start || fit(0)));
 		let moved = false;
 		const move = ({ clientX, shiftKey }) => {
 			const by = clientX - event.clientX;
@@ -997,8 +1003,9 @@ function number(first, hands) {
 			setText(name, part.label);
 			setText(after, unitOf(unit));
 			input.ariaLabel = part.label;
-			if (least !== undefined) input.ariaValueMin = least;
-			if (most !== undefined) input.ariaValueMax = most;
+			if (lowest !== undefined) input.ariaValueMin = lowest;
+			if (highest !== undefined) input.ariaValueMax = highest;
+			start = String(part.first ?? "");
 			input.disabled = part.on === false;
 			if (slider) {
 				slider.ariaLabel = part.label;
@@ -1066,8 +1073,8 @@ const watcher = new IntersectionObserver((seen) => {
 	wake();
 });
 
-/** `twice` is the key that a double press gives in place of its own, and `opens` says that one press does what there is to do. */
-function tile({ key, twice = key, media: id, drag, draws, shape, letters, picture: address, opens: isMissing, chooses }, { press }, feature) {
+/** `twice` is the key that a double press gives in place of its own, and `opens` says that one press does what there is to do. `many(key)` is there for one that can be chosen with others, and says whether it is (chosen.js). */
+function tile({ key, twice = key, media: id, drag, draws, shape, letters, picture: address, opens: isMissing, many }, { press }, feature) {
 	const picture = make("canvas", shape || address ? { width: 256, height: 144 } : { width: 128, height: 72 });
 	const corner = make("span", { className: "side" });
 	const add = make("span", { className: "add" }, sign("add"));
@@ -1117,12 +1124,12 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	// there is nothing to take hold of: a press looks for it.
 	const opens = isMissing || (!!draws && !drag);
 	element.classList.toggle("opens", !!opens);
-	// So is a shape, an emoji or a character added with one, as a text is: there is nothing to look at first.
-	const once = opens || !!shape || !!letters || !!address;
+	if (many) element.dataset.many = "";
+	// So is a shape, an emoji or a character added with one, as a text is, and an effect or a transition is put on: what it
+	// does shows on the tile already, so there is nothing to look at first. A sound is heard first, and one that was found
+	// and can't be heard before it is fetched is not fetched by a press that wanted to hear it.
+	const once = opens || !!shape || !!letters || !!address || (isTried && feature === "looks");
 	element.addEventListener("click", (event) => {
-		if (chooses && (event.ctrlKey || event.metaKey || event.shiftKey)) return void press(`${chooses}${key}`);
-		// Another press lets go of those that were chosen.
-		if (chooses) press(chooses);
 		if (once) return void (event.detail < 2 && does());
 		// The plus, or the keyboard. A plain press only takes hold of the tile.
 		if (event.detail === 0 || event.target.closest(".add")) does();
@@ -1142,8 +1149,8 @@ function tile({ key, twice = key, media: id, drag, draws, shape, letters, pictur
 	element.addEventListener("dragend", () => (dragged = null));
 	return {
 		element,
-		set({ label, side = "", hint, on, listen: from, chosen }) {
-			if (chooses) element.ariaPressed = chosen ? "true" : null;
+		set({ label, side = "", hint, on, listen: from }) {
+			if (many) element.ariaPressed = many(key) ? "true" : null;
 			sound = from ?? "";
 			setText(name, label);
 			if (hint) element.dataset.tip = hint;
