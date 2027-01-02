@@ -210,19 +210,18 @@ export const FALLS = {
 	},
 	/** The person keeps a version of the project, goes on, and brings that one back. */
 	async version(world, random, go) {
-		const [tab] = world.tabs;
 		const kept = await world.agree();
-		const ask = (kind) => tab.evaluate(async ([id, kind]) => (await (await fetch(`/versions/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, label: "" }) })).json()).version, [world.id, kind]);
+		const ask = (kind) => world.tabs[0].evaluate(async ([id, kind]) => (await (await fetch(`/versions/${id}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, label: "" }) })).json()).version, [world.id, kind]);
 		const version = await ask("saved");
 		for (let n = 1 + random.below(6); n > 0; n -= 1) await go();
 		if (random.below(3) === 0) await FALLS[random.pick(["reload", "power", "server"])](world, random, go);
 		await world.agree();
 		await ask("restore");
-		const why = await tab.evaluate(async ([project, version]) => {
+		const why = await world.tabs[0].evaluate(async ([project, version]) => {
 			const answer = editor.seat().message("review.restore", { person: true }, await (await fetch(`/versions/${project}/${version}`)).text());
 			return answer.ok ? "" : answer.why;
 		}, [world.id, version.id ?? version]);
-		const now = (await world.stand(tab)).text;
+		const now = (await world.stand()).text;
 		// What is the same already is no step.
 		if (why && plain(now) !== plain(kept)) throw new Fault("an earlier version does not come back", why);
 		if (world.isAlone && plain(now) !== plain(kept)) throw new Fault("an earlier version comes back as another one", apart(plain(kept), plain(now)));
