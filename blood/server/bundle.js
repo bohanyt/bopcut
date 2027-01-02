@@ -26,10 +26,9 @@ import { renameSoon } from "./disk.js";
 import { kindOf } from "./files.js";
 import { FORMAT as FORMAT_NOW } from "./format.js";
 import { pictureIn } from "./picture.js";
-import { cameIn } from "./outside.js";
+import { cameIn, Outside, read } from "./outside.js";
 import { Refusal } from "./refusal.js";
 import { isDevice } from "./names.js";
-import { read } from "./outside.js";
 import { isNewer, isSent, makeProject } from "./store.js";
 import { examine, shortOf, takeOver } from "./takeover.js";
 import { Versions } from "./versions.js";
@@ -561,10 +560,12 @@ async function putBeside(root, id, wanted, bytes, { from, picture = false }) {
 			// One that is spoilt or gone may have a copy, which counts then (outside.js).
 			const names = new Set((await readdir(`${root}/${id}/${folder}`).catch(() => [])).map((name) => name.replace(/\.copy$/, "")).filter((name) => name.endsWith(".json")));
 			for (const name of names) {
-				const said = read(`${root}/${id}/${folder}/${name}`);
+				const isBin = folder === "kept" && name === "media.json";
+				// That the list came back from its copy is written down: files that are not in it would be loose ones otherwise (`looseIn`).
+				const said = isBin ? new Outside({ root }).kept(id, "media") : read(`${root}/${id}/${folder}/${name}`);
 				if (!said) continue;
 				let body = JSON.stringify(said);
-				if (folder === "kept" && name === "media.json") {
+				if (isBin) {
 					const own = `${root}/${id}/media/`;
 					// Its own files are known by their names: the folder may be written in another way there, or have been moved.
 					const files = (Array.isArray(said.files) ? said.files : []).map((file) => {

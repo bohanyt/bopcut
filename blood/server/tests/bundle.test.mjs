@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { Agents } from "../agents.js";
 import { savedBy } from "../brief.js";
 import { briefOf } from "../brief-http.js";
-import { duplicate, packed, space, unpacked } from "../bundle.js";
+import { clear, duplicate, packed, space, unpacked } from "../bundle.js";
 import { Files } from "../files.js";
 import { serve } from "../http.js";
 import { Outside } from "../outside.js";
@@ -253,6 +253,25 @@ test("a project whose list of files is spoilt or gone is duplicated with its fil
 		assert.deepEqual(from.outside.kept(copy, "media").files.map(({ id }) => id).sort(), ["logo", "lost", "take-1"]);
 		assert.ok(from.outside.kept(copy, "media").files.find(({ id }) => id === "logo").path.startsWith(`${from.root}/${copy}/media/`));
 	}
+});
+
+test("files that came while the copy of the list was written are no loose ones after a duplicate, and come along", TIME, async (t) => {
+	const from = await film(t);
+	const { root, id, outside } = from;
+	const folder = outside.copies(id);
+	await writeFile(`${folder}/late.png`, "came after the copy of the list");
+	const hourAgo = new Date(Date.now() - 3600000);
+	await utimes(`${folder}/late.png`, hourAgo, hourAgo);
+	const spoil = () => writeFile(`${root}/${id}/kept/media.json`, '{"files":[{"id"');
+	await spoil();
+	await duplicate(root, id, Buffer.from(await fileText(root, id)), []);
+	assert.equal(await clear(root, id, outside), 0);
+	assert.ok(existsSync(`${folder}/late.png`), "a file of the person is still there");
+	// From the first page, before anybody opened the project again.
+	const answer = await fetch(`${from.at}/${id}`, { method: "POST", headers: { origin: new URL(from.at).origin }, body: '{"copy":true}' });
+	const made = await answer.json();
+	assert.ok(made.ok, made.why);
+	assert.ok(outside.kept(made.id, "media").files.some(({ name, path }) => name === "late.png" && path === `${root}/${made.id}/media/late.png`));
 });
 
 test("what takes space, and the copies nothing knows of", TIME, async (t) => {

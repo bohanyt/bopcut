@@ -118,6 +118,8 @@ export function projectsHandler(agents, { prefix = "/projects", app, data } = {}
 					say(response, 200, { ok: true });
 				} else if ((asked.copy === true || asked.name !== undefined) && (await rooms.isNewer(first))) refuse(response, 422, "call", "Only the version of the editor that wrote this project changes it.");
 				else if (asked.copy === true) {
+					// Files that its list lost come along.
+					await agents.takeUp?.(first);
 					const { text } = await (await rooms.open(first)).load();
 					say(response, 200, { ok: true, id: await duplicate(root, first, text, (await named(root, await rooms.list(), rooms.format)).map(({ name }) => name)) });
 				} else if (asked.name !== undefined) {
