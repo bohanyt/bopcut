@@ -17,5 +17,6 @@ green native rules 128s
 green host modules 207s
 green subject daily-film 109s
 green server on the stand-in 87s
+green host 25s
 note blood-app was not run: a file that it packs can't be fetched here (cdn.jsdelivr.net is closed)
 note not run here, though their files changed: blood-voice
