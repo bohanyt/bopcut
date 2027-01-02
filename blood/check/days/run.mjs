@@ -281,13 +281,13 @@ const steady = async () => {
 	await p.whole();
 	await p.wait(200);
 };
-/** Ten moments of the film, always the same for one film, beside the middle of a picture and not on a cut. */
+/** Ten moments of the film, always the same for one film, on a whole frame, and none on a cut. */
 async function momentsOf() {
 	const long = (await p.report()).length / S;
 	const cuts = (await p.clips()).flatMap(({ startTime, duration }) => [startTime / S, (startTime + duration) / S]);
 	const out = [];
 	for (let i = 0; out.length < (short ? 6 : 10) && i < 400; i++) {
-		const second = (Math.floor(((i * 0.618) % 1) * long * 30) + 0.5) / 30;
+		const second = Math.floor(((i * 0.618) % 1) * long * 30) / 30;
 		if (second < long - 0.2 && cuts.every((cut) => Math.abs(cut - second) > 0.08)) out.push(second);
 	}
 	return out.sort((a, b) => a - b);
