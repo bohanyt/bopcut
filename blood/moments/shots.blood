@@ -110,7 +110,7 @@ priv fn shots_asked(ask: std.json.DocNode, s: project.Scene, id: str) -> feature
     send.text("lang", if is_id { "id" } else { "en" })
     let v = feature.Values.new()
     v.text("name", c.name)
-    shots_needed(v, s, c, "shots", send)
+    shots_needed(v, s, c, "shots", move send)
 }
 
 /// Whether the part that was looked through, in "read", is all that the clip plays now.
@@ -143,7 +143,7 @@ priv fn into_shots(ask: std.json.DocNode, p: project.Project) -> feature.Reply f
         if only_tries { send.flag("try", true) }
         if person { send.flag("person", true) }
         if may_change_all(ask)? { send.flag("over", true) }
-        return shots_needed(feature.Values.new(), s, c, "cuts", send)
+        return shots_needed(feature.Values.new(), s, c, "cuts", move send)
     }
     if !all_read(ask, c) { fail no(if is_id { "Klip ini sekarang lebih panjang. Coba lagi." } else { "This clip is longer now. Try again." }) }
     let found = apart(shots_in(ask, p, c, sure_enough(sensitivity))?, p, c, shortest)

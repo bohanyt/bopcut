@@ -24,7 +24,7 @@ test "a clip becomes one for each shot, in one step that one undo takes back" {
 
 /// The values of a try with these cuts, or why not.
 priv fn tried(c: project.Client, line: str, rows: str) -> str {
-    match message(c.project, "shots", with(line, rows)) { .Says { values, .. } => values, .Refuses { why } => why, _ => "" }
+    match message(c.project, "shots", with(line, rows)) { .Says { values, .. } => values.clone(), .Refuses { why } => why.clone(), _ => "" }
 }
 
 test "how faint a cut may be, how short a shot, and which cuts are none" {
