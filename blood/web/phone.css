@@ -175,6 +175,8 @@ body.fingers {
 	overscroll-behavior: contain;
 }
 .phone :is(#menu, #tile-menu) button { height: 48px; padding: 0 12px; font-size: 15px; }
+/* A long press opens it under the finger, which points at nothing. */
+.phone :is(#menu, #tile-menu) button:hover:not(:active, :focus-visible) { background: none; }
 
 /* News over the row at the bottom. What stays longer stands under the header, over the picture: the files in the sheet,
    the timeline and the rows stay in reach. A file that is open there goes first. */
@@ -215,6 +217,15 @@ body.fingers {
 .fingers #bin-head :is(.orders, .kinds, .filters) button, .fingers #bin-head .web button.signed { min-width: 40px; height: 44px; }
 .fingers #bin-head :is(input, .web input) { height: 44px; }
 .fingers #bin-head label svg { top: 15px; }
+
+.fingers .settings-list > .quick { position: static; }
+.fingers .settings-list .panel .halves { grid-template-columns: minmax(0, 1fr); }
+.fingers .settings-list .panel .number .box { box-sizing: border-box; height: 40px; }
+.fingers .settings-list .panel .halves .box input { width: 100%; max-width: none; }
+.fingers .settings-list .panel .signs { flex-wrap: wrap; justify-content: flex-start; }
+.fingers .settings-list .panel .signs button { width: 44px; height: 44px; }
+.fingers .settings-list .panel :is(.small button.pick, .buttons button) { height: 44px; }
+.fingers #bar input[type="range"] { height: 44px; }
 
 /* The cards of a tablet: play stands in the middle only where it has room beside the rest. */
 @container (width < 820px) { .fingers.cards #player:not(:has([data-key="to-start"])) [data-key="play"] { position: static; translate: none; } }
