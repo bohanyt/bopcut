@@ -406,7 +406,7 @@ const PARTS = {
 				const back = Object.fromEntries(await Promise.all(Object.entries(pages).map(async ([name, page]) => [name, await page.evaluate(() => window.back)])));
 				const line = `${there.length} of ${want.length} edits; the writers are ${names.join(", ")}; taken back and told: ${Object.entries(back).map(([name, all]) => `${name} ${all.length}`).join(", ")}`;
 				for (const name of Object.keys(pages)) assert.equal(gone.filter((text) => text.startsWith(name)).length, back[name].length, `${name} lost some in silence. ${line}; gone: ${gone.join(", ")}`);
-				assert.deepEqual(gone.filter((text) => text.startsWith("AI")), [], line);
+				assert.deepEqual(gone, [], line);
 				for (const [name, page] of Object.entries(pages)) assert.deepEqual(await inPage(page), there, `${name} shows something else. ${line}`);
 				return line;
 			});

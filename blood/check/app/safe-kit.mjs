@@ -62,7 +62,8 @@ export class Editor {
 	/** Starts it by the file that a shortcut starts, and waits until it answers. Answers the milliseconds it took. */
 	async start() {
 		const from = now();
-		const env = { ...process.env, BROWSER: "none" };
+		// This computer has no graphics card: the browser that makes the film of an AI draws with a program in its place.
+		const env = { ...process.env, BROWSER: "none", BLOOD_BROWSER: `"${process.env.ProgramFiles}\\Google\\Chrome\\Application\\chrome.exe" --use-webgpu-adapter=swiftshader --ignore-gpu-blocklist` };
 		this.child = spawn(join(this.home, "app", windows ? "node.exe" : "node"), [join(this.home, "app", "start.js"), "--here", "--data", this.data, "--port", String(this.port)], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 		this.said = "";
 		for (const out of [this.child.stdout, this.child.stderr]) out.on("data", (part) => (this.said += part));
