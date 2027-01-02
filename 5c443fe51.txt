@@ -61,3 +61,6 @@ green subject words 24s
 green sound effects 6s
 green sound noise 3s
 green sound loudness 5s
+green sound listen 5s
+green sound typing 0s
+green sound loud 3s
