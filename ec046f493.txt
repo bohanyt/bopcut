@@ -8,3 +8,5 @@ green exports 0s
 green wants 0s
 green layout 0s
 green frames without a page 0s
+green subject lanes 22s
+green subject copies 8s
