@@ -1,0 +1,52 @@
+/// Many spans cut out at once: the same as one after another, whatever hangs on what.
+namespace timeline
+
+priv fn by_ids(s: project.Scene) -> str {
+    let out = s.clone()
+    for t in mut out.tracks.overlay { t.clips.sort_by({ a, b => a.id.cmp(b.id) }) }
+    out.tracks.main.clips.sort_by({ a, b => a.id.cmp(b.id) })
+    for t in mut out.tracks.audio { t.clips.sort_by({ a, b => a.id.cmp(b.id) }) }
+    project.save(project_of(move out))
+}
+
+/// Spans of whole frames, one after another.
+priv fn any_spans(mut t: std.Tape) -> Vec<(tempo.Time, tempo.Time)> {
+    let out: Vec<(tempo.Time, tempo.Time)> = []
+    let at = t.pick(30)
+    while at < 15 * 30 && out.len() < 9 {
+        let long = 1 + t.pick(25)
+        out.push((tempo.Time.seconds(at.to_f64() / 30.0), tempo.Time.seconds((at + long).to_f64() / 30.0)))
+        at += long + t.pick(50)
+    }
+    out
+}
+
+test "spans cut in groups leave the scene that they leave one by one" (seed: u64, mut t: std.Tape) {
+    let s = busy()
+    s.notes.push(project.Note { time: sec(5.0), key: "tied", id: .Some("tied"), clips: .Some(["b"]) })
+    s.notes.push(project.Note { time: sec(2.0), key: "far", id: .Some("far"), clips: .Some(["e", "x"]), duration: .Some(sec(1.0)) })
+    if t.pick(2) == 0 { s.tracks.overlay[1].clips[2].locked = false }
+    if t.pick(3) == 0 { s.tracks.main.clips[0].start = sec(0.01) }
+    let how = How { fps: tempo.Rate.AT_30, ripple: if t.pick(2) == 0 { .Off } else { .All }, by: if t.pick(2) == 0 { .Person } else { .Agent } }
+    let spans = any_spans(mut t)
+    let keep: Vec<str> = if t.pick(3) == 0 { ["y"] } else if t.pick(3) == 0 { ["u"] } else { [] }
+    let settings = project_of(s.clone()).settings
+    let one = try cut_groups(s, settings, how, mut fresh(), spans, keep, 1000)
+    for each in [1u64, 2, 3] {
+        let many = try cut_groups(s, settings, how, mut fresh(), spans, keep, each)
+        match (one, many) {
+            (.Ok(a), .Ok(b)) => assert by_ids(a) == by_ids(b),
+            (.Err(a), .Err(b)) => assert a == b,
+            _ => assert false,
+        }
+    }
+}
+
+test "what lies after the spans moves up once, and new ids are nobody else's" {
+    let s = scene_of("text t: w 9-10\nmain m: cut1 0-6, b 6-12\naudio x: s 0-12")
+    let spans: Vec<(tempo.Time, tempo.Time)> = [(sec(1.0), sec(2.0)), (sec(3.0), sec(4.0)), (sec(7.0), sec(8.0))]
+    let out = cut_groups(s, project_of(s.clone()).settings, steady(), mut Ids.unused(s, "cut"), spans, ["x"], 1)?
+    assert out.duration() == sec(12.0) && out.clip("w") is .Some(w) && w.start == sec(6.0)
+    assert out.tracks.main.clips.len() == 5 && out.tracks.audio[0].clips.len() == 1
+    for c in out.tracks.main.clips { assert c.id == "cut1" || c.id == "b" || c.id.starts_with("cut1-") }
+}

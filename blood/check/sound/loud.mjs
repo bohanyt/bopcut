@@ -54,6 +54,12 @@ const near = (a, b, by) => a.length === b.length && a.every(([from, to], i) => M
 	const took = (performance.now() - began) / 1000;
 	check("an hour keeps its times", got.levels.length === 7200 && got.quiet.length === 361 && got.quiet[180][0] === 1799, JSON.stringify(got.quiet[180]));
 	check("and takes seconds", took < 20, `${took.toFixed(1)} s`);
+	// A look of 20 ms is no whole number of samples here.
+	const odd = new Loudly(11025);
+	const part = spoken([[1, 9]], 10, { rate: 11025 });
+	for (let i = 0; i < 60; i++) odd.add(part);
+	const { quiet } = odd.result();
+	check("and so do ten minutes at 11025 samples a second", near([quiet[30], quiet[59]], [[299, 301], [589, 591]], 0.03), JSON.stringify([quiet[30], quiet[59]]));
 	check("its answer is short", JSON.stringify(got).length < 60000, `${JSON.stringify(got).length}`);
 }
 {
