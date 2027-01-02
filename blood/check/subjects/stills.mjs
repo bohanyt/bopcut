@@ -69,6 +69,8 @@ export default async function (first, check, { steps }) {
 		await tab.evaluate(() => {
 			window.showSaveFilePicker = undefined;
 		});
+		// Before that the window of the export does not open, and says so.
+		await page.until(() => "left" in (editor.picture() ?? {}), "the drawer", 30000);
 		await page.go(0.5);
 		const save = async (isClear) => {
 			await page.press("Export", "#head");
