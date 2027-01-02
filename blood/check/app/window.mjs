@@ -6,6 +6,7 @@
 //   sound     a sound is on the timeline        export    its sound is exported, up to the window to save in
 //   filmed    the film is ready to be downloaded, and press-now presses it and looks away
 //   large     a large file is downloaded; large-zip, large-film, large-stays and large-served are the kinds of window.ps1
+//   lost      one that can't come is downloaded
 //   given     the project gets a large file      going     what the page says goes on
 //   film      the whole film is, in the project from before
 //   picked    what the window says then          without   it is ready where the page has no such window, and press presses it
@@ -249,8 +250,8 @@ const DOES = {
 };
 
 /** What is done alone, and how long is looked on: a film is written and handed over meanwhile, or is not done yet. */
-// No two are the same: what looks at files for Windows knows one again. It is so large that the window has to ask.
-const LARGE = (name) => `import("./save-as.js").then(({ saveAs }) => saveAs(new Blob([crypto.getRandomValues(new Uint8Array(64)), ...Array.from({ length: 12 }, () => new Uint8Array(5e7))]), "${name}"))`;
+// No two are the same: what looks at files for Windows knows one again. Larger ones the browser refuses on the small disk of a runner.
+const LARGE = (name) => `import("./save-as.js").then(({ saveAs }) => saveAs(new Blob([crypto.getRandomValues(new Uint8Array(64)), ...Array.from({ length: 5 }, () => new Uint8Array(5e7))]), "${name}"))`;
 const SOME = Date.now().toString(36);
 const PRESS = 'document.querySelector("#export .go").click()';
 const ALONE = {
@@ -258,6 +259,8 @@ const ALONE = {
 	"press-now": [PRESS, 300],
 	// A large file of the page, as it gives all of them to the person: it takes its time to be on the disk.
 	large: [LARGE("large.zip"), 0],
+	// One that can't come: nothing is at its address any more.
+	lost: ['import("./save-as.js").then(({ download }) => { const url = URL.createObjectURL(new Blob(["x"])); URL.revokeObjectURL(url); download(url, "lost.zip"); })', 2000],
 	"large-zip": [LARGE(`large ${SOME}.zip`), 0],
 	"large-stays": [LARGE(`large ${SOME}.zip`), 0],
 	"large-film": [LARGE(`large ${SOME}.mp4`), 0],

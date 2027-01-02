@@ -478,7 +478,23 @@ Step "a download is not lost" {
 	Use-Page large
 	[void]$first.CloseMainWindow()
 	Test-That "the window waits for a download and closes" ($first.WaitForExit(120000))
-	Test-Download "a large file is there, whole" "^large.*\.zip$" 600000000
+	Test-Download "a large file is there, whole" "^large.*\.zip$" 250000000
+
+	# One that fails right before the window is closed: the person is told, and the window goes when they close it again.
+	$script:first = Start-Process $exe -PassThru
+	$null = $first.Handle
+	Use-Page open
+	Use-Page project
+	$script:handle = Get-Window $first
+	Use-Page lost
+	[void]$first.CloseMainWindow()
+	Test-That "a download that failed is told when the window is closed" (Wait-For 15 { Get-Box "lost.zip was not saved." })
+	Save-Screen "lost"
+	Push-Button "OK"
+	Start-Sleep 1
+	Test-That "the window is still there then" (-not $first.HasExited)
+	[void]$first.CloseMainWindow()
+	Test-That "and closes the next time" ($first.WaitForExit(15000))
 }
 
 Step "the window is ended hard" {

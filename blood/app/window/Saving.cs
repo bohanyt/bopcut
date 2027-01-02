@@ -25,8 +25,19 @@ sealed class Saving
 	readonly Timer look = new Timer { Interval = 1000 };
 	CoreWebView2Environment environment;
 
-	/// <summary>Those that did not come, in words for the person, since they were asked for last.</summary>
-	public readonly List<string> Failed = new List<string>();
+	/// <summary>Those that did not come, in words for the person, until they are told.</summary>
+	readonly List<(DateTime When, string Words)> failed = new List<(DateTime, string)>();
+	/// <summary>Who closes the window so soon after one failed has not seen it in the browser's own list.</summary>
+	static readonly TimeSpan Just = TimeSpan.FromSeconds(30);
+
+	public bool HasFailed => failed.Count > 0;
+	public void ForgetOld() => failed.RemoveAll(one => DateTime.UtcNow - one.When > Just);
+	public string TakeFailed()
+	{
+		string words = string.Join("\n", failed.Select(one => one.Words));
+		failed.Clear();
+		return words;
+	}
 	/// <summary>Whether one is on its way. Each is looked at: the word that one is done does not always come.</summary>
 	public bool IsGoing
 	{
@@ -93,7 +104,7 @@ sealed class Saving
 		if (one.State != CoreWebView2DownloadState.Interrupted || one.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled) return;
 		string name = Path.GetFileName(one.ResultFilePath);
 		string why = one.InterruptReason == CoreWebView2DownloadInterruptReason.FileNoSpace ? Program.Say(" There is no room on the disk.", " Tidak ada ruang di disk.") : "";
-		Failed.Add(Program.Say($"{name} was not saved.{why}", $"{name} tidak tersimpan.{why}"));
+		failed.Add((DateTime.UtcNow, Program.Say($"{name} was not saved.{why}", $"{name} tidak tersimpan.{why}")));
 	}
 
 	[DataContract]
