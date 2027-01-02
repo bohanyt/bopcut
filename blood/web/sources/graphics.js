@@ -304,7 +304,7 @@ export class Graphics {
 	painted = 0;
 	/** Whether it is painted with the quick pen: see `penOf` in text.js. */
 	isQuick = false;
-	/** Whether something was, since it began to move. */
+	/** Whether something was, since a picture that stands still was drawn. */
 	hasQuick = false;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];

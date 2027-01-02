@@ -428,15 +428,6 @@ test("the window is told before its file is written to, and one that says nothin
 	assert.deepEqual(await overInWindow(file, true), { file, name: "film.wav", stays: "" });
 });
 
-test("no reason the server gives speaks of the person to the person", async () => {
-	globalThis.document ??= { documentElement: { lang: "en" } };
-	const { inWords } = await import("../web/refusals.js");
-	// Those that say what to send are answers to an agent alone.
-	const lines = [...readFileSync(new URL("../web/refusals.js", import.meta.url), "utf8").matchAll(/^\t("[^\n]*?(?<!\\)"): "/gm)].map(([, line]) => JSON.parse(line)).filter((line) => /\bthe person\b/i.test(line) && !line.includes('send "'));
-	assert.ok(lines.length > 0);
-	assert.deepEqual(lines.map(inWords).filter((line) => /\bthe person\b/i.test(line)), []);
-});
-
 test("a film that is too slow for the computer has the rest move seldom, until it was smooth for a good while", () => {
 	const spares = new Spares();
 	let now = 0;
@@ -484,4 +475,13 @@ test("each thing has one name, in English and in Indonesian", async () => {
 	// Two buttons of one list that do different things are told apart in both languages.
 	const ofList = (english) => pairs.find((one) => one.file === "web/ai-changes.js" && one.english === english)?.indonesian;
 	assert.ok(ofList("Undo all") && ofList("Undo both") && ofList("Undo all") !== ofList("Undo both"));
+});
+
+test("no reason the server gives speaks of the person to the person", async () => {
+	globalThis.document ??= { documentElement: { lang: "en" } };
+	const { inWords } = await import("../web/refusals.js");
+	// Those that say what to send are answers to an agent alone.
+	const lines = [...readFileSync(new URL("../web/refusals.js", import.meta.url), "utf8").matchAll(/^\t("[^\n]*?(?<!\\)"): "/gm)].map(([, line]) => JSON.parse(line)).filter((line) => /\bthe person\b/i.test(line) && !line.includes('send "'));
+	assert.ok(lines.length > 0);
+	assert.deepEqual(lines.map(inWords).filter((line) => /\bthe person\b/i.test(line)), []);
 });
