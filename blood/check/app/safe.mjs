@@ -250,6 +250,20 @@ const PARTS = {
 			});
 		}
 		await editor.kill();
+		await says("a spare copy that can't get its name holds nothing up, and leaves nothing", async () => {
+			const { now: version } = JSON.parse(readFileSync(join(editor.home, "versions", "current.json"), "utf8"));
+			const { disk } = await import(pathToFileURL(join(editor.home, "versions", version, "blood/server/disk.js")).href);
+			const [text, spare] = [join(editor.data, "text"), join(editor.data, "spare")];
+			writeFileSync(text, "text");
+			// Windows says the same of a folder there as of a file that a virus scanner reads.
+			mkdirSync(join(spare, "in it"), { recursive: true });
+			const from = now();
+			await assert.rejects(disk.keepAs(text, spare));
+			const took = now() - from;
+			assert.ok(took < 300, `${took.toFixed(0)} ms`);
+			assert.equal(existsSync(`${spare}.new`), false);
+			return `${took.toFixed(0)} ms`;
+		});
 		await says("the file that says which version starts is zeros", async () => {
 			const at = join(editor.home, "versions", "current.json");
 			writeFileSync(at, Buffer.alloc(readFileSync(at).length));
@@ -485,18 +499,27 @@ const PARTS = {
 				return `${still}, ${textsOf(JSON.parse(made)).length} texts`;
 			});
 			await says("asleep during a recording: what was said until then is kept, and no hour of silence", async () => {
-				await record(page);
-				await sleep(3000);
-				ask("-Freeze", everybody().join(","), "-Seconds 5 -Ahead 600");
-				await sleep(3000);
-				const said = await voiceSays(page);
-				if ((await recorderOf(page)) === "recording") await endRecord(page);
-				await until(async () => voices(await editor.project(id)).length === 1, "the take");
-				ask("-Ahead -600");
-				const [long] = voices(await editor.project(id));
-				await page.keyboard.press("Escape");
-				assert.ok(long > 2 && long < 20, `it is ${long} s long`);
-				return `${long.toFixed(1)} s. It says "${said}"`;
+				// Once is luck: what hangs after a sleep hangs only sometimes.
+				const all = [];
+				for (let round = 0; round < 4; round += 1) {
+					const other = await editor.make(`Sleep ${round}`);
+					const page = await openProject(chrome, editor, other);
+					await record(page);
+					await sleep(2500);
+					ask("-Freeze", everybody().join(","), "-Seconds 5 -Ahead 600");
+					await sleep(3000);
+					const said = await voiceSays(page);
+					ask("-Ahead -600");
+					await until(async () => voices(await editor.project(other)).length === 1, "the take").catch(async (error) => {
+						throw Error(`${error.message}, round ${round + 1}. The recorder: ${await recorderOf(page)}, "${await voiceSays(page)}", ${JSON.stringify(await told(page))}`);
+					});
+					const [long] = voices(await editor.project(other));
+					assert.match(said, /computer slept/, said);
+					assert.ok(long > 2 && long < 20, `it is ${long} s long`);
+					all.push(long.toFixed(1));
+					await page.close();
+				}
+				return `${all.join(", ")} s`;
 			});
 			await says("the clock goes back during a recording", async () => {
 				const other = await editor.make("Clock");
