@@ -88,6 +88,8 @@ export class World {
 		this.data = join(this.disk, `editor ${(this.moves += 1)}`);
 		if (isCopy) cpSync(from, this.data, { recursive: true, preserveTimestamps: true });
 		else renameSync(from, this.data);
+		// Who moves a folder waits until that is done: a power cut before is not the editor's.
+		if (this.isMounted) execFileSync("sync", ["-f", this.disk]);
 		// The one before is thrown away the next time.
 		if (this.older) rmSync(this.older, { recursive: true, force: true });
 		this.older = isCopy ? from : null;
