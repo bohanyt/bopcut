@@ -32,6 +32,10 @@ export const faultsOf = (page, tongue) =>
 				const [px, py] = [x + width / 2, y + height / 2];
 				if (holder && (py < holder.top || py > holder.bottom || px < holder.left || px > holder.right)) continue;
 				const over = document.elementFromPoint(px, py);
+				// What stays at the top of a list while it is scrolled lies over what goes by.
+				let stays = over;
+				while (stays && getComputedStyle(stays).position !== "sticky") stays = stays.parentElement;
+				if (stays && !stays.contains(one)) continue;
 				if (over && over !== one && !one.contains(over) && !over.contains(one) && !(over.closest("label") && over.closest("label").contains(one))) out.push(`covered: "${named(one)}" by ${over.id || over.className || over.localName} "${named(over)}"`);
 			}
 		if (tongue === "id") {

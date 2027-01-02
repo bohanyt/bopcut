@@ -328,6 +328,10 @@ async function undone(times) {
 		back.push(now);
 	}
 	const reached = back.length - 1;
+	// It comes by the project as it was after each part: when one of them is met, so are all that were after it.
+	const met = trail.map(({ label, text }) => ({ label, at: text ? back.findIndex((one) => plain(one) === plain(text)) : -1 }));
+	const oldest = met.findIndex(({ at }) => at >= 0);
+	const passed = oldest < 0 ? [] : met.slice(oldest).filter(({ at }) => at < 0);
 	if (trail.length > 1 && reached < Math.min(times, 3)) throw Error(`only ${reached} steps went back. The page says "${await p.note()}"`);
 	await p.page.screenshot({ path: `${pictures}/${String(steps).padStart(2, "0")}-undone.png` });
 	for (let i = reached - 1; i >= 0; i--) {
@@ -337,7 +341,8 @@ async function undone(times) {
 			same(back[i], now, `redo ${reached - i} of ${reached} does not give what was there`);
 		}
 	}
-	return `${reached} steps back and again`;
+	if (passed.length) throw Error(`undo does not come by the project as it was after ${passed.map(({ label }) => label).join(", ")}`);
+	return `${reached} steps back and again, past ${met.filter(({ at }) => at > 0).length} parts`;
 }
 
 /** The editor is gone in the middle of the work, and comes back. */
