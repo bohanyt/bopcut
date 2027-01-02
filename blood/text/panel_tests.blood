@@ -22,6 +22,18 @@ priv fn message_of(p: project.Project, name: str, line: str, body: str) -> featu
 priv fn pressed(mut c: project.Client, clip: str, key: str) -> str { send(mut c, "press", "{\"place\":\"settings\",\"clips\":[\"${clip}\"],\"at\":0,\"lang\":\"en\",\"key\":\"${key}\"}") }
 priv fn wrote(mut c: project.Client, clip: str, key: str, value: str) -> str { send_with(mut c, "typed", "{\"place\":\"settings\",\"clips\":[\"${clip}\"],\"at\":0,\"lang\":\"en\",\"key\":\"${key}\"}", value) }
 
+test "a text that is added near the end of the film goes with its last picture, and behind it stands on its own" {
+    let c = tall()
+    let end: i64 = 10 * 120000
+    let film = project.Clip { id: "film", content: .Image("film"), start: tempo.Time.ZERO, duration: tempo.Time.of(end) }
+    assert act(mut c, [project.Edit.insert_clip("s", "main", move film, .None)])
+    for (at, from, to) in [(end - 300000, end - 300000, end), (end - 12000, end - 240000, end), (end, end, end + 360000)] {
+        assert send(mut c, "press", "{\"key\":\"add\",\"clips\":[],\"at\":$at,\"lang\":\"en\"}") == r#"ok {"select":["text-1"]}"#
+        assert c.project.scenes[0].clip("text-1") is .Some(k) && k.start.ticks == from && k.end().ticks == to
+        let _ = try c.undo(.Strict)
+    }
+}
+
 test "the bin adds a text and a title at the playhead, in the language of the page" {
     let c = tall()
     let bin = shown(c, r#"{"clips":[],"at":0,"lang":"en"}"#)

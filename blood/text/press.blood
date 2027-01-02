@@ -268,9 +268,11 @@ priv fn ticks_at(ask: std.json.DocNode) -> i64 fails { Stop } {
 }
 
 /// The playhead in seconds, with all its digits: a new text begins on its frame.
-priv fn playhead(ask: std.json.DocNode) -> str fails { Stop } {
+priv fn playhead(ask: std.json.DocNode) -> str fails { Stop } { exactly(tempo.Time.of(ticks_at(ask)?)) }
+
+priv fn exactly(t: tempo.Time) -> str {
     let out = ""
-    std.text.push_f64_shortest(mut out, tempo.Time.of(ticks_at(ask)?).to_seconds())
+    std.text.push_f64_shortest(mut out, t.to_seconds())
     out
 }
 
@@ -316,10 +318,27 @@ priv fn new_text(ask: std.json.DocNode, p: project.Project, name: str, style: st
     let v = feature.Values.new()
     if field_text(ask, "scene")? is .Some(scene) { v.text("scene", scene) }
     v.text("text", if name == "title" { talk.say("Your title", "Judul kamu") } else { talk.say("Your text", "Teks kamu") })
-    v.json("start", playhead(ask)?)
+    let at = tempo.Time.of(ticks_at(ask)?)
+    if name == "ticker" { v.json("start", exactly(at)) } else {
+        let (start, duration) = on_film(ask, p, at)
+        v.json("start", exactly(start))
+        if duration is .Some(long) { v.json("duration", exactly(long)) }
+    }
     if !style.is_empty() { v.text("style", style) }
     hand_on(ask, mut v)
     selecting(again(p, name, v)?)
+}
+
+/// When a new text begins that is asked for at `at`, and how long it is if not as usual. One near the end of the film goes
+/// with its last picture, for it would stand on black after that. Behind the film it is meant to stand there.
+priv fn on_film(ask: std.json.DocNode, p: project.Project, at: tempo.Time) -> (tempo.Time, Option<tempo.Time>) {
+    let s = feature.scene_of(ask, p) ?? return (at, .None)
+    let end = tempo.Time.ZERO
+    for c in s.tracks.main.clips { if c.end() > end { end = c.end() } }
+    if at >= end || at.add(tempo.Time.seconds(3.0)) <= end { return (at, .None) }
+    let least = tempo.Time.seconds(2.0)
+    if end < least { return (at, .None) }
+    if end.sub(at) >= least { (at, .Some(end.sub(at))) } else { (end.sub(least), .Some(least)) }
 }
 
 /// The new text has a thickness from the start.
