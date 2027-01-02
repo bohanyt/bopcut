@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, link, mkdir, readdir, readFile, realpath, rm, stat, statfs, utimes, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, resolve } from "node:path";
-import { FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
+import { comesAs, FETCHED, PLAIN, USUAL } from "../web/fonts/fonts.js";
 import { SHIPPED } from "../web/fonts/list.js";
 import { renameSoon } from "./disk.js";
 import { alike } from "./same.js";
@@ -77,6 +77,8 @@ export async function preferencesIn(data, more = []) {
 	return out;
 }
 
+/** Families that come with this editor, often in one weight only. */
+const COMES = new Set(SHIPPED.map(([family]) => family.toLowerCase()));
 /** Families that need no file: those of this editor, those most computers have and nobody can fetch, and the plain ones of CSS. */
 const NEEDS_NO_FILE = new Set([PLAIN, ...USUAL.filter((family) => !FETCHED.includes(family)), ...SHIPPED.map(([family]) => family), "sans-serif", "serif", "monospace", "cursive", "system-ui"].map((family) => family.toLowerCase()));
 
@@ -351,6 +353,7 @@ export function withTakes(text, voices) {
  *   changes                `[{ at, was, now }]`: where the project's text comes out another
  *   unknown                what is in it that this editor can't draw
  *   unfound                fonts of its texts that no file was found for
+ *   weights                whether a text has a weight of a family of this editor that does not come with it
  *   wanted                 those, and the ones that are here without a weight it uses: `[{ family, faces }]`, for `OwnFonts.getUnasked`
  *   left                   what stays in the other editor only
  *   picture                the small picture of its list, or null
@@ -365,7 +368,7 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 	// Before it is read: one that is written right now counts as changed since.
 	const about = await stat(`${folder}/project.json`);
 	const text = await readFile(`${folder}/project.json`);
-	const out = { id, name: id, changed: about.mtime.toISOString(), stamp: stampOf(about), folder: await placeOf(data), refused: null, here: null, files: [], missing: [], lost: [], gone: [], changes: [], unknown: [], unfound: [], wanted: [], left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
+	const out = { id, name: id, changed: about.mtime.toISOString(), stamp: stampOf(about), folder: await placeOf(data), refused: null, here: null, files: [], missing: [], lost: [], gone: [], changes: [], unknown: [], unfound: [], wanted: [], weights: false, left: await leftBehind(folder), picture: await thumbnailIn(folder), script, brief, text };
 	out.here = await hereIs(slashes(root), id, text);
 	let project;
 	try {
@@ -438,9 +441,12 @@ export async function examine({ data, id, root, makeHost, fonts = [], has = () =
 		// Its fonts lie outside of it there, and in the project here: all files of a family, the bold ones too.
 		for (const [key, { family, faces: used }] of familiesIn(project.scenes)) {
 			const faces = fonts.filter((one) => one.family.toLowerCase() === key);
-			if (!faces.length && !NEEDS_NO_FILE.has(key) && !has(family, used)) {
-				out.wanted.push({ family, faces: used });
-				if (!has(family, [])) out.unfound.push(family);
+			// The bold of a family may come with the editor and the plain one not: that text would be drawn bold.
+			const lacks = COMES.has(key) ? used.filter((face) => !comesAs({ family, ...face })) : NEEDS_NO_FILE.has(key) ? [] : used;
+			if (!faces.length && lacks.length && COMES.has(key)) out.weights = true;
+			if (!faces.length && lacks.length && !has(family, lacks)) {
+				out.wanted.push({ family, faces: lacks });
+				if (!COMES.has(key) && !has(family, [])) out.unfound.push(family);
 			}
 			for (const { path, bytes } of faces) {
 				const named = host.message("media.name", { name: basename(path), taken: names });
@@ -530,9 +536,10 @@ export async function takeOver(one, { root: asked, how = "link", again = false, 
 			files.push({ ...known, path: known.name, ...(words.length && { words: words.length }) });
 			await keepWords(known.id, words);
 		}
-		if (files.length) {
+		// Its texts were thin there: it takes the weights that lie here of the editor's own families (media-http.js).
+		if (files.length || one.weights) {
 			await mkdir(`${beside}/kept`, { recursive: true });
-			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files }));
+			await writeFile(`${beside}/kept/media.json`, JSON.stringify({ files, ...(one.weights && { weights: true }) }));
 		}
 		for (const [name, value] of [["script", one.script && { text: one.script }], ["brief", one.brief]]) {
 			if (!value) continue;
@@ -641,7 +648,8 @@ async function isSame(a, b) {
  * is cut off is done again.
  */
 async function putOver(beside, to) {
-	const [came, were] = await Promise.all([beside, to].map(async (folder) => (await jsonOf(`${folder}/kept/media.json`))?.files ?? []));
+	const [bin, had] = await Promise.all([beside, to].map((folder) => jsonOf(`${folder}/kept/media.json`)));
+	const [came, were] = [bin?.files ?? [], had?.files ?? []];
 	const lying = new Map((await readdir(`${to}/media`).catch(() => [])).map((name) => [name.toLowerCase(), name]));
 	const ids = new Set(came.map(({ id }) => id));
 	const stay = were.filter(({ id }) => !ids.has(id));
@@ -679,7 +687,7 @@ async function putOver(beside, to) {
 		lying.set(name.toLowerCase(), there ? lying.get(name.toLowerCase()) : name);
 		files.push({ ...file, name, ...(path && { path: `${to}/media/${lying.get(name.toLowerCase())}` }) });
 	}
-	await writeFile(`${beside}/kept-media.json`, JSON.stringify({ files: [...files, ...stay] }));
+	await writeFile(`${beside}/kept-media.json`, JSON.stringify({ ...had, ...bin, files: [...files, ...stay] }));
 	// All that took time is done, and nothing is written there yet.
 	if (await isEdited(to, (await jsonOf(`${to}/owner.json`)).from)) return null;
 	await mkdir(`${to}/media`, { recursive: true });

@@ -45,9 +45,10 @@ const POP_PAST = Math.max(...POP);
 const BLUR = 0.2;
 /** The caret: its width, as a share of the letters' height. */
 const CARET = 0.07;
-/** A line under or through the letters: its thickness, and how far under the base line it lies, as shares of the letters' height. */
-const LINE = 0.065;
-const UNDER = 0.12;
+/** A line under or through the letters: its thickness, as a share of the letters' height. One under them lies that far below the lowest of them. */
+const LINE = 0.07;
+/** One through them ends so far above the base line: this share of what reaches up less this one of what reaches down. Measured from pictures of the first editor. */
+const THROUGH = [0.355, 0.33];
 /**
  * The pen of `write-on`: its width, and how long the outline of a letter is taken to be, as shares of the letters' height.
  * It draws evenly, and after the first part of a letter's way the letter fills in.
@@ -74,11 +75,8 @@ export function lettersOf(text) {
 }
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
-/**
- * Kerning `normal` is the browser's ordinary line, which the property left at `auto` gives. Set to `normal`
- * the browser also pulls a letter towards the space beside it, as no other text on a page is set.
- */
-const kerningOf = (kerning) => (kerning === "none" ? "none" : "auto");
+/** With kerning the browser also pulls a letter towards the space beside it, as the first editor does: "A day" in Arial. */
+const kerningOf = (kerning) => (kerning === "none" ? "none" : "normal");
 const easeOut = (t) => 1 - (1 - t) * (1 - t) * (1 - t);
 
 export function makeCanvas(width, height) {
@@ -169,6 +167,7 @@ const SETTINGS = [
 	["shadow.blur", 0],
 	["shadow.opacity", 0],
 	["caption.maxWidth", 0],
+	["caption.room", 1],
 	["caption.noOrphan", true],
 	["caption.wordSpacing", 0],
 	["caption.highlightColor", "#ffff00ff"],
@@ -587,7 +586,7 @@ export class Texts {
 		const { rows, share: fitted } = fitWidth > 0 ? this.#inside(style, base, paragraphs, frame) : { rows: paragraphs, share: 1 };
 		const limit = isCaption ? style["caption.maxWidth"] : 0;
 		/** The lines at this share of the size. */
-		const at = (share) => {
+		const at = (share, limit) => {
 			const px = base * share;
 			const spacing = style.letterSpacing * share;
 			this.#use(fontOf(style, px), spacing, style.fontKerning);
@@ -595,7 +594,7 @@ export class Texts {
 			for (const word of rows.flat()) word.width = this.#width(word.text) * word.scale;
 			return { share, px, spacing, space, lines: rows.flatMap((words) => wrapped(words, limit, space, style["caption.noOrphan"])).map((words) => ({ words })) };
 		};
-		let made = at(fitted);
+		let made = at(fitted, limit);
 		if (isCaption) {
 			// A caption keeps its size, but not one at which words of it lie outside of the frame. A word that fills a line by itself
 			// counts as large as it gets while it is said, and when that is too wide it gets some room beside it too.
@@ -615,7 +614,8 @@ export class Texts {
 		const drop = ascent - (this.#ink.measureText("Hg").fontBoundingBoxAscent ?? ascent - px * 0.28);
 		this.#ink.textBaseline = "alphabetic";
 
-		// Places. A line's words keep the places the browser gives them in the whole line, where that can be asked.
+		// Places. A line's words keep the places the browser gives them in the whole line, where that can be asked. Those of a
+		// caption stand each by itself, with a space between them.
 		let width = 0;
 		let height = 0;
 		let index = 0;
@@ -624,7 +624,7 @@ export class Texts {
 			const whole = texts.join(" ");
 			line.isRight = RIGHT_TO_LEFT.test(whole) && firstStrongIsRight(whole);
 			line.isMixed = RIGHT_TO_LEFT.test(whole) && (line.isRight ? /[A-Za-z0-9]/.test(whole) : true);
-			const isEven = line.words.every((w) => w.scale === 1) && !(style["caption.wordSpacing"] > 0);
+			const isEven = !isCaption && line.words.every((w) => w.scale === 1) && !(style["caption.wordSpacing"] > 0);
 			let x = 0;
 			let prefix = "";
 			line.grow = 1;
@@ -639,7 +639,7 @@ export class Texts {
 					prefix += `${word.text} `;
 				} else {
 					word.at = x;
-					x += word.width + (i < line.words.length - 1 ? made.space * Math.max(word.scale, line.words[i + 1].scale) : 0);
+					x += word.width + (i < line.words.length - 1 ? made.space : 0);
 				}
 			}
 			line.width = isEven && !line.isMixed ? this.#width(whole) : x;
@@ -648,6 +648,8 @@ export class Texts {
 			line.up = Math.max(ascent, reach.actualBoundingBoxAscent || 0) * line.grow;
 			line.down = Math.max(descent, reach.actualBoundingBoxDescent || 0) * line.grow;
 			if (line.isMixed) reorder(line, made.space);
+			// As far as its letters really reach, for the lines under and through them.
+			line.ink = [(reach.actualBoundingBoxAscent || 0) * line.grow, (reach.actualBoundingBoxDescent || 0) * line.grow];
 			line.pitch = style.lineHeight * px * line.grow;
 			line.top = height;
 			line.middle = height + line.pitch / 2;
@@ -662,6 +664,8 @@ export class Texts {
 			line.middle -= height / 2;
 			line.base = line.middle + drop * line.grow;
 			for (const word of line.words) {
+				// Words of two sizes in one line stand middle on middle, and not on one base line.
+				word.base = line.middle + drop * word.scale;
 				// From the left edge of the block; a line from right to left counts from its right end.
 				word.x = line.isRight && !line.isMixed ? line.left + line.width - word.at - word.width : line.left + word.at;
 			}
@@ -673,7 +677,7 @@ export class Texts {
 		const taller = height / 2 + box.padY - ((style.lineHeight * base) / 2 + boxOf(style, 1).padY);
 		const shift = fitWidth > 0 && grow === "up" ? -taller : fitWidth > 0 && grow === "down" ? taller : 0;
 		const inked = { says, font: fontOf(style, px), kerning: style.fontKerning, caseOf: (text) => cased(text, style.textCase), bump: style["caption.activeScale"] || 1 };
-		return { ...inked, lines: made.lines, px, spacing, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
+		return { ...inked, lines: made.lines, px, spacing, space: made.space, ascent, descent, box, left: -width * from, width, height, shift, isCaption, count: index };
 	}
 
 	#paint(entry, style, layer, frame, sharp) {
@@ -698,15 +702,18 @@ export class Texts {
 		let reachX = ring + (swell * widest) / 2 + (now ? px * BLUR * 2 : 0) + px * CARET * 2;
 		let reachY = ring + (swell * tall) / 2 + (now ? px * (RISE + BLUR * 2) : 0);
 		if (hasBox) {
-			reachX = Math.max(reachX, padX + Math.abs(style["background.offsetX"]) + (shape === "word" ? (swell * widest) / 2 : 0));
-			reachY = Math.max(reachY, padY + Math.abs(style["background.offsetY"]) + (shape === "word" ? (swell * tall) / 2 : 0));
+			const larger = shape === "word" ? (1 + swell) * lines.reduce((m, l) => Math.max(m, l.grow), 1) : 1;
+			reachX = Math.max(reachX, padX * larger + Math.abs(style["background.offsetX"]) + (shape === "word" ? (swell * widest) / 2 : 0));
+			reachY = Math.max(reachY, padY * larger + Math.abs(style["background.offsetY"]) + (shape === "word" ? (swell * tall) / 2 : 0));
 		}
 		if (shadowOn) {
-			reachX += Math.abs(style["shadow.offsetX"]) + style["shadow.blur"] * 1.5;
-			reachY += Math.abs(style["shadow.offsetY"]) + style["shadow.blur"] * 1.5;
+			reachX += Math.abs(style["shadow.offsetX"]) + style["shadow.blur"] * 3;
+			reachY += Math.abs(style["shadow.offsetY"]) + style["shadow.blur"] * 3;
 		}
 		const halfW = Math.max(-made.left, made.left + made.width) + reachX + 2;
-		const inkUp = lines.reduce((m, l) => Math.max(m, l.up - l.base, l.base + l.down), made.height / 2);
+		// A line under the letters lies below the lowest of them.
+		const under = String(style.textDecoration).includes("underline") ? 2 * px * LINE : 0;
+		const inkUp = lines.reduce((m, l) => Math.max(m, l.up - l.base, l.base + Math.max(l.down, under && l.ink[1] + under * l.grow)), made.height / 2);
 		const halfH = inkUp + Math.abs(made.shift) + reachY + 2;
 		let q = sharp;
 		if (2 * halfW * q > MOST || 2 * halfH * q > MOST) q = Math.min(MOST / (2 * halfW), MOST / (2 * halfH));
@@ -770,7 +777,7 @@ export class Texts {
 				ink.save();
 				ink.globalAlpha = p.alpha;
 				if (p.blur > 0 && "filter" in ink) ink.filter = `blur(${p.blur * q}px)`;
-				ink.translate(p.cx + along, p.cy + p.dy);
+				ink.translate(p.cx + p.aside + along, p.cy + p.dy);
 				ink.scale(p.grow, p.grow);
 				ink.translate(-p.cx, -p.cy);
 				ink.direction = p.isRight ? "rtl" : "ltr";
@@ -809,8 +816,8 @@ export class Texts {
 				for (const along of runs) for (const line of lines) {
 					if (!line.words.length) continue;
 					const thick = px * LINE * line.grow;
-					if (decoration.includes("underline")) bars.push([line.left + along, line.base + px * UNDER * line.grow, line.width, thick]);
-					if (decoration.includes("line-through")) bars.push([line.left + along, line.base - made.ascent * 0.32 * line.grow, line.width, thick]);
+					if (decoration.includes("underline")) bars.push([line.left + along, line.base + line.ink[1] + thick, line.width, thick]);
+					if (decoration.includes("line-through")) bars.push([line.left + along, line.base - line.ink[0] * THROUGH[0] + line.ink[1] * THROUGH[1] - thick, line.width, thick]);
 				}
 			const caret = this.#caret(made, style, layer, pieces);
 			if (caret) bars.push(caret);
@@ -835,7 +842,7 @@ export class Texts {
 			main.save();
 			main.shadowColor = style["shadow.color"];
 			main.globalAlpha = clamp01(style["shadow.opacity"]);
-			main.shadowBlur = style["shadow.blur"] * q;
+			main.shadowBlur = 2 * style["shadow.blur"] * q;
 			main.shadowOffsetX = style["shadow.offsetX"] * q + far;
 			main.shadowOffsetY = style["shadow.offsetY"] * q;
 			main.drawImage(scratch, 0, 0, w, h, -far, 0, w, h);
@@ -862,16 +869,18 @@ export class Texts {
 		const now = layer.typed < 1 ? null : layer.letters;
 		const popFrom = style["caption.revealPop"] || 1;
 		const bump = style["caption.activeScale"] || 1;
-		// Letters in reading order, for what is typed and for what comes letter by letter. Cut words are not counted.
+		// Letters in reading order, for what is typed and for what comes letter by letter. A space is typed too, but
+		// not the break of a line (measured). Cut words are not counted.
 		let total = 0;
 		for (const line of lines)
-			for (const word of line.words) {
+			for (const [i, word] of line.words.entries()) {
 				word.letters = word.isCut ? [] : lettersOf(word.text);
 				word.isJoined = JOINED.test(word.text);
 				word.first = total;
-				total += word.letters.length;
+				total += word.letters.length + (i === line.words.length - 1 || word.isCut ? 0 : 1);
 			}
 		made.letters = total;
+		made.leaves = !!now?.leaves;
 		const typed = layer.typed < 1 ? Math.floor(clamp01(layer.typed) * total + 1e-6) : total;
 		made.typed = typed;
 		// How many pieces come one by one, and which piece a letter belongs to.
@@ -898,7 +907,6 @@ export class Texts {
 		const gone = now?.leaves ? 1 - now.share : now?.share;
 		const howFar = (unit) => clamp01((gone - (units > 1 ? (unit / (units - 1)) * (1 - span) : 0)) / span);
 		for (const line of lines) {
-			const base = line.base;
 			const { middle } = line;
 			for (const word of line.words) {
 				if (word.isCut || word.text === "") continue;
@@ -910,18 +918,25 @@ export class Texts {
 					text: word.text,
 					x: line.isRight && !line.isMixed ? word.x + word.width : word.x,
 					isRight: line.isRight && !line.isMixed ? true : RIGHT_TO_LEFT.test(word.text) && line.isMixed,
-					base,
+					base: word.base,
 					size: word.scale,
 					cx: word.x + word.width / 2,
 					cy: middle,
+					// How far a letter goes along when its whole word grows.
+					aside: 0,
 					dy: 0,
 					grow: grown,
 					alpha: shown,
 					blur: 0,
 					pen: 1,
+					// How much of it is there, for the edge of its line's box, whatever it does on its way.
+					there: shown,
 					maxWidth: 0,
 					left: word.x,
 					width: word.width,
+					// What its box goes by: of a word that comes letter by letter it is as large as the whole word at once,
+					// and as far there as the letter that is furthest. It does not pop.
+					box: { left: word.x, width: word.width, grow: grown, pop: reveal, alpha: shown, space: 0 },
 				};
 				if (whole.isRight && line.isMixed) whole.x = word.x + word.width;
 				// What is typed so far.
@@ -934,7 +949,11 @@ export class Texts {
 						this.#use(fontOf(style, px), made.spacing, style.fontKerning);
 						whole.width = this.#width(whole.text) * word.scale;
 						if (whole.isRight) whole.left = word.x + word.width - whole.width;
+						whole.box.left = whole.left;
+						whole.box.width = whole.width;
 					} else if (line.isMixed && typed < line.words.reduce((m, w) => Math.max(m, w.first + w.letters.length), 0)) continue;
+					// The space behind it is typed too.
+					if (have > word.letters.length && word !== line.words.at(-1) && !whole.isRight) whole.box.space = made.space;
 					pieces.push(whole);
 					continue;
 				}
@@ -958,8 +977,11 @@ export class Texts {
 						piece.left = piece.x;
 						piece.width = upTo - before;
 						piece.cx = piece.x + piece.width / 2;
+						piece.aside = (piece.cx - whole.cx) * (grown - 1);
 					}
 					const eased = easeOut(here);
+					piece.there = shown * (single ? eased : 1 - (1 - here) ** 2);
+					if (now.kind !== "scramble" && now.kind !== "write-on") whole.box.alpha = Math.max(i ? whole.box.alpha : 0, shown * eased);
 					if (now.kind === "scramble") {
 						// Another letter stands in its place until its turn has come; the turns are evenly spread.
 						piece.alpha *= now.leaves ? eased : 1;
@@ -1016,30 +1038,44 @@ export class Texts {
 		const rects = [];
 		if (shape === "line" || shape === "word") {
 			const byLine = new Map();
+			/** The first word of each line that shows, null while it is still coming: until then the box holds all that shows. Where the edge was before a word that comes letter by letter, and how far that is. */
+			const firsts = new Map();
+			let [before, came] = [0, 0];
 			for (const p of pieces) {
 				if (!(p.alpha > 0)) continue;
 				const line = p.word.line;
-				// As high as the room of its line, so the boxes of two lines touch.
-				const { top, pitch: tall } = line;
+				const { left, width, grow: g, alpha, space } = p.box;
 				if (shape === "word") {
-					const g = p.grow;
-					const key = p.word;
-					const have = byLine.get(key);
-					const left = p.cx - (p.cx - p.left) * g;
-					const right = p.cx + (p.left + p.width - p.cx) * g;
-					if (have) {
-						have[0] = Math.min(have[0], left);
-						have[2] = Math.max(have[2], right);
-					} else byLine.set(key, [left, p.cy - (p.cy - top) * g, right, tall * g, p.alpha]);
+					if (byLine.has(p.word)) continue;
+					// As high as the word alone would have its line, beside a larger one too.
+					const own = (line.pitch / line.grow) * p.word.scale * g;
+					const middle = p.word.x + p.word.width / 2;
+					byLine.set(p.word, [middle - (middle - left) * g, p.cy - own / 2, middle + (left + width - middle) * g, own, alpha, g * p.word.scale]);
 				} else {
+					// As high as the room of its line, so the boxes of two lines touch.
 					const have = byLine.get(line);
-					if (have) {
-						have[0] = Math.min(have[0], p.left);
-						have[2] = Math.max(have[2], p.left + p.width);
-					} else byLine.set(line, [p.left, top, p.left + p.width, tall, 1]);
+					const right = p.left + p.width + space;
+					if (!have) {
+						// The first word pops with its box; the others only make it wider.
+						const more = (p.width * (p.box.pop - 1)) / 2;
+						byLine.set(line, [p.left - more, line.top, right + more, line.pitch, alpha]);
+						firsts.set(line, p.there < 1 ? null : p.word);
+						continue;
+					}
+					have[0] = Math.min(have[0], p.left);
+					have[4] = Math.max(have[4], alpha);
+					if (!firsts.get(line) || firsts.get(line) === p.word || made.leaves) have[2] = Math.max(have[2], right);
+					else if (p.nth === undefined) have[2] += Math.max(0, right - have[2]) * p.there;
+					else {
+						// Letter by letter the edge goes on as far as the mean of the word's letters, each slowing down as it comes.
+						if (p.nth === 0) [before, came] = [have[2], 0];
+						came += p.there / p.word.letters.length;
+						have[2] = before + (left + width - before) * came;
+					}
 				}
 			}
-			for (const [left, top, right, tall, alpha] of byLine.values()) rects.push([left - padX + dx, top - padY + dy, right - left + 2 * padX, tall + 2 * padY, alpha]);
+			// The room around a word grows with it.
+			for (const [left, top, right, tall, alpha, by = 1] of byLine.values()) rects.push([left - padX * by + dx, top - padY * by + dy, right - left + 2 * padX * by, tall + 2 * padY * by, alpha]);
 		} else rects.push([made.left - padX + dx, -made.height / 2 - padY + dy, made.width + 2 * padX, made.height + 2 * padY, 1]);
 
 		const { border } = made.box;
@@ -1114,12 +1150,11 @@ function largest(low, high, fits) {
 
 /** Words, each with its `width`, in rows of at most `limit` pixels, or in one when that is 0. With `isPaired` the last row has no single word when the one before it fits beside it. */
 function wrapped(words, limit, space, isPaired) {
-	const gap = (a, b) => space * Math.max(a.scale, b.scale);
 	const rows = [[]];
 	let width = 0;
 	for (const word of words) {
 		const row = rows[rows.length - 1];
-		const wider = row.length ? width + gap(row[row.length - 1], word) + word.width : word.width;
+		const wider = row.length ? width + space + word.width : word.width;
 		if (limit > 0 && row.length && wider > limit) rows.push([word]);
 		else row.push(word);
 		width = rows[rows.length - 1] === row ? wider : word.width;
@@ -1127,7 +1162,7 @@ function wrapped(words, limit, space, isPaired) {
 	const [before, last] = rows.slice(-2);
 	if (isPaired && last?.length === 1 && before.length > 1) {
 		const moved = before[before.length - 1];
-		if (moved.width + gap(moved, last[0]) + last[0].width <= limit) last.unshift(before.pop());
+		if (moved.width + space + last[0].width <= limit) last.unshift(before.pop());
 	}
 	return rows;
 }
@@ -1193,7 +1228,7 @@ function reorder(line, space) {
 	for (let k = 0; k < seen.length; k++) {
 		const word = words[seen[k]];
 		word.at = x;
-		x += word.width + (k < seen.length - 1 ? space * Math.max(word.scale, words[seen[k + 1]].scale) : 0);
+		x += word.width + (k < seen.length - 1 ? space : 0);
 	}
 	line.width = x;
 }

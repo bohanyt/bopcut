@@ -107,7 +107,7 @@ A transition draws both layers to pictures as large as the canvas, each with its
 | 8, 9 | looks | list in `looks`, at least one row: the first is the look now. With motion blur the others follow: draw the layer once for each of them and take the average, **in place of** the first |
 | 10, 11 | settings | of a text, graphic or 3D model; of an image only its box, see "Boxes" |
 | 12, 13 | seconds, duration | of what moves by itself, such as sparkles or a 3D model: seconds since its clip began, for a file with the trim of the clip added, and how many the clip lasts; else none |
-| 14 | typed | how much of a text is typed, 0 to 1: a share of its letters in reading order. 1 is all of it. The settings `typewriter` and the preset are both in it. Below 1, and with the setting `typewriterCaret`, a caret stands after the last letter |
+| 14 | typed | how much of a text is typed, 0 to 1: a share of its letters and spaces in reading order. 1 is all of it. The settings `typewriter` and the preset are both in it. Below 1, and with the setting `typewriterCaret`, a caret stands after the last letter |
 | 15 | letters | how letters come one by one, a text: `letters`, `words`, `scramble` or `write-on`; else none |
 | 16 | motion | `pop` or `blur` in place of rising; else none |
 | 17 | share | how much of the text is there, 0 to 1. When the letters leave it goes from 1 to 0 |

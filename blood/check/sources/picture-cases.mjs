@@ -18,6 +18,10 @@ add("triangle", "polygon", { fill: RED, sides: 3 }, { area: ((3 * Math.sqrt(3)) 
 add("hexagon", "polygon", { fill: RED, sides: 6 }, { area: ((3 * Math.sqrt(3)) / 2) * 15000 });
 add("hexagon-round", "polygon", { fill: RED, sides: 6, cornerRadius: 20 }, {});
 add("star", "star", { fill: RED, points: 5, depth: 45 }, { area: 5 * 0.55 * Math.sin(Math.PI / 5) * 15000 });
+// Of an older project: the line and the corners are stretched with the box, and the depth is where the inner corners are.
+add("star-of-box", "star", { fill: RED, points: 5, depth: 30, ofBox: true }, { area: 5 * 0.3 * Math.sin(Math.PI / 5) * 15000 });
+add("rectangle-of-box", "rectangle", { fill: RED, stroke: BLUE, strokeWidth: 51.2, strokeAlign: "outside", ofBox: true }, { at: [[-5, 100, NONE], [5, 100, BLUE], [25, 100, BLUE], [35, 100, RED], [150, 15, BLUE], [150, 25, RED]] });
+add("morph-of-box", "rectangle", { fill: RED, morphTo: "star", morph: 0.5, ofBox: true }, { at: [[150, 3, RED], [75, 3, NONE], [225, 3, NONE]] });
 add("star-deep", "star", { fill: RED, points: 8, depth: 80, stroke: WHITE, strokeWidth: 4 }, {});
 add("morph-half", "rectangle", { fill: RED, morphTo: "ellipse", morph: 0.5 }, { between: [Math.PI * 150 * 100 + 600, 60000 - 600] });
 add("morph-whole", "rectangle", { fill: RED, morphTo: "ellipse", morph: 1 }, { area: Math.PI * 150 * 100 });

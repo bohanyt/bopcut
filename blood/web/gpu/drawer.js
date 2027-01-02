@@ -780,7 +780,7 @@ export class Drawer {
 				lies = this.#lies;
 				[lies.x, lies.y, lies.turn, lies.across, lies.down] = [atX, atY, turn, (sx * lw) / (2 * hx), (sy * lh) / (2 * hy)];
 			}
-			if (setMasks(s, masks, pw, ph, lw, lh, env.unit, this.#shapes, drawn, lies) > 0) {
+			if (setMasks(s, masks, pw, ph, lw, lh, kx, this.#shapes, drawn, lies) > 0) {
 				const next = s.to(E.mask, pw, ph, now, drawn[0], drawn[1], drawn[2]);
 				if (own) s.give(now);
 				now = next;
