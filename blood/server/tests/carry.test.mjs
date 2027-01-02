@@ -2,7 +2,7 @@
 //   CORE_WASM=core.wasm node --test blood/server/tests/carry.test.mjs
 
 import assert from "node:assert/strict";
-import { copyFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, readdir, rm, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Agents } from "../agents.js";
@@ -81,4 +81,43 @@ test("a clip whose file is gone is refused, and another take that is gone is lef
 	assert.equal(bin("two").length, 2);
 	await assert.rejects(carry(agents, "two", { from: "one", text: "[" }), { name: "Refusal" });
 	await assert.rejects(carry(agents, "two", { text: "{}" }), { name: "Refusal" });
+});
+
+test("a file that the other project does not know is never taken for one of the same id here", TIME, async (t) => {
+	const { agents, bin } = await start(t);
+	const text = clips({ id: "v", mediaId: "logo", params: {} });
+	// The project they were copied in was deleted meanwhile.
+	await assert.rejects(carry(agents, "two", { from: "gone", text }), /not where it was/);
+	assert.deepEqual(bin("two"), ["logo logo.png"]);
+	// A picture of the library is no file of any project.
+	const library = clips({ id: "v", mediaId: "character:cap", params: {} });
+	assert.equal((await carry(agents, "two", { from: "one", text: library })).text, library);
+});
+
+test("a recording in a folder of the person is named where it lies, and not copied", TIME, async (t) => {
+	const { agents, outside, footage } = await start(t);
+	const text = clips({ id: "v", mediaId: "take-1", params: {} });
+	const first = await carry(agents, "two", { from: "one", text });
+	const [{ mediaId }] = played(first.text);
+	assert.equal(outside.kept("two", "media").files.find(({ id }) => id === mediaId).path, `${footage}/take-1.wav`);
+	assert.deepEqual(await readdir(outside.copies("two")).catch(() => []), []);
+	assert.equal((await carry(agents, "two", { from: "one", text })).text, first.text);
+});
+
+test("a file that lies in the other project is not written once more for the next paste", TIME, async (t) => {
+	const { agents, outside } = await start(t);
+	const part = await agents.files.place("one");
+	await writeFile(part, "a take of the microphone");
+	const { got } = await agents.received("one", part, "said.wav", { duration: 2 });
+	const text = clips({ id: "v", mediaId: got.media, params: {} });
+	const first = await carry(agents, "two", { from: "one", text });
+	const place = agents.files.place;
+	let written = 0;
+	agents.files.place = function (...given) {
+		written++;
+		return place.apply(this, given);
+	};
+	assert.equal((await carry(agents, "two", { from: "one", text })).text, first.text);
+	assert.equal(written, 0);
+	assert.equal((await readdir(outside.copies("two"))).length, 1);
 });

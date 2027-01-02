@@ -19,17 +19,34 @@ function withNames(value, name) {
 	);
 }
 
-/** Brings one file of the project `from` into `project`, and answers its id there. What is there already is taken as it is. */
+const isGone = (name) => new Refusal("call", `The file "${name}" is not where it was. Find it in the project it was copied from, then paste again.`);
+
+/**
+ * Brings one file of the project `from` into `project`, and answers its id there. What is there already is taken as it is,
+ * and one in a folder of the person stays where it lies: a recording of hours is not written once more for each paste.
+ */
 async function bring(agents, project, from, file) {
 	const { files, outside } = agents;
 	const path = await files.find(from, file.path).catch(() => null);
-	if (!path) throw new Refusal("call", `The file "${file.name}" is not where it was. Find it in the project it was copied from, then paste again.`);
+	if (!path) throw isGone(file.name);
 	const { duration, width, height } = file;
-	const part = await files.place(project);
-	await copyOne(files.root, path, part);
-	const result = await agents.received(project, part, file.name, { duration, width, height }, file.for ?? "", "page", !file.for);
-	if (!result.ok) throw new Refusal("call", result.why);
-	const { media } = result.got;
+	const known = { duration, width, height };
+	const role = file.for ?? "";
+	let media = await agents.sameAs(project, path, file.name, role);
+	if (!media) {
+		let result;
+		if (!file.copied) {
+			const { unread } = await files.facts(path);
+			const answer = await agents.tool("do", { project, ops: [{ ...(unread && known), ...(role && { for: role }), do: "media.add", path, name: file.name }] }, "page");
+			result = answer.results?.[0] ?? answer;
+		} else {
+			const part = await files.place(project);
+			await copyOne(files.root, path, part);
+			result = await agents.received(project, part, file.name, known, role);
+		}
+		if (!result.ok) throw new Refusal("call", result.why);
+		media = result.got.media;
+	}
 	const words = outside.words(from, file.id);
 	if (words && !outside.words(project, media)) await agents.tool("do", { project, ops: [{ do: "media.words", media, words, ...(file.heard && { heard: file.heard }) }] }, "page");
 	return media;
@@ -58,8 +75,11 @@ export async function carry(agents, project, { from, text }) {
 	const names = new Map();
 	for (const [id, isTake] of played) {
 		const file = bin.find((one) => one.id === id);
-		// A picture of the library or a character is no file of a project.
-		if (!file) continue;
+		if (!file) {
+			// A picture of the library or a character is no file of a project. But a file here that only has the same id is another one.
+			if (!isTake && (agents.outside.kept(project, "media")?.files ?? []).some((one) => one.id === id)) throw isGone(id);
+			continue;
+		}
 		try {
 			names.set(id, await bring(agents, project, from, file));
 		} catch (error) {

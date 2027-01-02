@@ -854,7 +854,7 @@ export class Agents {
 	async received(project, part, name, known = {}, role = "", who = "page", once = false) {
 		let path = null;
 		try {
-			const same = once ? await this.#sameAs(project, part, name) : null;
+			const same = once ? await this.sameAs(project, part, name) : null;
 			if (same) {
 				await this.files.drop(project, part);
 				return { ok: true, got: { media: same, same: true } };
@@ -884,14 +884,18 @@ export class Agents {
 	}
 
 	/** The id of the file of the project that has this name, or had it when it came, and the same bytes. */
-	async #sameAs(project, part, name) {
+	async sameAs(project, part, name, role = "") {
 		// A second file with the name of another got a number behind it.
 		const plain = (text) => text.replace(/ \(\d+\)(?=(\.\w+)?$)/, "");
-		const { size } = await stat(part);
+		// Whole numbers: those of Windows are too long for others.
+		const { size, dev, ino } = await stat(part, { bigint: true });
 		for (const file of this.outside.kept(project, "media")?.files ?? []) {
-			if (file.for || ![file.name, basename(file.path)].some((one) => plain(one) === plain(name))) continue;
+			if ((file.for ?? "") !== role || ![file.name, basename(file.path)].some((one) => plain(one) === plain(name))) continue;
 			const path = await this.files.find(project, file.path).catch(() => null);
-			if (path && (await stat(path)).size === size && (await isSameFile(path, part))) return file.id;
+			if (!path) continue;
+			const there = await stat(path, { bigint: true });
+			// Two names of one file need not be read, however long it is.
+			if (there.size === size && ((ino && there.ino === ino && there.dev === dev) || (await isSameFile(path, part)))) return file.id;
 		}
 		return null;
 	}
