@@ -43,3 +43,4 @@ red subject scrub 244s
     |   scrub took 120.2 s
     | 
     | 6 checks, 2 failed, 121 s on 4 × Intel(R) Xeon(R) Processor @ 2.10GHz
+green sources look 59s
