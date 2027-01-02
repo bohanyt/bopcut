@@ -1,6 +1,7 @@
 import { equal } from "../lib/checks.mjs";
 import { Hand } from "../lib/hand.mjs";
 import { SAMPLE } from "../lib/project.mjs";
+import { knocks, wav } from "../lib/sounds.mjs";
 
 export const seconds = 180;
 
@@ -158,10 +159,20 @@ export default async function (computer, check, { steps }) {
 		await hand.press(key("sheet", "close"));
 	});
 
+	await check("files that are really there come into the project", async () => {
+		steps.fill(id, ["knock", "door", "bell"].map((name) => ({ id: name, name: `${name}.wav`, kind: "audio", duration: 2, audio: 1, bytes: wav(2, knocks) })));
+		await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
+		await page.until(() => document.querySelector('#bin .tile[data-key="bell"]'), "the files", 10000);
+		// Those that are missing stand before them.
+		await tab.evaluate(() => document.querySelector('#bin .tile[data-key="door"]').scrollIntoView({ block: "center" }));
+		await page.wait(200);
+	});
+
 	await check("after a long press each tap chooses one more file, and they go on the timeline as one step", async () => {
 		if (!(await box("#bin .tile"))) await hand.press(key("bar", "open media"));
 		await page.wait(250);
-		const files = await tab.evaluate(() => [...document.querySelectorAll("#bin .tile[data-many]")].map((one) => one.dataset.key));
+		const files = ["knock", "door", "bell"];
 		const tile = (i) => `#bin .tile[data-key="${files[i]}"] .face`;
 		const said = () => tab.evaluate(() => document.querySelector("#chosen span").textContent);
 		const { clips } = await page.report();
