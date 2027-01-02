@@ -1,4 +1,5 @@
-try-wrenew2 f4f5f9e62c56661fce7e9962207b12b9ce099dbc red 2027-01-02T09:44:59Z 2027-01-02T09:57:03Z
+try-wrenew2 f4f5f9e62c56661fce7e9962207b12b9ce099dbc running 2027-01-02T10:09:16Z -
+second pass from 2027-01-02T10:09:16Z for what the first had no time for
 not run: the packed app of "Blood app" (needs its own build; only its page and server parts are in the parts below)
 green check 22s
 green packages beside the page 0s
@@ -24,5 +25,3 @@ green subject spoken 27s
 green subject shots 37s
 green subject titles 59s
 green subject visitor 41s
-red host and server (not finished in the 12 minutes of the bench: cut off; not a failure by itself)
-not run (time): subject again, space model, sound, subject new-voice, sources look, subject clips, subject notes, sources server, sources export, subject rests, subject sounds, space building, subject together-film, subject like, space answer, subject scenes, sources show, subject words, subject times, sources shapes, sources process, subject heard-words, space film3d, subject voices, subject long, sources video, subject text, subject agents, subject waves, subject cards, sources hour, sources pictures, space smooth, space acted, sources colours, space characters, subject projects, subject stored, sources sound, subject parts, space letters, space still, sources light, sources long, subject keys, sources cutout, subject texts, sources letgo, subject chrome, subject preview, space space, subject moments, sound, as nodes, subject kept-list, sources text, subject newcomer, subject pictures, sources keeps, subject together, space joints, subject captions, subject kept, subject lines, subject first, subject stills, subject many, space film, subject film, subject start, sources formats, subject styles, subject files
