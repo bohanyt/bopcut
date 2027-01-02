@@ -7,6 +7,7 @@
 // With `exact` a layer has no picture until the very frame is there: ask, `await settled()`, ask again.
 
 import { cutoutOf, Cutouts } from "./cutout.js";
+import { isProgram } from "../player/plain.js";
 import { Emoji } from "./emoji.js";
 import { Graphics } from "./graphics.js";
 import { Pictures } from "./pictures.js";
@@ -40,6 +41,8 @@ export class Sources {
 	#blocks = new Map();
 	#waits = new Set();
 	#notes = [];
+	/** The card is a program, which is slow to take a picture from elsewhere. */
+	#isQuick = false;
 	/** What had to be made for the last picture in the middle of it, in words: for who looks for slow pictures. */
 	firsts = [];
 
@@ -90,7 +93,23 @@ export class Sources {
 	/** The device to draw 3D with: at the start, and another one after that was lost. */
 	use(device) {
 		this.videos.anew();
+		this.#isQuick = this.videos.readsBytes = !this.#exact && isProgram(device);
 		this.threeD?.use(device);
+		this.pace = this.videos.pace;
+	}
+
+	/**
+	 * How the picture moves: "still", "jump" while the pointer is dragged along the timeline, or "play". Without a graphics
+	 * card what moves comes to it the quickest way, and what stands still as in an export.
+	 */
+	set pace(name) {
+		this.videos.pace = name;
+		for (const painter of [this.texts, this.graphics, this.emoji]) painter.isQuick = this.#isQuick && name !== "still";
+	}
+
+	/** Whether the picture that moves is another one than the same at rest. */
+	get isOtherAtRest() {
+		return this.#isQuick || this.videos.hasLight;
 	}
 
 	/** The picture of a frame whose layers stand in one 3D space; `layer` is the compound clip it is, or null. */

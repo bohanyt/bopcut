@@ -5,7 +5,7 @@
 import { gradientFor } from "../gpu/gradient.js";
 import { Early } from "./early.js";
 import { MOVING } from "./moving.js";
-import { makeCanvas, Signature } from "./text.js";
+import { canvasFor, penOf, Signature } from "./text.js";
 
 const MOST = 4096;
 const LADDER = Math.SQRT2;
@@ -272,6 +272,8 @@ function newEntry() {
 export class Graphics {
 	/** How many graphics were painted so far. */
 	painted = 0;
+	/** Whether it is painted with the quick pen: see `penOf` in text.js. */
+	isQuick = false;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
 	/** What could not be drawn and why, in plain words: `{ name, problem }`. Each kind is named once. */
@@ -358,6 +360,7 @@ export class Graphics {
 		sign.number(h);
 		sign.number(sharp);
 		sign.number(this.#seen);
+		sign.number(this.isQuick ? 1 : 0);
 		// What moves by itself is painted anew when its moment looks different, and not for every frame.
 		const moving = MOVING[kind];
 		const s = entry.values;
@@ -399,13 +402,12 @@ export class Graphics {
 		const [fullW, fullH] = [w + 2 * reach, h + 2 * reach];
 		const q = Math.min(sharp, MOST / fullW, MOST / fullH);
 		const [cw, ch] = [Math.max(1, Math.ceil(fullW * q)), Math.max(1, Math.ceil(fullH * q))];
-		if (!entry.canvas) entry.canvas = makeCanvas(cw, ch);
-		const canvas = entry.canvas;
+		const canvas = canvasFor(entry, this.isQuick, cw, ch);
 		if (canvas.width !== cw || canvas.height !== ch) {
 			canvas.width = cw;
 			canvas.height = ch;
 		}
-		const ink = canvas.getContext("2d");
+		const ink = penOf(canvas, this.isQuick);
 		ink.setTransform(1, 0, 0, 1, 0, 0);
 		ink.clearRect(0, 0, cw, ch);
 		// Pixels of the frame, from the top left of the layer's box.

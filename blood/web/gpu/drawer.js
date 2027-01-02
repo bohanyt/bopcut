@@ -892,7 +892,8 @@ export class Drawer {
 		const of = source.image ?? source.pixels;
 		kept.of = of;
 		kept.version = source.version;
-		if (source.image) this.#send(of, kept.entry.texture, width, height);
+		if (source.bytes) this.#stage.device.queue.writeTexture({ texture: kept.entry.texture }, source.bytes, { bytesPerRow: width * 4 }, [width, height]);
+		else if (source.image) this.#send(of, kept.entry.texture, width, height);
 		else this.#stage.device.queue.writeTexture({ texture: kept.entry.texture }, this.#multiplied(of), { bytesPerRow: width * 4 }, [width, height]);
 	}
 

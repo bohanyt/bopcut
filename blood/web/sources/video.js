@@ -47,6 +47,8 @@ const SMALL = 256;
 /** Bytes of a file kept in memory. */
 const CACHE = 24 * 1024 * 1024;
 const EPS = 1e-6;
+/** The kinds of frames whose bytes nothing shines through. */
+const OPAQUE = ["I420", "NV12"];
 /**
  * A frame counts as begun this many seconds before the time its file gives it: files round the times of their
  * frames, WebM to whole milliseconds, and a frame of the timeline must not get the frame before for that.
@@ -99,8 +101,14 @@ export class Videos {
 	#small;
 	/** By the key of a decoder that was let go of the last picture it showed: `{ media, seconds, source }`, the newest at the end. */
 	#last = new Map();
-	/** "still", "jump" while the pointer is dragged along the timeline, or "play". Only light copies care. */
-	pace = "still";
+	/** "still", "jump" while the pointer is dragged along the timeline, or "play". Light copies care, and `readsBytes`. */
+	#pace = "still";
+	/**
+	 * WebGPU without a card takes half a second for a picture of 1080 by 1920. With this the bytes of a frame are read beside
+	 * the page while the picture moves (`source.bytes`), which takes some milliseconds. Their colours can be a little off, so what stands still is
+	 * sent as ever.
+	 */
+	readsBytes = false;
 
 	/**
 	 * `address("media", name)` answers where a file is, `changed()` is called when a frame has arrived that the
@@ -113,6 +121,22 @@ export class Videos {
 		this.#exact = exact;
 		this.#without = without;
 		this.#small = exact ? null : small;
+	}
+
+	get pace() {
+		return this.#pace;
+	}
+
+	set pace(name) {
+		this.#pace = name;
+		if (name === "still") for (const { source } of this.#readers.values()) this.#asSent(source);
+	}
+
+	/** A picture that showed by its bytes goes to the card as it is now. */
+	#asSent(source) {
+		if (!source.bytes) return;
+		source.bytes = null;
+		source.version++;
 	}
 
 	/** Somebody calls `tidy` between two pictures, now and then: none has to wait for it. */
@@ -658,8 +682,10 @@ export class Videos {
 		while (i + 1 < have.length && have[i + 1].timestamp <= t + SOON) i++;
 		this.#show(reader, have[i]);
 		reader.at = i;
+		// Its bytes may still be on their way.
+		const isShown = reader.shown === have[i].timestamp;
 		// It is the frame of that time for sure when the one after it is known, or there is none.
-		if (i + 1 < have.length || reader.ended) this.#answered(reader);
+		if (isShown && (i + 1 < have.length || reader.ended)) this.#answered(reader);
 		if (reader.back) {
 			// The decoder that ran ahead is not needed; one frame after this one proves which it is.
 			if (have.length > i + 2) {
@@ -677,16 +703,58 @@ export class Videos {
 		}
 		// Which stretch of the file the frame that shows stands for, as far as that is known.
 		const next = reader.have[reader.at + 1];
-		reader.source.from = reader.shown;
-		reader.source.isFirst = i === 0 && isFirstOfAll;
-		reader.source.to = next ? next.timestamp : reader.ended ? Infinity : null;
+		if (isShown) Object.assign(reader.source, { from: reader.shown, isFirst: i === 0 && isFirstOfAll, to: next ? next.timestamp : reader.ended ? Infinity : null });
 		reader.wake?.();
+	}
+
+	/**
+	 * Reads the bytes of a frame and shows it then. One at a time: when it is there, the one that is wanted by now is next.
+	 * So a slow computer leaves frames out, and none shows after a later one.
+	 */
+	async #read(reader, sample) {
+		if (reader.reading) return;
+		const { epoch, file } = reader;
+		const { timestamp } = sample;
+		const frame = sample.toVideoFrame();
+		reader.reading = true;
+		let bytes = null;
+		try {
+			const size = frame.displayWidth * frame.displayHeight * 4;
+			bytes = reader.spare?.length === size ? reader.spare : new Uint8Array(size);
+			reader.spare = null;
+			await frame.copyTo(bytes, { format: "RGBA" });
+		} catch {
+			// This browser can't: they are sent as ever.
+			this.readsBytes = false;
+			bytes = null;
+		}
+		reader.reading = false;
+		if (reader.isGone || reader.epoch !== epoch) {
+			frame.close();
+			reader.spare = bytes;
+			if (!reader.isGone) this.#arrived(reader);
+			return;
+		}
+		const { source } = reader;
+		reader.frame?.close();
+		reader.frame = source.image = frame;
+		reader.spare = source.bytes;
+		// The picture came to rest meanwhile.
+		source.bytes = this.#pace === "still" ? null : bytes;
+		source.version++;
+		reader.shown = timestamp;
+		const next = reader.have.find((one) => one.timestamp > timestamp);
+		Object.assign(source, { from: timestamp, isFirst: timestamp <= file.first + EPS, to: next ? next.timestamp : reader.ended ? Infinity : null });
+		this.#arrived(reader);
+		this.#changed();
 	}
 
 	#show(reader, sample) {
 		if (reader.shown === sample.timestamp && reader.source.image) return;
 		const source = reader.source;
 		const plain = sample.rotation === 0 && sample.squarePixelWidth === sample.visibleRect.width && sample.squarePixelHeight === sample.visibleRect.height;
+		if (plain && this.readsBytes && this.#pace !== "still" && OPAQUE.includes(sample.format)) return void this.#read(reader, sample);
+		source.bytes = null;
 		if (plain) {
 			const frame = sample.toVideoFrame();
 			reader.frame?.close();
@@ -796,7 +864,7 @@ export class Videos {
 		reader.frame?.close();
 		reader.frame = null;
 		reader.shown = null;
-		source.image = null;
+		source.image = source.bytes = null;
 		source.version++;
 	}
 
@@ -1022,7 +1090,7 @@ export class Videos {
 		for (const sample of reader.have.splice(0)) sample.close();
 		reader.frame?.close();
 		reader.frame = null;
-		reader.source.image = null;
+		reader.source.image = reader.source.bytes = reader.spare = null;
 		if (reader.player) {
 			reader.player.removeAttribute("src");
 			reader.player.load();
@@ -1102,12 +1170,15 @@ function newReader(file) {
 		/** Look-ups in a row that came too late while the film played. */
 		lates: 0,
 		frame: null,
+		/** The bytes of a frame are on their way, and the room of the last ones, for the next. */
+		reading: false,
+		spare: null,
 		canvas: null,
 		player: null,
 		goal: null,
 		moving: false,
 		broken: false,
-		source: { image: null, slot: null, version: 0, from: null, to: null, isFirst: false, isEndWanted: false },
+		source: { image: null, bytes: null, slot: null, version: 0, from: null, to: null, isFirst: false, isEndWanted: false },
 	};
 	reader.source.slot = reader;
 	return reader;

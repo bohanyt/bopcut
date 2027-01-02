@@ -87,6 +87,18 @@ export function makeCanvas(width, height) {
 	return canvas;
 }
 
+/**
+ * The pen of a canvas that goes to the card. `isQuick`: the processor paints it. Without a graphics card that goes over
+ * in a tenth of the time, but edges can be a few shades off: only for what moves.
+ */
+export const penOf = (canvas, isQuick) => canvas.getContext("2d", isQuick ? { willReadFrequently: true } : undefined);
+
+/** What an entry is painted on: another canvas where the last one has the other pen. */
+export function canvasFor(entry, isQuick, width, height) {
+	if (!entry.canvas || entry.isQuick !== isQuick) [entry.canvas, entry.isQuick] = [makeCanvas(width, height), isQuick];
+	return entry.canvas;
+}
+
 /** A number for a text, the same each time: for the signature of what a text shows. */
 const hashes = new Map();
 function hashOf(text) {
@@ -203,6 +215,8 @@ export class Texts {
 	painted = 0;
 	/** What was painted for a clip for the first time, in words, since somebody emptied the list. */
 	firsts = [];
+	/** Whether it is painted with the quick pen: see `penOf`. */
+	isQuick = false;
 	/** Goes up when the project has other fonts of its own: every text is painted again with them. */
 	fontsSeen = 0;
 	/** Goes up with each font of a mask that came, or could not come: its letters may look different now. */
@@ -211,7 +225,8 @@ export class Texts {
 	#early = new Early();
 	#standing = new WeakMap();
 	#ink = makeCanvas(8, 8).getContext("2d");
-	#scratch = null;
+	/** The canvas beside each pen. */
+	#scratches = new Map();
 	#widths = new Map();
 	#font = "";
 	#sign = new Signature();
@@ -398,6 +413,7 @@ export class Texts {
 		sign.number(frame.height);
 		sign.number(sharp);
 		sign.number(this.fontsSeen);
+		sign.number(this.isQuick ? 1 : 0);
 		sign.number(layer.typed);
 		const now = layer.letters;
 		if (now) {
@@ -656,20 +672,19 @@ export class Texts {
 		// Even, so that the place of the clip lies between two pixels and an edge at it is sharp.
 		const w = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfW * q)));
 		const h = 2 * Math.max(1, Math.min(MOST / 2, Math.ceil(halfH * q)));
-		if (!entry.canvas) entry.canvas = makeCanvas(w, h);
-		const canvas = entry.canvas;
+		const { isQuick } = this;
+		const canvas = canvasFor(entry, isQuick, w, h);
 		if (canvas.width !== w || canvas.height !== h) {
 			canvas.width = w;
 			canvas.height = h;
 		}
-		if (!this.#scratch) this.#scratch = makeCanvas(w, h);
-		const scratch = this.#scratch;
+		if (!this.#scratches.has(isQuick)) this.#scratches.set(isQuick, makeCanvas(w, h));
+		const scratch = this.#scratches.get(isQuick);
 		if (scratch.width < w || scratch.height < h) {
 			scratch.width = Math.max(scratch.width, w);
 			scratch.height = Math.max(scratch.height, h);
 		}
-		const main = canvas.getContext("2d");
-		const ink = scratch.getContext("2d");
+		const [main, ink] = [canvas, scratch].map((one) => penOf(one, isQuick));
 		main.setTransform(1, 0, 0, 1, 0, 0);
 		main.clearRect(0, 0, w, h);
 		ink.setTransform(1, 0, 0, 1, 0, 0);
