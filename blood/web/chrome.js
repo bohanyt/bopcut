@@ -279,7 +279,10 @@ export function showPageChrome(surface, player, recordKey) {
 		showNoteBox(laid.boxed);
 		showNews(showCut(laid.cut_views[0], laid.note));
 		// Which project is in which tab of the browser.
-		const called = laid.rooms.find(({ key }) => key === "header")?.parts.find(({ kind }) => kind === "field")?.side;
+		const header = laid.rooms.find(({ key }) => key === "header")?.parts;
+		const called = header?.find(({ kind }) => kind === "field")?.side;
+		// Until something is in the film the files show how they get there.
+		document.body.classList.toggle("no-film", header?.find(({ key }) => key === "export")?.on === false);
 		if (called && document.title !== called) document.title = called;
 		bar.classList.toggle("upright", laid.upright);
 		document.body.dataset.hand = laid.hand;

@@ -408,6 +408,31 @@ export default async function (_, check) {
 			await inEditor(4);
 		});
 
+		await check("a file that was brought in shows its plus while the film is empty, and two presses on it add it once", async () => {
+			const back = tab.url();
+			await tab.goto(`${editor.at}/web/?lang=en`);
+			await inEditor(0);
+			const chooser = tab.waitForEvent("filechooser");
+			await click(await middle('#bin [data-key="import"]'));
+			await (await chooser).setFiles(`${files}/turned.mp4`);
+			const plus = tab.locator("#bin .tile .add");
+			await plus.waitFor();
+			await tab.mouse.move(700, 600);
+			await page.wait(300);
+			const seen = () => plus.evaluate((one) => getComputedStyle(one).opacity);
+			equal(await seen(), "1", "how well it is seen");
+			await page.look("plus");
+			await twice(await middle("#bin .tile .add"));
+			await inEditor(1);
+			await tab.mouse.move(700, 600);
+			await page.wait(600);
+			equal((await page.report()).clips, 1, "clips");
+			equal(await seen(), "0", "how well it is seen once there is a film");
+			await tab.evaluate(() => editor.seat().settled());
+			await tab.goto(back);
+			await inEditor(4);
+		});
+
 		await check("in Indonesian and in a low window nothing hangs out", async () => {
 			await tab.evaluate(() => localStorage.setItem("editor.settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("editor.settings")), lang: "id" })));
 			await tab.setViewportSize({ width: 1093, height: 560 });
